@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+chrono.workspace = true
 iasion-app.workspace = true
 jsonwebtoken.workspace = true
 serde.workspace = true
@@ -19,7 +20,6 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
-chrono.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 rsa.workspace = true

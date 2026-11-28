@@ -4,6 +4,47 @@
  */
 
 export interface paths {
+    "/api/household": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Runs first setup (S-001): only while no household exists, only for the setup email
+         *     (ADR-0024).
+         */
+        post: operations["first_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The members, in the order they were added. */
+        get: operations["list_members"];
+        put?: never;
+        /**
+         * Adds a member, recorded by the signed-in member (S-001, ADR-0028). A name that a
+         *     party has already is a conflict unless `despite_same_name` (ADR-0048).
+         */
+        post: operations["add_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session": {
         parameters: {
             query?: never;
@@ -25,8 +66,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description First setup: the first member's name and the household's time zone (S-001). */
+        FirstSetup: {
+            /** @description As entered; stored trimmed, and rejected if empty. */
+            member_name: string;
+            /** @description An IANA time zone name, spelt as the IANA database spells it. */
+            time_zone: string;
+        };
+        /** @description The household was set up. */
+        FirstSetupDone: {
+            /** @description The first member, mapped to the email that ran first setup. */
+            member: components["schemas"]["MemberRef"];
+        };
+        /** @description A member of the household. */
+        Member: {
+            id: string;
+            name: string;
+            /** @description Always `natural_person` for a member (S-001). */
+            party_kind: components["schemas"]["PartyKindName"];
+        };
+        /** @description A member, as the session names them. */
+        MemberRef: {
+            id: string;
+            name: string;
+        };
+        /** @description Adding a member (S-001). */
+        NewMember: {
+            /** @description Add the member although a party with the same name exists (ADR-0048). */
+            despite_same_name?: boolean;
+            /** @description As entered; stored trimmed, and rejected if empty. */
+            name: string;
+        };
+        /**
+         * @description What sort of party it is.
+         * @enum {string}
+         */
+        PartyKindName: "natural_person" | "legal_entity" | "institution" | "public_body" | "aggregate" | "system";
         /** @description A problem response's body (RFC 9457). Nothing in it comes from the request. */
         Problem: {
+            /** @description `same-name` only: the parties that have the name (ADR-0048). */
+            parties?: string[] | null;
             /**
              * Format: int32
              * @description The HTTP status code.
@@ -40,13 +119,15 @@ export interface components {
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone";
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
             email: string;
             /** @description No household exists yet; only first setup can follow (ADR-0024). */
             first_setup_pending: boolean;
+            household: components["schemas"]["SessionHousehold"] | null;
+            member: components["schemas"]["MemberRef"] | null;
             /** @description The commit the running release was built from, or `dev` for a local build. */
             revision: string;
             /**
@@ -54,6 +135,16 @@ export interface components {
              * @description Version of the latest applied migration; `null` before the first.
              */
             schema_version: number | null;
+        };
+        /** @description The household as the session shows it. */
+        SessionHousehold: {
+            /** @description The household's IANA time zone (ADR-0030). */
+            time_zone: string;
+            /**
+             * Format: date
+             * @description Today in that time zone (ADR-0030).
+             */
+            today: string;
         };
     };
     responses: never;
@@ -64,6 +155,173 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    first_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FirstSetup"];
+            };
+        };
+        responses: {
+            /** @description The household exists now */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FirstSetupDone"];
+                };
+            };
+            /** @description Not a first setup (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the email named for first setup */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A household exists already (`household-exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An empty name (`empty-name`) or an unknown time zone (`unknown-time-zone`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"][];
+                };
+            };
+            /** @description No household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    add_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMember"];
+            };
+        };
+        responses: {
+            /** @description The new member */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description Not a new member (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A party has this name (`same-name`, naming them in `parties`), or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An empty name (`empty-name`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     session: {
         parameters: {
             query?: never;

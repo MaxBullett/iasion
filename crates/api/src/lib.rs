@@ -6,6 +6,7 @@
 
 pub mod access;
 mod frontend;
+mod household;
 pub mod problem;
 
 pub use frontend::app;
@@ -61,7 +62,6 @@ struct VerifiedEmail(String);
 
 /// Who the request is, as the application layer says (ADR-0024, ADR-0037, decision 9).
 #[derive(Clone)]
-#[allow(dead_code)]
 struct Caller(AppSession);
 
 /// The API's routes with authentication, the cross-site checks and request logging.
@@ -100,6 +100,8 @@ pub fn openapi() -> OpenApi {
 fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(<Description as utoipa::OpenApi>::openapi())
         .routes(routes!(session))
+        .routes(routes!(household::first_setup))
+        .routes(routes!(household::list_members, household::add_member))
         // Any other path under /api is a problem, never the frontend's page.
         .route("/api/{*rest}", axum::routing::any(not_found))
 }
@@ -211,14 +213,7 @@ async fn authenticate(State(state): State<AppState>, mut request: Request, next:
     let caller = match state.app.session(email.clone()).await {
         Ok(AppSession::Denied) => return denied("no login identity"),
         Ok(session) => session,
-        Err(_) => {
-            tracing::warn!(reason = "session unavailable", "request failed");
-            return problem::response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                problem::ProblemType::DatabaseUnavailable,
-                "The database is unavailable",
-            );
-        }
+        Err(_) => return database_unavailable(),
     };
     request.extensions_mut().insert(VerifiedEmail(email));
     request.extensions_mut().insert(Caller(caller));
@@ -231,6 +226,15 @@ fn unauthenticated(reason: &'static str) -> Response {
         StatusCode::UNAUTHORIZED,
         problem::ProblemType::Unauthenticated,
         "A valid Cloudflare Access token is required",
+    )
+}
+
+fn database_unavailable() -> Response {
+    tracing::warn!(reason = "database unavailable", "request failed");
+    problem::response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        problem::ProblemType::DatabaseUnavailable,
+        "The database is unavailable",
     )
 }
 
@@ -258,11 +262,26 @@ struct Session {
     email: String,
     /// No household exists yet; only first setup can follow (ADR-0024).
     first_setup_pending: bool,
+    /// The member the request is served for; `null` before first setup (S-014).
+    #[schema(required = true)]
+    member: Option<household::MemberRef>,
+    /// The household; `null` before first setup.
+    #[schema(required = true)]
+    household: Option<SessionHousehold>,
     /// Version of the latest applied migration; `null` before the first.
     #[schema(required = true)]
     schema_version: Option<i64>,
     /// The commit the running release was built from, or `dev` for a local build.
     revision: String,
+}
+
+/// The household as the session shows it.
+#[derive(Serialize, ToSchema)]
+struct SessionHousehold {
+    /// The household's IANA time zone (ADR-0030).
+    time_zone: String,
+    /// Today in that time zone (ADR-0030).
+    today: chrono::NaiveDate,
 }
 
 /// Who is signed in, and the state of the installation.
@@ -282,11 +301,24 @@ struct Session {
 async fn session(
     State(state): State<AppState>,
     Extension(VerifiedEmail(email)): Extension<VerifiedEmail>,
+    Extension(Caller(caller)): Extension<Caller>,
 ) -> Response {
+    let (member, household) = match caller {
+        AppSession::Member(signed_in) => (
+            Some(household::MemberRef::of(&signed_in.member)),
+            Some(SessionHousehold {
+                time_zone: signed_in.time_zone.name().to_string(),
+                today: signed_in.today,
+            }),
+        ),
+        AppSession::FirstSetupPending | AppSession::Denied => (None, None),
+    };
     match state.status.schema_version().await {
         Ok(schema_version) => Json(Session {
             email,
-            first_setup_pending: true,
+            first_setup_pending: member.is_none(),
+            member,
+            household,
             schema_version,
             revision: state.revision.to_string(),
         })
