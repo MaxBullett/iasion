@@ -97,14 +97,13 @@ function createDatabase(name: string) {
   )
 }
 
-/** The origin of the running test's instance. A worker runs one test at a time. */
-let currentOrigin: string | undefined
-
-export const test = base.extend<{ baseURL: string }>({
-  // Replaces the configured base URL with the test's own instance.
-  baseURL: async ({}, use, info) => {
-    const database = databaseName(info)
-    createDatabase(database)
+/**
+ * Starts `iasion serve` on the test's database. A free port can be taken by another
+ * worker between finding it and the server binding it, so a server that exits before
+ * it answers is started again on other ports.
+ */
+async function startServer(database: string): Promise<{ origin: string; server: ChildProcess }> {
+  for (let attempt = 1; ; attempt++) {
     const [port, healthPort] = [await freePort(), await freePort()]
     const origin = `http://127.0.0.1:${port}`
     const server = spawn(setting('IASION_E2E_SERVER'), ['serve'], {
@@ -122,6 +121,24 @@ export const test = base.extend<{ baseURL: string }>({
     })
     try {
       await waitUntilServing(`${origin}/`, server)
+      return { origin, server }
+    } catch (error) {
+      server.kill('SIGTERM')
+      if (server.exitCode === null || attempt === 3) throw error
+    }
+  }
+}
+
+/** The origin of the running test's instance. A worker runs one test at a time. */
+let currentOrigin: string | undefined
+
+export const test = base.extend<{ baseURL: string }>({
+  // Replaces the configured base URL with the test's own instance.
+  baseURL: async ({}, use, info) => {
+    const database = databaseName(info)
+    createDatabase(database)
+    const { origin, server } = await startServer(database)
+    try {
       currentOrigin = origin
       await use(origin)
     } finally {
