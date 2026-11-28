@@ -280,8 +280,9 @@ struct Session {
 struct SessionHousehold {
     /// The household's IANA time zone (ADR-0030).
     time_zone: String,
-    /// Today in that time zone (ADR-0030).
-    today: chrono::NaiveDate,
+    /// Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13).
+    #[schema(format = Date)]
+    today: String,
 }
 
 /// Who is signed in, and the state of the installation.
@@ -308,7 +309,7 @@ async fn session(
             Some(household::MemberRef::of(&signed_in.member)),
             Some(SessionHousehold {
                 time_zone: signed_in.time_zone.name().to_string(),
-                today: signed_in.today,
+                today: signed_in.today.to_string(),
             }),
         ),
         AppSession::FirstSetupPending | AppSession::Denied => (None, None),

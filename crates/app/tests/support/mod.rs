@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use iasion_app::{Clock, PgApp, Settings};
+use jiff::Timestamp;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 /// The email named for first setup (`.env.example`).
@@ -20,22 +20,20 @@ pub const SETUP_EMAIL: &str = "first.member@example.com";
 pub const OTHER_EMAIL: &str = "alex@example.com";
 
 /// A clock that always says the same instant.
-pub struct FixedClock(pub DateTime<Utc>);
+pub struct FixedClock(pub Timestamp);
 
 impl Clock for FixedClock {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> Timestamp {
         self.0
     }
 }
 
-pub fn instant(rfc3339: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(rfc3339)
-        .unwrap()
-        .with_timezone(&Utc)
+pub fn instant(rfc3339: &str) -> Timestamp {
+    rfc3339.parse().unwrap()
 }
 
 /// Noon UTC, the same day nearly everywhere.
-pub fn noon() -> DateTime<Utc> {
+pub fn noon() -> Timestamp {
     instant("2026-11-28T12:00:00Z")
 }
 
@@ -49,7 +47,7 @@ pub async fn test_app_with(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
     setup_email: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> PgApp {
     let pool = pool
         .after_connect(|connection, _| {

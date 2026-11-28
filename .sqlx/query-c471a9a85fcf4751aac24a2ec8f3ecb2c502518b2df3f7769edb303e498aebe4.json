@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.email, i.member, current.version, current.recorded_at, current.recorded_by\n           FROM access.login_identities i\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM access.login_identity_versions v\n               WHERE v.login_identity_id = i.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           ORDER BY i.id",
+  "query": "SELECT i.email, i.member, current.version,\n                  current.recorded_at AS \"recorded_at: jiff_sqlx::Timestamp\", current.recorded_by\n           FROM access.login_identities i\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM access.login_identity_versions v\n               WHERE v.login_identity_id = i.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           ORDER BY i.id",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "recorded_at",
+        "name": "recorded_at: jiff_sqlx::Timestamp",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "35567525decfab1a019e439341befe80a2db6c167446acb0c74b6b4cbeee930e"
+  "hash": "c471a9a85fcf4751aac24a2ec8f3ecb2c502518b2df3f7769edb303e498aebe4"
 }

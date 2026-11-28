@@ -49,7 +49,8 @@ pub async fn implicit_accounts(
     party: PartyId,
 ) -> sqlx::Result<Vec<Account>> {
     let rows = sqlx::query!(
-        r#"SELECT a.id, current.version, current.recorded_at, current.recorded_by,
+        r#"SELECT a.id, current.version,
+                  current.recorded_at AS "recorded_at: jiff_sqlx::Timestamp", current.recorded_by,
                   o.party, o.numerator, o.denominator
            FROM ledger.accounts a
            JOIN LATERAL (
@@ -86,7 +87,7 @@ pub async fn implicit_accounts(
                 version: Version {
                     number: u32::try_from(row.version)
                         .map_err(|_| sqlx::Error::Decode("negative version".into()))?,
-                    recorded_at: row.recorded_at,
+                    recorded_at: row.recorded_at.to_jiff(),
                     recorded_by: MemberId::from_party(PartyId::from_uuid(row.recorded_by)),
                 },
             }),

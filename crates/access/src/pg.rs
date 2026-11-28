@@ -60,7 +60,8 @@ pub async fn member_for(
 /// The current login identities, in the order they were mapped.
 pub async fn current(connection: &mut PgConnection) -> sqlx::Result<Vec<LoginIdentity>> {
     let rows = sqlx::query!(
-        r#"SELECT i.email, i.member, current.version, current.recorded_at, current.recorded_by
+        r#"SELECT i.email, i.member, current.version,
+                  current.recorded_at AS "recorded_at: jiff_sqlx::Timestamp", current.recorded_by
            FROM access.login_identities i
            JOIN LATERAL (
                SELECT version, recorded_at, recorded_by, voids
@@ -80,7 +81,7 @@ pub async fn current(connection: &mut PgConnection) -> sqlx::Result<Vec<LoginIde
                 version: Version {
                     number: u32::try_from(row.version)
                         .map_err(|_| sqlx::Error::Decode("negative version".into()))?,
-                    recorded_at: row.recorded_at,
+                    recorded_at: row.recorded_at.to_jiff(),
                     recorded_by: MemberId::from_party(PartyId::from_uuid(row.recorded_by)),
                 },
             })

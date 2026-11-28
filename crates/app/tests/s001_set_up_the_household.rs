@@ -9,10 +9,10 @@
 
 mod support;
 
-use chrono::NaiveDate;
 use iasion_app::{
     AddMember, AddMemberError, FirstSetup, FirstSetupError, PartyKind, PgApp, Session,
 };
+use jiff::civil::Date;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use support::*;
 
@@ -531,6 +531,6 @@ async fn a_different_name_does_not_warn(pool: PgPoolOptions, connect: PgConnectO
 
 // --- Helpers ----------------------------------------------------------------------
 
-fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, day).unwrap()
+fn date(year: i16, month: i8, day: i8) -> Date {
+    jiff::civil::date(year, month, day)
 }

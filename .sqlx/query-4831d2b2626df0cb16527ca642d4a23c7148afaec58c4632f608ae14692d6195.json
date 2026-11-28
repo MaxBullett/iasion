@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.member, v.version, v.recorded_at, v.recorded_by, v.voids, v.kind, v.name\n           FROM household.parties p\n           JOIN household.party_versions v ON v.party_id = p.id\n           WHERE p.id = $1\n           ORDER BY v.version DESC\n           LIMIT 1",
+  "query": "SELECT DISTINCT ON (p.id) p.id, p.member, v.version,\n                  v.recorded_at AS \"recorded_at: jiff_sqlx::Timestamp\", v.recorded_by,\n                  v.voids, v.kind, v.name\n           FROM household.parties p\n           JOIN household.party_versions v ON v.party_id = p.id\n           ORDER BY p.id, v.version DESC",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "recorded_at",
+        "name": "recorded_at: jiff_sqlx::Timestamp",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -93,9 +93,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -108,5 +106,5 @@
       true
     ]
   },
-  "hash": "354c7bf7ff5b7760423e519beea592c753dd7a14e07ca81f13a3d178d516da8f"
+  "hash": "4831d2b2626df0cb16527ca642d4a23c7148afaec58c4632f608ae14692d6195"
 }

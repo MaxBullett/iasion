@@ -4,7 +4,6 @@
 
 use iasion_shared_kernel::{HouseholdId, MemberId, Name, PartyId, TimeZone, Version};
 use sqlx::PgConnection;
-use sqlx::types::chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{Household, Party, PartyKind};
@@ -136,7 +135,8 @@ pub async fn add_member(
 /// The household's current version, or `None` before first setup.
 pub async fn household(connection: &mut PgConnection) -> sqlx::Result<Option<Household>> {
     let Some(row) = sqlx::query!(
-        r#"SELECT h.id, v.version, v.recorded_at, v.recorded_by, v.time_zone,
+        r#"SELECT h.id, v.version, v.recorded_at AS "recorded_at: jiff_sqlx::Timestamp",
+                  v.recorded_by, v.time_zone,
                   (SELECT p.id FROM household.parties p
                    WHERE p.household_id = h.id AND p.opening) AS "opening_party!"
            FROM household.households h
@@ -170,7 +170,8 @@ pub async fn household(connection: &mut PgConnection) -> sqlx::Result<Option<Hou
 /// created (their IDs are UUIDv7, ADR-0049).
 pub async fn current_parties(connection: &mut PgConnection) -> sqlx::Result<Vec<Party>> {
     let rows = sqlx::query!(
-        r#"SELECT DISTINCT ON (p.id) p.id, p.member, v.version, v.recorded_at, v.recorded_by,
+        r#"SELECT DISTINCT ON (p.id) p.id, p.member, v.version,
+                  v.recorded_at AS "recorded_at: jiff_sqlx::Timestamp", v.recorded_by,
                   v.voids, v.kind, v.name
            FROM household.parties p
            JOIN household.party_versions v ON v.party_id = p.id
@@ -194,7 +195,9 @@ pub async fn current_parties(connection: &mut PgConnection) -> sqlx::Result<Vec<
 /// The party's current version, or `None` if there is none or it is void.
 pub async fn party(connection: &mut PgConnection, id: PartyId) -> sqlx::Result<Option<Party>> {
     let row = sqlx::query!(
-        r#"SELECT p.id, p.member, v.version, v.recorded_at, v.recorded_by, v.voids, v.kind, v.name
+        r#"SELECT p.id, p.member, v.version,
+                  v.recorded_at AS "recorded_at: jiff_sqlx::Timestamp", v.recorded_by, v.voids,
+                  v.kind, v.name
            FROM household.parties p
            JOIN household.party_versions v ON v.party_id = p.id
            WHERE p.id = $1
@@ -220,10 +223,14 @@ fn kind(name: &str) -> sqlx::Result<PartyKind> {
     PartyKind::from_name(name).ok_or_else(|| decode_error(format!("unknown party kind {name:?}")))
 }
 
-fn version(number: i32, recorded_at: DateTime<Utc>, recorded_by: Uuid) -> sqlx::Result<Version> {
+fn version(
+    number: i32,
+    recorded_at: jiff_sqlx::Timestamp,
+    recorded_by: Uuid,
+) -> sqlx::Result<Version> {
     Ok(Version {
         number: u32::try_from(number).map_err(|_| decode_error("negative version".into()))?,
-        recorded_at,
+        recorded_at: recorded_at.to_jiff(),
         recorded_by: MemberId::from_party(PartyId::from_uuid(recorded_by)),
     })
 }

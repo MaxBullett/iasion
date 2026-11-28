@@ -142,7 +142,7 @@ export interface components {
             time_zone: string;
             /**
              * Format: date
-             * @description Today in that time zone (ADR-0030).
+             * @description Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13).
              */
             today: string;
         };

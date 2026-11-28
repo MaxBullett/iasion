@@ -9,7 +9,7 @@ allow-expect-in-tests = true
 disallowed-methods = [
   { path = "std::time::SystemTime::now", reason = "domain code never reads the clock; take the time as an input (docs/conventions.md)" },
   { path = "std::time::Instant::now", reason = "domain code never reads the clock; take the time as an input (docs/conventions.md)" },
-  { path = "chrono::Utc::now", reason = "domain code never reads the clock; take the time as an input (docs/conventions.md, ADR-0049)" },
-  { path = "chrono::Local::now", reason = "domain code never reads the clock; take the time as an input (docs/conventions.md, ADR-0049)" },
+  { path = "jiff::Timestamp::now", reason = "domain code never reads the clock; take the time as an input (docs/conventions.md, ADR-0052)" },
+  { path = "jiff::ZonedDateTime::now", reason = "domain code never reads the clock; take the time as an input (docs/conventions.md, ADR-0052)" },
   { path = "uuid::Uuid::now_v7", reason = "IDs carry the clock and randomness; app makes them (ADR-0034, ADR-0049)" },
 ]

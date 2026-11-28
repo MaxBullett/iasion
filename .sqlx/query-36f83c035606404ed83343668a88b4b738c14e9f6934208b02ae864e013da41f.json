@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, current.version, current.recorded_at, current.recorded_by,\n                  o.party, o.numerator, o.denominator\n           FROM ledger.accounts a\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM ledger.account_versions v\n               WHERE v.account_id = a.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.account_owners o\n             ON o.account_id = a.id AND o.version = current.version\n           WHERE a.implicit_for = $1\n           ORDER BY a.id, o.party",
+  "query": "SELECT a.id, current.version,\n                  current.recorded_at AS \"recorded_at: jiff_sqlx::Timestamp\", current.recorded_by,\n                  o.party, o.numerator, o.denominator\n           FROM ledger.accounts a\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM ledger.account_versions v\n               WHERE v.account_id = a.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.account_owners o\n             ON o.account_id = a.id AND o.version = current.version\n           WHERE a.implicit_for = $1\n           ORDER BY a.id, o.party",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "recorded_at",
+        "name": "recorded_at: jiff_sqlx::Timestamp",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -96,5 +96,5 @@
       false
     ]
   },
-  "hash": "53c3b4e4fe535cac8dcfc211e66a1442c04fc1e5afd2c457e611023a5d48dade"
+  "hash": "36f83c035606404ed83343668a88b4b738c14e9f6934208b02ae864e013da41f"
 }

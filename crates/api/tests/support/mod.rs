@@ -303,7 +303,7 @@ impl Application for FakeApp {
                         .unwrap()
                         .clone(),
                     time_zone: tokyo(),
-                    today: chrono::NaiveDate::from_ymd_opt(2026, 11, 29).unwrap(),
+                    today: jiff::civil::date(2026, 11, 29),
                 }),
                 None => Session::Denied,
             }

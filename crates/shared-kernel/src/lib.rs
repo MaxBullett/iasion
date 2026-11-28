@@ -4,7 +4,6 @@
 
 use std::fmt;
 
-use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 /// A party's ID, a UUIDv7 made in `app` (ADR-0049, decision 1).
@@ -96,30 +95,49 @@ impl AccountId {
 pub struct Version {
     /// 1 for the first version.
     pub number: u32,
-    pub recorded_at: DateTime<Utc>,
+    pub recorded_at: jiff::Timestamp,
     pub recorded_by: MemberId,
 }
 
 /// An IANA time zone, from the database compiled into the binary (ADR-0030,
-/// ADR-0049).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TimeZone(chrono_tz::Tz);
+/// ADR-0052).
+#[derive(Debug, Clone)]
+pub struct TimeZone {
+    name: String,
+    zone: jiff::tz::TimeZone,
+}
 
 impl TimeZone {
-    /// The zone of this IANA name, spelt exactly as the database spells it, or `None`.
+    /// The zone of this IANA name, looked up ignoring case, or `None` if the database
+    /// does not know it or it is `Etc/Unknown` (ADR-0052, decision 4).
     pub fn from_name(name: &str) -> Option<Self> {
-        name.parse().ok().map(Self)
+        let zone = jiff::tz::TimeZone::get(name).ok()?;
+        if zone.is_unknown() {
+            return None;
+        }
+        let name = zone.iana_name()?.to_string();
+        Some(Self { name, zone })
     }
 
-    /// The zone's IANA name.
-    pub fn name(&self) -> &'static str {
-        self.0.name()
+    /// The zone's canonical IANA name.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
-    pub fn tz(&self) -> chrono_tz::Tz {
-        self.0
+    /// The civil date at `instant` in this zone.
+    pub fn date_at(&self, instant: jiff::Timestamp) -> jiff::civil::Date {
+        self.zone.to_datetime(instant).date()
     }
 }
+
+/// Two zones are the same if they have the same name.
+impl PartialEq for TimeZone {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for TimeZone {}
 
 /// A name of a party or a purpose: stored trimmed, never empty (ADR-0029).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,5 +196,25 @@ mod tests {
         for name in ["", "Mars/Olympus_Mons", "Asia/Tokyo ", "+01:00"] {
             assert_eq!(TimeZone::from_name(name), None, "{name:?}");
         }
+    }
+
+    /// ADR-0052, decision 4: looked up ignoring case, stored as the database spells it;
+    /// jiff's "unknown" zone is no time zone.
+    #[test]
+    fn a_time_zone_is_looked_up_ignoring_case_and_unknown_is_rejected() {
+        assert_eq!(
+            TimeZone::from_name("asia/TOKYO").unwrap().name(),
+            "Asia/Tokyo"
+        );
+        assert_eq!(TimeZone::from_name("Etc/Unknown"), None);
+    }
+
+    #[test]
+    fn the_date_at_an_instant_depends_on_the_zone() {
+        let late: jiff::Timestamp = "2026-11-28T23:30:00Z".parse().unwrap();
+        let tokyo = TimeZone::from_name("Asia/Tokyo").unwrap();
+        let new_york = TimeZone::from_name("America/New_York").unwrap();
+        assert_eq!(tokyo.date_at(late), jiff::civil::date(2026, 11, 29));
+        assert_eq!(new_york.date_at(late), jiff::civil::date(2026, 11, 28));
     }
 }

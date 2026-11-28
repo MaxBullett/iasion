@@ -9,7 +9,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use sqlx::PgPool;
 
 use iasion_access::{normalize_email, pg as access};
@@ -39,15 +40,15 @@ pub struct StatusError;
 
 /// Where the current instant comes from. `server` uses [`SystemClock`]; tests set it.
 pub trait Clock: Send + Sync {
-    fn now(&self) -> DateTime<Utc>;
+    fn now(&self) -> Timestamp;
 }
 
 /// The system's clock.
 pub struct SystemClock;
 
 impl Clock for SystemClock {
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 }
 
@@ -132,7 +133,7 @@ pub struct SignedIn {
     pub member: Member,
     pub time_zone: TimeZone,
     /// Today in the household's time zone (ADR-0030).
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 /// What the API needs of the application layer. [`PgApp`] implements it; the API's
@@ -203,8 +204,8 @@ impl PgApp {
                 name: party.name.unwrap_or_default(),
                 kind: party.kind,
             },
+            today: self.today_in(&household.time_zone),
             time_zone: household.time_zone,
-            today: self.today_in(household.time_zone),
         }))
     }
 
@@ -359,15 +360,15 @@ impl PgApp {
     }
 
     /// Today in the household's time zone, or `None` before first setup (ADR-0030).
-    pub async fn today(&self) -> Result<Option<NaiveDate>, Unavailable> {
+    pub async fn today(&self) -> Result<Option<Date>, Unavailable> {
         Ok(self
             .household()
             .await?
-            .map(|household| self.today_in(household.time_zone)))
+            .map(|household| self.today_in(&household.time_zone)))
     }
 
-    fn today_in(&self, time_zone: TimeZone) -> NaiveDate {
-        self.clock.now().with_timezone(&time_zone.tz()).date_naive()
+    fn today_in(&self, time_zone: &TimeZone) -> Date {
+        time_zone.date_at(self.clock.now())
     }
 
     /// The setup email is compared trimmed and lowercased (ADR-0037, decision 8). An

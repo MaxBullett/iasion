@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT h.id, v.version, v.recorded_at, v.recorded_by, v.time_zone,\n                  (SELECT p.id FROM household.parties p\n                   WHERE p.household_id = h.id AND p.opening) AS \"opening_party!\"\n           FROM household.households h\n           JOIN household.household_versions v ON v.household_id = h.id\n           ORDER BY v.version DESC\n           LIMIT 1",
+  "query": "SELECT h.id, v.version, v.recorded_at AS \"recorded_at: jiff_sqlx::Timestamp\",\n                  v.recorded_by, v.time_zone,\n                  (SELECT p.id FROM household.parties p\n                   WHERE p.household_id = h.id AND p.opening) AS \"opening_party!\"\n           FROM household.households h\n           JOIN household.household_versions v ON v.household_id = h.id\n           ORDER BY v.version DESC\n           LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "recorded_at",
+        "name": "recorded_at: jiff_sqlx::Timestamp",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -77,5 +77,5 @@
       null
     ]
   },
-  "hash": "09283ec3d57cb555fe2d7cfea1fc0a4b4aa8d0d5bebe538083d20affa0498ca2"
+  "hash": "3abd8b6883c4a37dc5030097bd1ab976e5a4f06607abb2df8741396ccc021c0e"
 }
