@@ -58,3 +58,4 @@ supersedes the old one and update the old one's status.
 | [0048](0048-member-names-and-system-parties.md) | Members' names warn like other parties'; system parties have no name | Accepted |
 | [0049](0049-ids-and-time-zones.md) | IDs are UUIDv7; dates and time zones use chrono with a built-in time zone database | Accepted |
 | [0051](0051-aggregates-are-locked-with-advisory-locks.md) | A command locks its aggregate with a transaction-level advisory lock | Accepted |
+| [0052](0052-dates-and-time-zones-use-jiff.md) | Dates, instants and time zones use jiff, with jiff-sqlx at the database | Accepted |
