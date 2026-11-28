@@ -56,3 +56,4 @@ supersedes the old one and update the old one's status.
 | [0046](0046-markdown-only-pull-requests-skip-the-builds.md) | A pull request that changes only Markdown skips the build jobs in CI | Accepted |
 | [0047](0047-e2e-tests-get-an-instance-of-their-own.md) | Each end-to-end test gets a database and a server of its own | Accepted |
 | [0048](0048-member-names-and-system-parties.md) | Members' names warn like other parties'; system parties have no name | Accepted |
+| [0049](0049-ids-and-time-zones.md) | IDs are UUIDv7; dates and time zones use chrono with a built-in time zone database | Accepted |
