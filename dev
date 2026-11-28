@@ -23,7 +23,7 @@ Usage: ./dev <command>
   token [--email <e>] A dev Access token (cargo xtask dev-token).
   check               cargo xtask check
   test                cargo xtask test
-  e2e [args]          Migrate, build the frontend and run the Playwright tests.
+  e2e [args]          The Playwright tests, each on a fresh instance of its own.
   x <args>            Any cargo xtask command, e.g. ./dev x openapi
   sh [args]           A shell in the workspace, or bash with these arguments.
 USAGE
@@ -151,8 +151,7 @@ case "$command" in
         in_workspace cargo xtask "$command" "$@"
         ;;
     e2e)
-        # shellcheck disable=SC2016
-        in_workspace sh -c 'cargo run --quiet --package iasion-server -- migrate && cd web && pnpm install --frozen-lockfile --config.confirm-modules-purge=false && pnpm exec playwright install chromium firefox && pnpm run build && pnpm exec playwright test "$@"' e2e "$@"
+        in_workspace cargo xtask e2e "$@"
         ;;
     x)
         [ "$#" -gt 0 ] || fail "x needs a cargo xtask command, e.g. ./dev x openapi"

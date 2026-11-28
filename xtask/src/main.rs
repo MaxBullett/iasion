@@ -4,6 +4,7 @@
 mod database;
 mod deps;
 mod dev_access;
+mod e2e;
 mod migrations;
 mod pins;
 mod quadlets;
@@ -44,6 +45,8 @@ commands:
   supply-chain  cargo-deny, and the web licenses against its allow list (ADR-0039)
   sqlx-prepare [--check]  write .sqlx/, the query cache, from a fresh migrated
             database, or check it (ADR-0033)
+  e2e [args]  build the app and the frontend, migrate the e2e template, and run
+            Playwright with args; each test gets its own instance (ADR-0047)
   web-check the frontend: frozen install, lint, format, types, tests, client drift
             (ADR-0043)
   dev-token [--email <email>]  print a dev Access token, by default for the setup
@@ -75,6 +78,7 @@ fn main() -> ExitCode {
             [flag] if flag == "--check" => sqlx_prepare::prepare(true),
             _ => Err("usage: cargo xtask sqlx-prepare [--check]".into()),
         },
+        Some("e2e") => e2e::run(&args[1..]),
         Some("supply-chain") => supply_chain::check(),
         Some("dev-token") => dev_access::dev_token(&args[1..]),
         Some("install-hooks") => install_hooks(),
