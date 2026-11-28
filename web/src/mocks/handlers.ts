@@ -26,7 +26,7 @@ export const memberSession: Session = {
 }
 
 function problem(body: Problem) {
-  return HttpResponse.json(body, {
+  return HttpResponse.json<Problem>(body, {
     status: body.status,
     headers: { 'content-type': 'application/problem+json' },
   })
