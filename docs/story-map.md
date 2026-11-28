@@ -88,6 +88,10 @@ Acceptance criteria:
 - Given a member, when I look at their party kind, then it is natural person.
 - Given first setup, then it asks for the household's time zone, prefilled from the
   browser, and "today" is evaluated in that time zone from then on (ADR-0030).
+- Given first setup or adding a member, when the name is empty after trimming, then it
+  is rejected (ADR-0029, ADR-0048).
+- Given member Alex, when I add member " alex", then I am warned that a party with that
+  name exists, and can still proceed (ADR-0029, ADR-0048).
 
 ### S-002: Register a counterparty
 
