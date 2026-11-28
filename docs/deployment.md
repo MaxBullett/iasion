@@ -44,16 +44,22 @@ In the Zero Trust dashboard:
 
 1. **Team domain.** Note it, e.g. `<team>.cloudflareaccess.com`: it is
    `IASION_ACCESS_TEAM_DOMAIN`.
-2. **A login method**, e.g. one-time PIN by email, or an identity provider.
+2. **A login method**, e.g. one-time PIN by email, passkeys, or an identity provider.
+   Set the session duration (Access settings) long enough that members rarely sign in
+   again, e.g. a month.
 3. **A tunnel** (Networks → Tunnels), of the cloudflared kind. Copy its token: install.sh
    asks for it. Add a public hostname, e.g. `iasion.<your domain>`, with the service
    `http://iasion-app:8080`.
-4. **An Access application** (Access → Applications), self-hosted, for that hostname,
-   with a policy that allows the household's emails. Copy its AUD tag: it is
-   `IASION_ACCESS_AUD`. `https://` and the hostname are `IASION_PUBLIC_ORIGIN`.
+4. **A rule group** for the household, e.g. "Iasion members", that includes the emails
+   allowed to sign in, at first `IASION_SETUP_EMAIL` alone.
+5. **An Access application** (Access → Applications), self-hosted, for that hostname,
+   with an Allow policy that includes that rule group and nothing broader. Copy its AUD
+   tag: it is `IASION_ACCESS_AUD`. `https://` and the hostname are
+   `IASION_PUBLIC_ORIGIN`.
 
 Access decides who reaches the instance; the app still verifies every request's token
-([ADR-0037](adr/0037-authentication.md)).
+and serves only login identities ([ADR-0037](adr/0037-authentication.md),
+[ADR-0050](adr/0050-access-policy-stays-an-allowlist-kept-by-hand.md)).
 
 ### A VM
 
@@ -228,6 +234,18 @@ This replaces the live database with a backup, for example to undo a failed rele
    wrote it (see Updates) before starting.
 5. Start again: `systemctl start iasion-app iasion-cloudflared`, then
    `podman exec iasion-app /iasion health`.
+
+## Letting a member sign in
+
+A member added in the app has no login identity until one is mapped to them (S-014).
+To let them sign in:
+
+1. In Iasion, map their email to them as a login identity.
+2. In the Zero Trust dashboard, add the same email to the household's rule group.
+
+Until both are done they cannot sign in. Removing a login identity in Iasion denies the
+email at once; remove it from the rule group as well to keep the two lists alike
+([ADR-0050](adr/0050-access-policy-stays-an-allowlist-kept-by-hand.md)).
 
 ## A lost login identity
 
