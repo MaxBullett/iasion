@@ -1,12 +1,14 @@
 //! `cargo xtask`: the one entry point for checks and tasks, for developers and CI
 //! (ADR-0038).
 
+mod database;
 mod deps;
 mod dev_access;
 mod migrations;
 mod pins;
 mod quadlets;
 mod shellcheck;
+mod sqlx_prepare;
 mod supply_chain;
 mod web;
 
@@ -29,7 +31,7 @@ const USAGE: &str = "usage: cargo xtask <command>
 commands:
   check     format, clippy, dependency edges, migrations, quadlets, pins, shell
             scripts, context crates without `postgres`, and that
-            crates/api/openapi.json is up to date
+            crates/api/openapi.json and .sqlx/ are up to date
   test      all tests of the workspace with all features
   deps      dependency edges against the context map (ADR-0034, ADR-0035)
   migrations  migration names, and one schema per migration (ADR-0033)
@@ -40,6 +42,8 @@ commands:
   openapi   regenerate crates/api/openapi.json from the code, and the web client
             from it (ADR-0036)
   supply-chain  cargo-deny, and the web licenses against its allow list (ADR-0039)
+  sqlx-prepare [--check]  write .sqlx/, the query cache, from a fresh migrated
+            database, or check it (ADR-0033)
   web-check the frontend: frozen install, lint, format, types, tests, client drift
             (ADR-0043)
   dev-token [--email <email>]  print a dev Access token, by default for the setup
@@ -66,6 +70,11 @@ fn main() -> ExitCode {
         Some("features") => features(),
         Some("openapi") => openapi(false).and_then(|()| web::generate_client()),
         Some("web-check") => web::check(),
+        Some("sqlx-prepare") => match &args[1..] {
+            [] => sqlx_prepare::prepare(false),
+            [flag] if flag == "--check" => sqlx_prepare::prepare(true),
+            _ => Err("usage: cargo xtask sqlx-prepare [--check]".into()),
+        },
         Some("supply-chain") => supply_chain::check(),
         Some("dev-token") => dev_access::dev_token(&args[1..]),
         Some("install-hooks") => install_hooks(),
@@ -98,6 +107,7 @@ fn check() -> Result<(), String> {
     pins()?;
     shellcheck()?;
     features()?;
+    sqlx_prepare::prepare(true)?;
     openapi(true)
 }
 
