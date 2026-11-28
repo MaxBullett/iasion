@@ -2,7 +2,7 @@
 //! gate (ADR-0024, ADR-0032). See `SPEC.md`.
 
 #[cfg(feature = "postgres")]
-mod pg;
+pub mod pg;
 
 use iasion_shared_kernel::{MemberId, Version};
 
@@ -13,4 +13,10 @@ pub struct LoginIdentity {
     pub email: String,
     pub member: MemberId,
     pub version: Version,
+}
+
+/// An email as login identities store and compare it: trimmed and lowercased
+/// (ADR-0037, decision 8).
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
 }

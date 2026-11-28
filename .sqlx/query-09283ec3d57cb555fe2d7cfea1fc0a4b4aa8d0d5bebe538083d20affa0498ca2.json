@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id, v.version, v.recorded_at, v.recorded_by, v.time_zone,\n                  (SELECT p.id FROM household.parties p\n                   WHERE p.household_id = h.id AND p.opening) AS \"opening_party!\"\n           FROM household.households h\n           JOIN household.household_versions v ON v.household_id = h.id\n           ORDER BY v.version DESC\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "household.households",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "household.household_versions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "recorded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "household.household_versions",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "household.household_versions",
+            "name": "recorded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "time_zone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "household.household_versions",
+            "name": "time_zone"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "opening_party!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "09283ec3d57cb555fe2d7cfea1fc0a4b4aa8d0d5bebe538083d20affa0498ca2"
+}

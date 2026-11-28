@@ -8,11 +8,12 @@ publish.workspace = true
 
 [dependencies]
 chrono.workspace = true
-iasion-access.workspace = true
-iasion-household.workspace = true
-iasion-ledger.workspace = true
+iasion-access = { workspace = true, features = ["postgres"] }
+iasion-household = { workspace = true, features = ["postgres"] }
+iasion-ledger = { workspace = true, features = ["postgres"] }
 iasion-shared-kernel.workspace = true
 sqlx.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

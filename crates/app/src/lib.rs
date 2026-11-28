@@ -12,6 +12,12 @@ use std::sync::Arc;
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgPool;
 
+use iasion_access::{normalize_email, pg as access};
+use iasion_household::pg as household;
+use iasion_ledger::pg as ledger;
+use iasion_shared_kernel::{HouseholdId, LoginIdentityId, Name};
+use uuid::Uuid;
+
 pub use iasion_access::LoginIdentity;
 pub use iasion_household::{Household, Party, PartyKind};
 pub use iasion_ledger::{Account, Owner, OwnershipShare};
@@ -147,14 +153,12 @@ pub trait Application: Send + Sync {
     fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>>;
 }
 
-/// The application layer on PostgreSQL.
+/// The application layer on PostgreSQL. Each command is one transaction across the
+/// contexts it touches (ADR-0033, decision 4).
 #[derive(Clone)]
 pub struct PgApp {
-    #[allow(dead_code)]
     pool: PgPool,
-    #[allow(dead_code)]
     settings: Arc<Settings>,
-    #[allow(dead_code)]
     clock: Arc<dyn Clock>,
 }
 
@@ -167,53 +171,248 @@ impl PgApp {
         }
     }
 
-    pub async fn session(&self, _email: String) -> Result<Session, Unavailable> {
-        todo!("S-001")
+    /// Who `email` is: before first setup only the setup email is let in, afterwards
+    /// only login identities (ADR-0024, ADR-0026).
+    pub async fn session(&self, email: String) -> Result<Session, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let Some(household) = household::household(&mut connection)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(if self.is_setup_email(&email) {
+                Session::FirstSetupPending
+            } else {
+                Session::Denied
+            });
+        };
+        let Some(member) = access::member_for(&mut connection, &email)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Session::Denied);
+        };
+        let Some(party) = household::party(&mut connection, member.party())
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Session::Denied);
+        };
+        Ok(Session::Member(SignedIn {
+            member: Member {
+                id: member,
+                name: party.name.unwrap_or_default(),
+                kind: party.kind,
+            },
+            time_zone: household.time_zone,
+            today: self.today_in(household.time_zone),
+        }))
     }
 
+    /// Creates the household with its first member, its opening party and that
+    /// party's implicit account, and maps `email` to the first member (S-001).
     pub async fn first_setup(
         &self,
-        _email: String,
-        _setup: FirstSetup,
+        email: String,
+        setup: FirstSetup,
     ) -> Result<MemberId, FirstSetupError> {
-        todo!("S-001")
+        let mut transaction = self.pool.begin().await.map_err(setup_unavailable)?;
+        if household::household_exists(&mut transaction)
+            .await
+            .map_err(setup_unavailable)?
+        {
+            return Err(FirstSetupError::HouseholdExists);
+        }
+        if !self.is_setup_email(&email) {
+            return Err(FirstSetupError::NotTheSetupEmail);
+        }
+        let name = Name::new(&setup.member_name).ok_or(FirstSetupError::EmptyName)?;
+        let time_zone =
+            TimeZone::from_name(&setup.time_zone).ok_or(FirstSetupError::UnknownTimeZone)?;
+        let member = MemberId::from_party(PartyId::from_uuid(Uuid::now_v7()));
+        let opening_party = PartyId::from_uuid(Uuid::now_v7());
+        let created = household::create_household(
+            &mut transaction,
+            household::NewHousehold {
+                id: HouseholdId::from_uuid(Uuid::now_v7()),
+                time_zone,
+                first_member: member,
+                first_member_name: &name,
+                opening_party,
+            },
+        )
+        .await;
+        match created {
+            Ok(()) => {}
+            Err(household::CreateError::HouseholdExists) => {
+                return Err(FirstSetupError::HouseholdExists);
+            }
+            Err(household::CreateError::Database(error)) => return Err(setup_unavailable(error)),
+        }
+        ledger::create_implicit_account(
+            &mut transaction,
+            AccountId::from_uuid(Uuid::now_v7()),
+            opening_party,
+            member,
+        )
+        .await
+        .map_err(setup_unavailable)?;
+        access::map(
+            &mut transaction,
+            LoginIdentityId::from_uuid(Uuid::now_v7()),
+            &email,
+            member,
+            member,
+        )
+        .await
+        .map_err(setup_unavailable)?;
+        transaction.commit().await.map_err(setup_unavailable)?;
+        Ok(member)
     }
 
+    /// Adds a member, recorded by `acting` (S-001, ADR-0028). A name that a current
+    /// party has already is a warning unless `despite_same_name` (ADR-0048).
     pub async fn add_member(
         &self,
-        _acting: MemberId,
-        _member: AddMember,
+        acting: MemberId,
+        member: AddMember,
     ) -> Result<MemberId, AddMemberError> {
-        todo!("S-001")
+        let name = Name::new(&member.name).ok_or(AddMemberError::EmptyName)?;
+        let mut transaction = self.pool.begin().await.map_err(add_unavailable)?;
+        household::lock_household(&mut transaction)
+            .await
+            .map_err(add_unavailable)?;
+        let Some(current) = household::household(&mut transaction)
+            .await
+            .map_err(add_unavailable)?
+        else {
+            return Err(AddMemberError::Unavailable);
+        };
+        if !member.despite_same_name {
+            let parties: Vec<PartyId> = household::current_parties(&mut transaction)
+                .await
+                .map_err(add_unavailable)?
+                .into_iter()
+                .filter(|party| {
+                    party
+                        .name
+                        .as_deref()
+                        .is_some_and(|other| name.is_same_as(other))
+                })
+                .map(|party| party.id)
+                .collect();
+            if !parties.is_empty() {
+                return Err(AddMemberError::SameName { parties });
+            }
+        }
+        let id = MemberId::from_party(PartyId::from_uuid(Uuid::now_v7()));
+        household::add_member(&mut transaction, current.id, id, &name, acting)
+            .await
+            .map_err(add_unavailable)?;
+        transaction.commit().await.map_err(add_unavailable)?;
+        Ok(id)
     }
 
+    /// The members, in the order they were added.
     pub async fn members(&self) -> Result<Vec<Member>, Unavailable> {
-        todo!("S-001")
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        Ok(parties
+            .into_iter()
+            .filter(|party| party.inside_boundary)
+            .map(|party| Member {
+                id: MemberId::from_party(party.id),
+                name: party.name.unwrap_or_default(),
+                kind: party.kind,
+            })
+            .collect())
     }
 
     /// The household, or `None` before first setup.
     pub async fn household(&self) -> Result<Option<Household>, Unavailable> {
-        todo!("S-001")
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        household::household(&mut connection)
+            .await
+            .map_err(unavailable)
     }
 
-    pub async fn party(&self, _id: PartyId) -> Result<Option<Party>, Unavailable> {
-        todo!("S-001")
+    pub async fn party(&self, id: PartyId) -> Result<Option<Party>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        household::party(&mut connection, id)
+            .await
+            .map_err(unavailable)
     }
 
     /// The implicit accounts of `party`: exactly one for a party outside the boundary,
     /// none for a member (ADR-0013).
-    pub async fn implicit_accounts(&self, _party: PartyId) -> Result<Vec<Account>, Unavailable> {
-        todo!("S-001")
+    pub async fn implicit_accounts(&self, party: PartyId) -> Result<Vec<Account>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        ledger::implicit_accounts(&mut connection, party)
+            .await
+            .map_err(unavailable)
     }
 
     pub async fn login_identities(&self) -> Result<Vec<LoginIdentity>, Unavailable> {
-        todo!("S-001")
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        access::current(&mut connection).await.map_err(unavailable)
     }
 
     /// Today in the household's time zone, or `None` before first setup (ADR-0030).
     pub async fn today(&self) -> Result<Option<NaiveDate>, Unavailable> {
-        todo!("S-001")
+        Ok(self
+            .household()
+            .await?
+            .map(|household| self.today_in(household.time_zone)))
     }
+
+    fn today_in(&self, time_zone: TimeZone) -> NaiveDate {
+        self.clock.now().with_timezone(&time_zone.tz()).date_naive()
+    }
+
+    /// The setup email is compared trimmed and lowercased (ADR-0037, decision 8). An
+    /// empty setting admits nobody.
+    fn is_setup_email(&self, email: &str) -> bool {
+        let setup = normalize_email(&self.settings.setup_email);
+        !setup.is_empty() && normalize_email(email) == setup
+    }
+}
+
+/// Logs a database error by its kind only: the message can contain values, such as an
+/// email in a constraint's detail, and logs carry none (ADR-0037, decision 14).
+fn unavailable(error: sqlx::Error) -> Unavailable {
+    let code = match &error {
+        sqlx::Error::Database(database) => database.code().map(|code| code.into_owned()),
+        _ => None,
+    };
+    tracing::error!(
+        kind = error_kind(&error),
+        code = code.as_deref().unwrap_or("-"),
+        "database error"
+    );
+    Unavailable
+}
+
+fn error_kind(error: &sqlx::Error) -> &'static str {
+    match error {
+        sqlx::Error::Database(_) => "database",
+        sqlx::Error::PoolTimedOut => "pool timed out",
+        sqlx::Error::PoolClosed => "pool closed",
+        sqlx::Error::Io(_) => "io",
+        sqlx::Error::Decode(_) | sqlx::Error::ColumnDecode { .. } => "decode",
+        sqlx::Error::RowNotFound => "row not found",
+        _ => "other",
+    }
+}
+
+fn setup_unavailable(error: sqlx::Error) -> FirstSetupError {
+    unavailable(error);
+    FirstSetupError::Unavailable
+}
+
+fn add_unavailable(error: sqlx::Error) -> AddMemberError {
+    unavailable(error);
+    AddMemberError::Unavailable
 }
 
 impl Application for PgApp {

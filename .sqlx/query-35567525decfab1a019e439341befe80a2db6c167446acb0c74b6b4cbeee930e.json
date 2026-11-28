@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.email, i.member, current.version, current.recorded_at, current.recorded_by\n           FROM access.login_identities i\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM access.login_identity_versions v\n               WHERE v.login_identity_id = i.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           ORDER BY i.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "access.login_identities",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "member",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access.login_identities",
+            "name": "member"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "access.login_identity_versions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "access.login_identity_versions",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access.login_identity_versions",
+            "name": "recorded_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "35567525decfab1a019e439341befe80a2db6c167446acb0c74b6b4cbeee930e"
+}

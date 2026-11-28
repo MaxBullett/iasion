@@ -2,9 +2,9 @@
 //! parties with their kinds (ADR-0032). See `SPEC.md`.
 
 #[cfg(feature = "postgres")]
-mod pg;
+pub mod pg;
 
-use iasion_shared_kernel::{PartyId, TimeZone, Version};
+use iasion_shared_kernel::{HouseholdId, PartyId, TimeZone, Version};
 
 /// What sort of party it is (glossary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -16,6 +16,33 @@ pub enum PartyKind {
     Aggregate,
     /// For bookkeeping, not in the world: the opening party (ADR-0011).
     System,
+}
+
+impl PartyKind {
+    /// The name the database and the API use.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NaturalPerson => "natural_person",
+            Self::LegalEntity => "legal_entity",
+            Self::Institution => "institution",
+            Self::PublicBody => "public_body",
+            Self::Aggregate => "aggregate",
+            Self::System => "system",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            Self::NaturalPerson,
+            Self::LegalEntity,
+            Self::Institution,
+            Self::PublicBody,
+            Self::Aggregate,
+            Self::System,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str() == name)
+    }
 }
 
 /// A party as currently known: its latest version.
@@ -32,6 +59,7 @@ pub struct Party {
 /// The household as currently known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Household {
+    pub id: HouseholdId,
     pub time_zone: TimeZone,
     /// The members' parties: the boundary is the set of members (ADR-0023).
     pub boundary: Vec<PartyId>,
