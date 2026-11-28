@@ -29,6 +29,22 @@ pub const NOT_FOUND: &str = "/problems/not-found";
 /// 503: the installation's status could not be read from the database.
 pub const DATABASE_UNAVAILABLE: &str = "/problems/database-unavailable";
 
+/// 409: no household exists yet; only first setup is served (ADR-0024).
+pub const FIRST_SETUP_PENDING: &str = "/problems/first-setup-pending";
+
+/// 409: first setup once a household exists: an instance holds one (ADR-0024).
+pub const HOUSEHOLD_EXISTS: &str = "/problems/household-exists";
+
+/// 409: a party with the same name exists; the member may proceed anyway (ADR-0029,
+/// ADR-0048). Names the parties in `parties`.
+pub const SAME_NAME: &str = "/problems/same-name";
+
+/// 422: a name that is empty after trimming (ADR-0029, ADR-0048).
+pub const EMPTY_NAME: &str = "/problems/empty-name";
+
+/// 422: not one of the IANA time zones (ADR-0049, decision 4).
+pub const UNKNOWN_TIME_ZONE: &str = "/problems/unknown-time-zone";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {

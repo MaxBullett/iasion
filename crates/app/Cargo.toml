@@ -6,5 +6,17 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+chrono.workspace = true
+iasion-access.workspace = true
+iasion-household.workspace = true
+iasion-ledger.workspace = true
+iasion-shared-kernel.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
 [lints]
 workspace = true

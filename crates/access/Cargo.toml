@@ -10,5 +10,8 @@ publish.workspace = true
 # Enables the persistence code in the `pg` module (ADR-0034, decision 5).
 postgres = []
 
+[dependencies]
+iasion-shared-kernel.workspace = true
+
 [lints]
 workspace = true

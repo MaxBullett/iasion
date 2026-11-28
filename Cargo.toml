@@ -13,12 +13,21 @@ publish = false
 # Internal crates are added here as `iasion-<name> = { path = "crates/<name>" }` when
 # the first crate depends on them. Which may depend on which is checked by
 # `cargo xtask deps` against the context map (ADR-0034, decision 7).
+iasion-access = { path = "crates/access" }
 iasion-api = { path = "crates/api" }
 iasion-app = { path = "crates/app" }
+iasion-household = { path = "crates/household" }
+iasion-ledger = { path = "crates/ledger" }
 iasion-migrations = { path = "crates/migrations" }
+iasion-shared-kernel = { path = "crates/shared-kernel" }
 
 # External crates, one version each (ADR-0034, decision 9).
 axum = "0.8.9"
+# Civil dates and UTC instants; `clock` for the one place that reads it, in `app`
+# (ADR-0049).
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+# The IANA time zone database, compiled in (ADR-0049, decision 3).
+chrono-tz = { version = "0.10.4", default-features = false, features = ["std"] }
 http = "1"
 http-body-util = "0.1"
 # Access tokens (ADR-0037). RustCrypto as the only backend: no C toolchain in the build.
@@ -30,7 +39,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Plain SQL checked at compile time, no ORM; no TLS, the database is only reachable on
 # the private network (ADR-0033, ADR-0040).
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-none"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-none", "uuid", "chrono"] }
 # Reads deny.toml for the web license check (ADR-0039).
 toml = "1.2.3"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
@@ -39,8 +48,10 @@ tower-http = { version = "0.7.1", features = ["fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 # The OpenAPI description, generated from the code (ADR-0036).
-utoipa = "6.0.0"
+utoipa = { version = "6.0.0", features = ["chrono", "uuid"] }
 utoipa-axum = "0.3.0"
+# IDs are UUIDv7, made in `app` (ADR-0049, decision 1).
+uuid = { version = "1.29.3", default-features = false, features = ["std", "v7"] }
 
 # RSA key generation in tests and in `cargo xtask dev-token` is slow without
 # optimisation.

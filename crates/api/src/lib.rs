@@ -19,7 +19,7 @@ use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use iasion_app::SystemStatus;
+use iasion_app::{Application, Session as AppSession, SystemStatus};
 use serde::Serialize;
 use tracing::Instrument;
 use utoipa::openapi::OpenApi;
@@ -36,10 +36,6 @@ pub struct Settings {
     /// The origin the app is served from, e.g. `https://iasion.example.com`
     /// (`IASION_PUBLIC_ORIGIN`, ADR-0037, decision 11).
     pub public_origin: String,
-    /// The email allowed to run first setup while no household exists
-    /// (`IASION_SETUP_EMAIL`, ADR-0024). Compared trimmed and lowercased (ADR-0037,
-    /// decision 8).
-    pub setup_email: String,
     /// The commit the binary was built from, or `dev` for a local build, so that a page
     /// shows which release runs.
     pub revision: String,
@@ -53,9 +49,9 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 struct AppState {
     verifier: Arc<access::Verifier>,
     public_origin: Arc<str>,
-    setup_email: Arc<str>,
     revision: Arc<str>,
     status: Arc<dyn SystemStatus>,
+    app: Arc<dyn Application>,
     request_ids: Arc<AtomicU64>,
 }
 
@@ -63,18 +59,24 @@ struct AppState {
 #[derive(Clone)]
 struct VerifiedEmail(String);
 
+/// Who the request is, as the application layer says (ADR-0024, ADR-0037, decision 9).
+#[derive(Clone)]
+#[allow(dead_code)]
+struct Caller(AppSession);
+
 /// The API's routes with authentication, the cross-site checks and request logging.
 pub fn router(
     settings: Settings,
     keys: Arc<access::Keys>,
     status: Arc<dyn SystemStatus>,
+    app: Arc<dyn Application>,
 ) -> Router {
     let state = AppState {
         verifier: Arc::new(access::Verifier::new(&settings.access, keys)),
         public_origin: settings.public_origin.trim().trim_end_matches('/').into(),
-        setup_email: access::normalize_email(&settings.setup_email).into(),
         revision: settings.revision.into(),
         status,
+        app,
         request_ids: Arc::new(AtomicU64::new(0)),
     };
     let (routes, _) = routes().split_for_parts();
@@ -180,9 +182,9 @@ async fn cross_site(State(state): State<AppState>, request: Request, next: Next)
     next.run(request).await
 }
 
-/// Verifies the Access token and admits the setup email only: no household exists in
-/// the walking skeleton (ADR-0024, ADR-0037, decision 9). S-014 replaces the check
-/// with the login identities of the Access context.
+/// Verifies the Access token and asks the application layer who the email is: the
+/// setup email before first setup, a member's login identity afterwards (ADR-0024,
+/// ADR-0026, ADR-0037, decision 9).
 async fn authenticate(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
     let token = request
         .headers()
@@ -206,10 +208,20 @@ async fn authenticate(State(state): State<AppState>, mut request: Request, next:
     let Some(email) = email.map(|email| access::normalize_email(&email)) else {
         return denied("no email claim");
     };
-    if *email != *state.setup_email {
-        return denied("not the setup email");
-    }
+    let caller = match state.app.session(email.clone()).await {
+        Ok(AppSession::Denied) => return denied("no login identity"),
+        Ok(session) => session,
+        Err(_) => {
+            tracing::warn!(reason = "session unavailable", "request failed");
+            return problem::response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                problem::ProblemType::DatabaseUnavailable,
+                "The database is unavailable",
+            );
+        }
+    };
     request.extensions_mut().insert(VerifiedEmail(email));
+    request.extensions_mut().insert(Caller(caller));
     next.run(request).await
 }
 
