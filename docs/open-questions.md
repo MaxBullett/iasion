@@ -775,3 +775,23 @@ purpose, with a node for what stays in the household, labelled "Left over"
   ("Left over"), and does it show when out exceeds in?
 
 Status: open, to be settled with S-013.
+
+## OQ-045: Licence notices of third-party code in the image
+
+Raised when Manrope's licence text was added to the build (ADR-0053, decision 8).
+
+The published image contains third-party code: the Rust crates compiled into the
+server, and Vue and the other packages bundled into the frontend. Most of their licences
+(MIT, BSD, ISC, Zlib, Apache-2.0 and the rest of the allow list in `deny.toml`) ask that
+the copyright and licence notice go with every copy, and Apache-2.0 also asks for any
+`NOTICE` file. Today none do: the minified frontend keeps no licence comments, and the
+image has no notices file. Only Manrope's licence is served, at `/licenses/manrope.txt`.
+Open:
+
+- Is the notices file generated from `Cargo.lock` and the pnpm lockfile at build time,
+  or kept by hand?
+- Where does it go: served by the app under `/licenses/`, a file in the image, or both?
+- Does Manrope's file fold into it?
+- Does CI fail when a dependency changes and the file is not current?
+
+Status: open; the answer is an ADR.
