@@ -19,11 +19,13 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
+jiff.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 rsa.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

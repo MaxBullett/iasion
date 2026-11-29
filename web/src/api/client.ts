@@ -5,6 +5,11 @@ import type { components, paths } from './generated/schema'
 export type ApiClient = ReturnType<typeof createClient<paths>>
 export type Session = components['schemas']['Session']
 export type Problem = components['schemas']['Problem']
+export type FirstSetup = components['schemas']['FirstSetup']
+export type FirstSetupDone = components['schemas']['FirstSetupDone']
+export type Member = components['schemas']['Member']
+export type MemberRef = components['schemas']['MemberRef']
+export type NewMember = components['schemas']['NewMember']
 
 /**
  * A client for the API at `baseUrl`, by default the page's own origin. It looks up

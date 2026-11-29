@@ -10,6 +10,191 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/household": {
+      "post": {
+        "summary": "Runs first setup (S-001): only while no household exists, only for the setup email\n(ADR-0024).",
+        "operationId": "first_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstSetup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The household exists now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstSetupDone"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a first setup (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the email named for first setup",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A household exists already (`household-exists`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An empty name (`empty-name`) or an unknown time zone (`unknown-time-zone`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/members": {
+      "get": {
+        "summary": "The members, in the order they were added.",
+        "operationId": "list_members",
+        "responses": {
+          "200": {
+            "description": "The members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Adds a member, recorded by the signed-in member (S-001, ADR-0028). A name that a\nparty has already is a conflict unless `despite_same_name` (ADR-0048).",
+        "operationId": "add_member",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a new member (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A party has this name (`same-name`, naming them in `parties`), or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An empty name (`empty-name`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session": {
       "get": {
         "summary": "Who is signed in, and the state of the installation.",
@@ -61,6 +246,103 @@
   },
   "components": {
     "schemas": {
+      "FirstSetup": {
+        "type": "object",
+        "description": "First setup: the first member's name and the household's time zone (S-001).",
+        "required": [
+          "member_name",
+          "time_zone"
+        ],
+        "properties": {
+          "member_name": {
+            "type": "string",
+            "description": "As entered; stored trimmed, and rejected if empty."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "An IANA time zone name, spelt as the IANA database spells it."
+          }
+        }
+      },
+      "FirstSetupDone": {
+        "type": "object",
+        "description": "The household was set up.",
+        "required": [
+          "member"
+        ],
+        "properties": {
+          "member": {
+            "$ref": "#/components/schemas/MemberRef",
+            "description": "The first member, mapped to the email that ran first setup."
+          }
+        }
+      },
+      "Member": {
+        "type": "object",
+        "description": "A member of the household.",
+        "required": [
+          "id",
+          "name",
+          "party_kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "party_kind": {
+            "$ref": "#/components/schemas/PartyKindName",
+            "description": "Always `natural_person` for a member (S-001)."
+          }
+        }
+      },
+      "MemberRef": {
+        "type": "object",
+        "description": "A member, as the session names them.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "NewMember": {
+        "type": "object",
+        "description": "Adding a member (S-001).",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "despite_same_name": {
+            "type": "boolean",
+            "description": "Add the member although a party with the same name exists (ADR-0048)."
+          },
+          "name": {
+            "type": "string",
+            "description": "As entered; stored trimmed, and rejected if empty."
+          }
+        }
+      },
+      "PartyKindName": {
+        "type": "string",
+        "description": "What sort of party it is.",
+        "enum": [
+          "natural_person",
+          "legal_entity",
+          "institution",
+          "public_body",
+          "aggregate",
+          "system"
+        ]
+      },
       "Problem": {
         "type": "object",
         "description": "A problem response's body (RFC 9457). Nothing in it comes from the request.",
@@ -70,6 +352,16 @@
           "status"
         ],
         "properties": {
+          "parties": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`same-name` only: the parties that have the name (ADR-0048)."
+          },
           "status": {
             "type": "integer",
             "format": "int32",
@@ -95,7 +387,13 @@
           "/problems/unsupported-media-type",
           "/problems/access-keys-unavailable",
           "/problems/database-unavailable",
-          "/problems/not-found"
+          "/problems/not-found",
+          "/problems/invalid-body",
+          "/problems/first-setup-pending",
+          "/problems/household-exists",
+          "/problems/same-name",
+          "/problems/empty-name",
+          "/problems/unknown-time-zone"
         ]
       },
       "Session": {
@@ -104,6 +402,8 @@
         "required": [
           "email",
           "first_setup_pending",
+          "member",
+          "household",
           "schema_version",
           "revision"
         ],
@@ -116,6 +416,28 @@
             "type": "boolean",
             "description": "No household exists yet; only first setup can follow (ADR-0024)."
           },
+          "household": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionHousehold",
+                "description": "The household; `null` before first setup."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberRef",
+                "description": "The member the request is served for; `null` before first setup (S-014)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "type": "string",
             "description": "The commit the running release was built from, or `dev` for a local build."
@@ -127,6 +449,25 @@
             ],
             "format": "int64",
             "description": "Version of the latest applied migration; `null` before the first."
+          }
+        }
+      },
+      "SessionHousehold": {
+        "type": "object",
+        "description": "The household as the session shows it.",
+        "required": [
+          "time_zone",
+          "today"
+        ],
+        "properties": {
+          "time_zone": {
+            "type": "string",
+            "description": "The household's IANA time zone (ADR-0030)."
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "description": "Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13)."
           }
         }
       }

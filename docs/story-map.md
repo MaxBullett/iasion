@@ -95,6 +95,10 @@ Acceptance criteria:
 - Given member Alex, when I add member " alex", then I am warned that a party with that
   name exists, and can still proceed (ADR-0029, ADR-0048).
 
+Builds the first criterion of S-014 (a request is served in the context of the member
+its login identity maps to): adding a member needs it, and once a household exists the
+email named for first setup has no role of its own (ADR-0026).
+
 ### S-002: Register a counterparty
 
 - Activity: A1. Task: A1.2 Register parties. Release: R1.

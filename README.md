@@ -69,7 +69,7 @@ the running API stays as it was ([ADR-0045](docs/adr/0045-api-restarts-on-demand
 | `./dev psql` | psql on the dev database, as the application role |
 | `./dev token [--email <email>]` | A dev Access token |
 | `./dev check`, `./dev test` | What CI's `rust` job runs, and every test |
-| `./dev e2e` | The end-to-end tests in Chromium and Firefox |
+| `./dev e2e` | The end-to-end tests in Chromium and Firefox, each on a fresh database and server of its own |
 | `./dev x <command>` | Any `cargo xtask` command, e.g. `./dev x openapi` |
 | `./dev sh` | A shell in the workspace container |
 
@@ -103,8 +103,13 @@ personal, gitignored `.envrc.local`. Then:
   ([ADR-0043](docs/adr/0043-frontend-tooling.md)).
 - `cargo xtask check`, `cargo xtask test` and `cargo xtask web-check` run what CI runs;
   `cargo xtask supply-chain` needs cargo-deny, and `cargo xtask shellcheck` shellcheck.
-- End-to-end tests, in `web/`: `pnpm exec playwright install chromium firefox` once,
-  then `pnpm run build` and `pnpm exec playwright test`, against a migrated database.
+  `check` and `sqlx-prepare` need `psql` and the database: they migrate a fresh one to
+  check the queries against ([ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md)).
+- After changing a query, `cargo xtask sqlx-prepare` writes the query cache in `.sqlx/`.
+- `cargo xtask e2e` runs the end-to-end tests. It builds the app and the frontend and
+  migrates a template database; each test gets a copy of it and a server of its own,
+  never the dev database ([ADR-0047](docs/adr/0047-e2e-tests-get-an-instance-of-their-own.md)).
+  It needs `psql` and `access-dev`.
 
 ## License
 

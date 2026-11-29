@@ -24,6 +24,9 @@ to members.
   opening balance and not after today (ADR-0014, ADR-0015, ADR-0030).
 - **Checkpoint:** an end-of-day balance (ADR-0014).
 
+Every party outside the boundary gets one implicit account, owned by it alone with a
+share of 1/1; first setup creates the opening party's (ADR-0013, S-001).
+
 ## Implements
 
 Household's port "does the Ledger refer to this party?" (ADR-0025, ADR-0027).

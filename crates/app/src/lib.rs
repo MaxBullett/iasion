@@ -7,6 +7,22 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use sqlx::PgPool;
+
+use iasion_access::{normalize_email, pg as access};
+use iasion_household::pg as household;
+use iasion_ledger::pg as ledger;
+use iasion_shared_kernel::{HouseholdId, LoginIdentityId, Name};
+use uuid::Uuid;
+
+pub use iasion_access::LoginIdentity;
+pub use iasion_household::{Household, Party, PartyKind};
+pub use iasion_ledger::{Account, Owner, OwnershipShare};
+pub use iasion_shared_kernel::{AccountId, MemberId, PartyId, TimeZone, Version};
 
 /// A boxed future that can be sent between threads, for ports used behind `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -21,3 +37,407 @@ pub trait SystemStatus: Send + Sync {
 /// The status could not be read. Carries no detail that could hold a secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusError;
+
+/// Where the current instant comes from. `server` uses [`SystemClock`]; tests set it.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> Timestamp;
+}
+
+/// The system's clock.
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
+    }
+}
+
+/// Settings of the application layer, read from the environment by `server`.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// The email allowed to run first setup while no household exists
+    /// (`IASION_SETUP_EMAIL`, ADR-0024). Compared trimmed and lowercased (ADR-0037,
+    /// decision 8). Not read once a household exists (ADR-0026).
+    pub setup_email: String,
+}
+
+/// First setup: the first member and the household's time zone (S-001, ADR-0030).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstSetup {
+    /// As entered; stored trimmed (ADR-0029).
+    pub member_name: String,
+    /// An IANA time zone name (ADR-0049, decision 4).
+    pub time_zone: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirstSetupError {
+    /// The request is not from the email named for first setup (ADR-0024).
+    NotTheSetupEmail,
+    /// An instance holds one household (ADR-0024).
+    HouseholdExists,
+    /// Not one of the IANA time zones (ADR-0049, decision 4).
+    UnknownTimeZone,
+    /// The name is empty after trimming (ADR-0029, ADR-0048).
+    EmptyName,
+    Unavailable,
+}
+
+/// Adding a member (S-001).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddMember {
+    /// As entered; stored trimmed (ADR-0029).
+    pub name: String,
+    /// Proceed although a party with the same name exists (ADR-0048).
+    pub despite_same_name: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddMemberError {
+    /// The name is empty after trimming (ADR-0029, ADR-0048).
+    EmptyName,
+    /// Current parties with the same name; a warning, overridden with
+    /// `despite_same_name` (ADR-0048).
+    SameName {
+        parties: Vec<PartyId>,
+    },
+    Unavailable,
+}
+
+/// The database could not be read or written. Carries no detail that could hold a
+/// secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unavailable;
+
+/// A member, as lists and the session show them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub id: MemberId,
+    pub name: String,
+    pub kind: PartyKind,
+}
+
+/// Who a verified email is (ADR-0024, ADR-0026, ADR-0037, decision 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Session {
+    /// No household exists and this is the setup email: only first setup is served.
+    FirstSetupPending,
+    /// The email is a login identity of this member.
+    Member(SignedIn),
+    /// Neither.
+    Denied,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    pub member: Member,
+    pub time_zone: TimeZone,
+    /// Today in the household's time zone (ADR-0030).
+    pub today: Date,
+}
+
+/// What the API needs of the application layer. [`PgApp`] implements it; the API's
+/// tests use a fake (ADR-0036, decision 17).
+pub trait Application: Send + Sync {
+    /// `email` is the verified one.
+    fn session(&self, email: String) -> BoxFuture<'_, Result<Session, Unavailable>>;
+    fn first_setup(
+        &self,
+        email: String,
+        setup: FirstSetup,
+    ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>>;
+    fn add_member(
+        &self,
+        acting: MemberId,
+        member: AddMember,
+    ) -> BoxFuture<'_, Result<MemberId, AddMemberError>>;
+    fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>>;
+}
+
+/// The application layer on PostgreSQL. Each command is one transaction across the
+/// contexts it touches (ADR-0033, decision 4).
+#[derive(Clone)]
+pub struct PgApp {
+    pool: PgPool,
+    settings: Arc<Settings>,
+    clock: Arc<dyn Clock>,
+}
+
+impl PgApp {
+    pub fn new(pool: PgPool, settings: Settings, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            pool,
+            settings: Arc::new(settings),
+            clock,
+        }
+    }
+
+    /// Who `email` is: before first setup only the setup email is let in, afterwards
+    /// only login identities (ADR-0024, ADR-0026).
+    pub async fn session(&self, email: String) -> Result<Session, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let Some(household) = household::household(&mut connection)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(if self.is_setup_email(&email) {
+                Session::FirstSetupPending
+            } else {
+                Session::Denied
+            });
+        };
+        let Some(member) = access::member_for(&mut connection, &email)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Session::Denied);
+        };
+        let Some(party) = household::party(&mut connection, member.party())
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Session::Denied);
+        };
+        Ok(Session::Member(SignedIn {
+            member: Member {
+                id: member,
+                name: party.name.unwrap_or_default(),
+                kind: party.kind,
+            },
+            today: self.today_in(&household.time_zone),
+            time_zone: household.time_zone,
+        }))
+    }
+
+    /// Creates the household with its first member, its opening party and that
+    /// party's implicit account, and maps `email` to the first member (S-001).
+    pub async fn first_setup(
+        &self,
+        email: String,
+        setup: FirstSetup,
+    ) -> Result<MemberId, FirstSetupError> {
+        let mut transaction = self.pool.begin().await.map_err(setup_unavailable)?;
+        if household::household_exists(&mut transaction)
+            .await
+            .map_err(setup_unavailable)?
+        {
+            return Err(FirstSetupError::HouseholdExists);
+        }
+        if !self.is_setup_email(&email) {
+            return Err(FirstSetupError::NotTheSetupEmail);
+        }
+        let name = Name::new(&setup.member_name).ok_or(FirstSetupError::EmptyName)?;
+        let time_zone =
+            TimeZone::from_name(&setup.time_zone).ok_or(FirstSetupError::UnknownTimeZone)?;
+        let member = MemberId::from_party(PartyId::from_uuid(Uuid::now_v7()));
+        let opening_party = PartyId::from_uuid(Uuid::now_v7());
+        let created = household::create_household(
+            &mut transaction,
+            household::NewHousehold {
+                id: HouseholdId::from_uuid(Uuid::now_v7()),
+                time_zone,
+                first_member: member,
+                first_member_name: &name,
+                opening_party,
+            },
+        )
+        .await;
+        match created {
+            Ok(()) => {}
+            Err(household::CreateError::HouseholdExists) => {
+                return Err(FirstSetupError::HouseholdExists);
+            }
+            Err(household::CreateError::Database(error)) => return Err(setup_unavailable(error)),
+        }
+        ledger::create_implicit_account(
+            &mut transaction,
+            AccountId::from_uuid(Uuid::now_v7()),
+            opening_party,
+            member,
+        )
+        .await
+        .map_err(setup_unavailable)?;
+        access::map(
+            &mut transaction,
+            LoginIdentityId::from_uuid(Uuid::now_v7()),
+            &email,
+            member,
+            member,
+        )
+        .await
+        .map_err(setup_unavailable)?;
+        transaction.commit().await.map_err(setup_unavailable)?;
+        Ok(member)
+    }
+
+    /// Adds a member, recorded by `acting` (S-001, ADR-0028). A name that a current
+    /// party has already is a warning unless `despite_same_name` (ADR-0048).
+    pub async fn add_member(
+        &self,
+        acting: MemberId,
+        member: AddMember,
+    ) -> Result<MemberId, AddMemberError> {
+        let name = Name::new(&member.name).ok_or(AddMemberError::EmptyName)?;
+        let mut transaction = self.pool.begin().await.map_err(add_unavailable)?;
+        household::lock_household(&mut transaction)
+            .await
+            .map_err(add_unavailable)?;
+        let Some(current) = household::household(&mut transaction)
+            .await
+            .map_err(add_unavailable)?
+        else {
+            return Err(AddMemberError::Unavailable);
+        };
+        if !member.despite_same_name {
+            let parties: Vec<PartyId> = household::current_parties(&mut transaction)
+                .await
+                .map_err(add_unavailable)?
+                .into_iter()
+                .filter(|party| {
+                    party
+                        .name
+                        .as_deref()
+                        .is_some_and(|other| name.is_same_as(other))
+                })
+                .map(|party| party.id)
+                .collect();
+            if !parties.is_empty() {
+                return Err(AddMemberError::SameName { parties });
+            }
+        }
+        let id = MemberId::from_party(PartyId::from_uuid(Uuid::now_v7()));
+        household::add_member(&mut transaction, current.id, id, &name, acting)
+            .await
+            .map_err(add_unavailable)?;
+        transaction.commit().await.map_err(add_unavailable)?;
+        Ok(id)
+    }
+
+    /// The members, in the order they were added.
+    pub async fn members(&self) -> Result<Vec<Member>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        Ok(parties
+            .into_iter()
+            .filter(|party| party.inside_boundary)
+            .map(|party| Member {
+                id: MemberId::from_party(party.id),
+                name: party.name.unwrap_or_default(),
+                kind: party.kind,
+            })
+            .collect())
+    }
+
+    /// The household, or `None` before first setup.
+    pub async fn household(&self) -> Result<Option<Household>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        household::household(&mut connection)
+            .await
+            .map_err(unavailable)
+    }
+
+    pub async fn party(&self, id: PartyId) -> Result<Option<Party>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        household::party(&mut connection, id)
+            .await
+            .map_err(unavailable)
+    }
+
+    /// The implicit accounts of `party`: exactly one for a party outside the boundary,
+    /// none for a member (ADR-0013).
+    pub async fn implicit_accounts(&self, party: PartyId) -> Result<Vec<Account>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        ledger::implicit_accounts(&mut connection, party)
+            .await
+            .map_err(unavailable)
+    }
+
+    pub async fn login_identities(&self) -> Result<Vec<LoginIdentity>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        access::current(&mut connection).await.map_err(unavailable)
+    }
+
+    /// Today in the household's time zone, or `None` before first setup (ADR-0030).
+    pub async fn today(&self) -> Result<Option<Date>, Unavailable> {
+        Ok(self
+            .household()
+            .await?
+            .map(|household| self.today_in(&household.time_zone)))
+    }
+
+    fn today_in(&self, time_zone: &TimeZone) -> Date {
+        time_zone.date_at(self.clock.now())
+    }
+
+    /// The setup email is compared trimmed and lowercased (ADR-0037, decision 8). An
+    /// empty setting admits nobody.
+    fn is_setup_email(&self, email: &str) -> bool {
+        let setup = normalize_email(&self.settings.setup_email);
+        !setup.is_empty() && normalize_email(email) == setup
+    }
+}
+
+/// Logs a database error by its kind only: the message can contain values, such as an
+/// email in a constraint's detail, and logs carry none (ADR-0037, decision 14).
+fn unavailable(error: sqlx::Error) -> Unavailable {
+    let code = match &error {
+        sqlx::Error::Database(database) => database.code().map(|code| code.into_owned()),
+        _ => None,
+    };
+    tracing::error!(
+        kind = error_kind(&error),
+        code = code.as_deref().unwrap_or("-"),
+        "database error"
+    );
+    Unavailable
+}
+
+fn error_kind(error: &sqlx::Error) -> &'static str {
+    match error {
+        sqlx::Error::Database(_) => "database",
+        sqlx::Error::PoolTimedOut => "pool timed out",
+        sqlx::Error::PoolClosed => "pool closed",
+        sqlx::Error::Io(_) => "io",
+        sqlx::Error::Decode(_) | sqlx::Error::ColumnDecode { .. } => "decode",
+        sqlx::Error::RowNotFound => "row not found",
+        _ => "other",
+    }
+}
+
+fn setup_unavailable(error: sqlx::Error) -> FirstSetupError {
+    unavailable(error);
+    FirstSetupError::Unavailable
+}
+
+fn add_unavailable(error: sqlx::Error) -> AddMemberError {
+    unavailable(error);
+    AddMemberError::Unavailable
+}
+
+impl Application for PgApp {
+    fn session(&self, email: String) -> BoxFuture<'_, Result<Session, Unavailable>> {
+        Box::pin(PgApp::session(self, email))
+    }
+
+    fn first_setup(
+        &self,
+        email: String,
+        setup: FirstSetup,
+    ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>> {
+        Box::pin(PgApp::first_setup(self, email, setup))
+    }
+
+    fn add_member(
+        &self,
+        acting: MemberId,
+        member: AddMember,
+    ) -> BoxFuture<'_, Result<MemberId, AddMemberError>> {
+        Box::pin(PgApp::add_member(self, acting, member))
+    }
+
+    fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>> {
+        Box::pin(PgApp::members(self))
+    }
+}

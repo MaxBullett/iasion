@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO access.login_identity_versions (login_identity_id, version, recorded_by)\n         VALUES ($1, 1, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "536f97b24ccc72d573651a0f74157bad979c56bfa38c860e9aaf9f3a0cc39e0d"
+}

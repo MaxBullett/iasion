@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO household.parties (id, household_id, member, opening)\n         VALUES ($1, $3, true, false), ($2, $3, false, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33c2e3e01ec6e786333fba76ea57eaf8eb5b30a79c99a02729725e0e8e1a30a2"
+}

@@ -29,6 +29,25 @@ pub const NOT_FOUND: &str = "/problems/not-found";
 /// 503: the installation's status could not be read from the database.
 pub const DATABASE_UNAVAILABLE: &str = "/problems/database-unavailable";
 
+/// 409: no household exists yet; only first setup is served (ADR-0024).
+pub const FIRST_SETUP_PENDING: &str = "/problems/first-setup-pending";
+
+/// 409: first setup once a household exists: an instance holds one (ADR-0024).
+pub const HOUSEHOLD_EXISTS: &str = "/problems/household-exists";
+
+/// 409: a party with the same name exists; the member may proceed anyway (ADR-0029,
+/// ADR-0048). Names the parties in `parties`.
+pub const SAME_NAME: &str = "/problems/same-name";
+
+/// 422: a name that is empty after trimming (ADR-0029, ADR-0048).
+pub const EMPTY_NAME: &str = "/problems/empty-name";
+
+/// 422: not one of the IANA time zones (ADR-0049, decision 4).
+pub const UNKNOWN_TIME_ZONE: &str = "/problems/unknown-time-zone";
+
+/// 400: a body that is not what the route takes.
+pub const INVALID_BODY: &str = "/problems/invalid-body";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
@@ -39,6 +58,9 @@ pub(crate) struct Problem {
     title: String,
     /// The HTTP status code.
     status: u16,
+    /// `same-name` only: the parties that have the name (ADR-0048).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parties: Option<Vec<String>>,
 }
 
 /// The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
@@ -58,11 +80,23 @@ pub enum ProblemType {
     DatabaseUnavailable,
     #[serde(rename = "/problems/not-found")]
     NotFound,
+    #[serde(rename = "/problems/invalid-body")]
+    InvalidBody,
+    #[serde(rename = "/problems/first-setup-pending")]
+    FirstSetupPending,
+    #[serde(rename = "/problems/household-exists")]
+    HouseholdExists,
+    #[serde(rename = "/problems/same-name")]
+    SameName,
+    #[serde(rename = "/problems/empty-name")]
+    EmptyName,
+    #[serde(rename = "/problems/unknown-time-zone")]
+    UnknownTimeZone,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 7] = [
+    pub const ALL: [ProblemType; 13] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -70,6 +104,12 @@ impl ProblemType {
         Self::AccessKeysUnavailable,
         Self::DatabaseUnavailable,
         Self::NotFound,
+        Self::InvalidBody,
+        Self::FirstSetupPending,
+        Self::HouseholdExists,
+        Self::SameName,
+        Self::EmptyName,
+        Self::UnknownTimeZone,
     ];
 
     /// The type's URI, as its constant above.
@@ -82,6 +122,12 @@ impl ProblemType {
             Self::AccessKeysUnavailable => ACCESS_KEYS_UNAVAILABLE,
             Self::DatabaseUnavailable => DATABASE_UNAVAILABLE,
             Self::NotFound => NOT_FOUND,
+            Self::InvalidBody => INVALID_BODY,
+            Self::FirstSetupPending => FIRST_SETUP_PENDING,
+            Self::HouseholdExists => HOUSEHOLD_EXISTS,
+            Self::SameName => SAME_NAME,
+            Self::EmptyName => EMPTY_NAME,
+            Self::UnknownTimeZone => UNKNOWN_TIME_ZONE,
         }
     }
 }
@@ -93,12 +139,29 @@ pub(crate) fn response(
     problem_type: ProblemType,
     title: &'static str,
 ) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let body = Problem {
+    send(Problem {
         problem_type,
         title: title.to_string(),
         status: status.as_u16(),
-    };
+        parties: None,
+    })
+}
+
+/// 409 `same-name`, naming the parties that have the name (ADR-0048). Their IDs are
+/// the household's own data, not the request's.
+pub(crate) fn same_name(parties: Vec<String>) -> axum::response::Response {
+    send(Problem {
+        problem_type: ProblemType::SameName,
+        title: "A party with this name exists".to_string(),
+        status: axum::http::StatusCode::CONFLICT.as_u16(),
+        parties: Some(parties),
+    })
+}
+
+fn send(body: Problem) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let status = axum::http::StatusCode::from_u16(body.status)
+        .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
     let body = serde_json::to_string(&body).unwrap_or_default();
     (
         status,
