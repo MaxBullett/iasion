@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO household.party_versions (party_id, version, recorded_by, kind, name)\n         VALUES ($1, 1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cdb25f8ff4a5c6d2b2aa3d2403c8594071490ae6a0ca7cd6725b3ecfbdca9dca"
+}

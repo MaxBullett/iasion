@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.account_owners (account_id, version, party, numerator, denominator)\n         VALUES ($1, 1, $2, 1, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b982aea50b840520a37fdaa8c147aad34232b6bdf87367b197645b5edac11d79"
+}

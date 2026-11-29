@@ -8,7 +8,13 @@ publish.workspace = true
 
 [features]
 # Enables the persistence code in the `pg` module (ADR-0034, decision 5).
-postgres = []
+postgres = ["dep:jiff-sqlx", "dep:sqlx", "dep:uuid"]
+
+[dependencies]
+iasion-shared-kernel.workspace = true
+jiff-sqlx = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 
 [lints]
 workspace = true

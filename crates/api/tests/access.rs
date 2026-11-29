@@ -1,8 +1,8 @@
 //! Authentication and the cross-site checks of the API (ADR-0037, S-014), on
-//! `GET /api/session`, the walking skeleton's only route.
+//! `GET /api/session`.
 //!
-//! No household exists in the walking skeleton, so only the setup email is served
-//! (ADR-0024, ADR-0037, decision 9). Decision numbers below are ADR-0037's.
+//! Unless a test says otherwise, no household exists, so only the setup email is
+//! served (ADR-0024, ADR-0037, decision 9). Decision numbers below are ADR-0037's.
 
 // clippy.toml allows unwrap in test functions only; the helpers here are test code too.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -34,23 +34,25 @@ async fn serves_the_setup_email_with_a_valid_token() {
         json!({
             "email": SETUP_EMAIL,
             "first_setup_pending": true,
+            "member": null,
+            "household": null,
             "schema_version": SCHEMA_VERSION,
             "revision": REVISION,
         })
     );
 }
 
-/// Decision 8: emails are compared trimmed and lowercased, the setup email included.
+/// Decision 8: emails are compared trimmed and lowercased. The API passes the email
+/// on that way; the setup email's side is tested in `app`.
 #[tokio::test]
 async fn compares_emails_trimmed_and_lowercased() {
-    let mut settings = settings();
-    settings.setup_email = " First.Member@EXAMPLE.com ".into();
-    let api = TestApi::start_with(settings, FakeKeySource::serving(certs(&[&KEY_A]))).await;
+    let api = TestApi::start().await;
 
     let reply = api.session(&token("  FIRST.member@Example.COM")).await;
 
     assert_eq!(reply.status, StatusCode::OK, "body: {}", reply.body);
     assert_eq!(reply.json()["email"], SETUP_EMAIL);
+    assert_eq!(api.app.sessions_asked(), [SETUP_EMAIL]);
 }
 
 /// Decision 2: `aud` must contain the AUD tag; Access sends a list.

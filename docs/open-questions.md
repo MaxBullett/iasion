@@ -740,3 +740,18 @@ a purpose are not R1. Open for the release that adds them:
 - Can an archived thing still be corrected, and can it be restored?
 
 Status: open, parked
+
+## OQ-043: Names of members and of the opening party
+
+Raised in S-001.
+
+ADR-0029 warns when a party is registered under a name that already exists (S-002).
+Open:
+
+- Does adding a member warn the same way, and against which parties' names?
+- What is the opening party called? No member names it, and no spec gives it a name.
+
+Status: resolved in review, recorded in
+[ADR-0048](adr/0048-member-names-and-system-parties.md): adding a member warns like
+registering a party, against every party that is not a system party; system parties
+have no name.

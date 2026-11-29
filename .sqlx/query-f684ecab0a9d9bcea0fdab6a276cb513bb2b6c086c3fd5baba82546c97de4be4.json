@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.account_versions (account_id, version, recorded_by)\n         VALUES ($1, 1, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f684ecab0a9d9bcea0fdab6a276cb513bb2b6c086c3fd5baba82546c97de4be4"
+}

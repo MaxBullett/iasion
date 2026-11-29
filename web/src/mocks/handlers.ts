@@ -1,28 +1,85 @@
 // MSW handlers typed by the generated API types (ADR-0036, decision 5). The data is
 // the reference household's (fixtures/README.md), written by hand.
 import { http, HttpResponse } from 'msw'
-import type { Problem, Session } from '../api/client'
+import type { FirstSetup, FirstSetupDone, Member, NewMember, Problem, Session } from '../api/client'
 
 export const setupSession: Session = {
   email: 'first.member@example.com',
   first_setup_pending: true,
+  member: null,
+  household: null,
   schema_version: 20261126000004,
   revision: '0123456789abcdef0123456789abcdef01234567',
+}
+
+export const householdMembers: Member[] = [
+  { id: '019acb3e-0000-7000-8000-000000000001', name: 'Alex', party_kind: 'natural_person' },
+  { id: '019acb3e-0000-7000-8000-000000000002', name: 'Sam', party_kind: 'natural_person' },
+]
+
+/** Alex's session once first setup has run, in a household in Tokyo. */
+export const memberSession: Session = {
+  ...setupSession,
+  first_setup_pending: false,
+  member: { id: householdMembers[0]!.id, name: 'Alex' },
+  household: { time_zone: 'Asia/Tokyo', today: '2026-11-29' },
+}
+
+function problem(body: Problem) {
+  return HttpResponse.json<Problem>(body, {
+    status: body.status,
+    headers: { 'content-type': 'application/problem+json' },
+  })
 }
 
 export function sessionHandler(baseUrl: string, session: Session = setupSession) {
   return http.get<never, never, Session>(`${baseUrl}/api/session`, () => HttpResponse.json(session))
 }
 
-export function problemHandler(baseUrl: string, problem: Problem) {
-  return http.get<never, never, Problem>(`${baseUrl}/api/session`, () =>
-    HttpResponse.json(problem, {
-      status: problem.status,
-      headers: { 'content-type': 'application/problem+json' },
-    }),
-  )
+export function problemHandler(baseUrl: string, body: Problem) {
+  return http.get<never, never, Problem>(`${baseUrl}/api/session`, () => problem(body))
 }
 
 export function unreachableHandler(baseUrl: string) {
   return http.get(`${baseUrl}/api/session`, () => HttpResponse.error())
+}
+
+/** First setup succeeds with Alex; `received` sees each request body. */
+export function firstSetupHandler(baseUrl: string, received?: (body: FirstSetup) => void) {
+  return http.post<never, FirstSetup, FirstSetupDone>(
+    `${baseUrl}/api/household`,
+    async ({ request }) => {
+      received?.(await request.json())
+      return HttpResponse.json(
+        { member: { id: householdMembers[0]!.id, name: 'Alex' } },
+        { status: 201 },
+      )
+    },
+  )
+}
+
+export function firstSetupProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<never, FirstSetup, Problem>(`${baseUrl}/api/household`, () => problem(body))
+}
+
+export function firstSetupUnreachableHandler(baseUrl: string) {
+  return http.post(`${baseUrl}/api/household`, () => HttpResponse.error())
+}
+
+export function membersHandler(baseUrl: string, members: Member[] = householdMembers) {
+  return http.get<never, never, Member[]>(`${baseUrl}/api/members`, () =>
+    HttpResponse.json(members),
+  )
+}
+
+/** Adding a member succeeds with Sam; `received` sees each request body. */
+export function addMemberHandler(baseUrl: string, received?: (body: NewMember) => void) {
+  return http.post<never, NewMember, Member>(`${baseUrl}/api/members`, async ({ request }) => {
+    received?.(await request.json())
+    return HttpResponse.json(householdMembers[1]!, { status: 201 })
+  })
+}
+
+export function addMemberProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<never, NewMember, Problem>(`${baseUrl}/api/members`, () => problem(body))
 }

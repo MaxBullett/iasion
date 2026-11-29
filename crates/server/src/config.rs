@@ -23,6 +23,7 @@ const DEFAULT_WEB_DIR: &str = "web/dist";
 
 pub struct Config {
     pub api: iasion_api::Settings,
+    pub app: iasion_app::Settings,
     pub web_dir: std::path::PathBuf,
     pub certs_url: String,
     pub listen_addr: SocketAddr,
@@ -41,8 +42,10 @@ impl Config {
                     aud: required("IASION_ACCESS_AUD")?,
                 },
                 public_origin: required("IASION_PUBLIC_ORIGIN")?,
-                setup_email: required("IASION_SETUP_EMAIL")?,
                 revision: REVISION.into(),
+            },
+            app: iasion_app::Settings {
+                setup_email: required("IASION_SETUP_EMAIL")?,
             },
             certs_url,
             web_dir: optional("IASION_WEB_DIR")

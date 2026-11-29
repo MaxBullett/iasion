@@ -16,7 +16,11 @@ use http::{HeaderMap, Request, StatusCode};
 use http_body_util::BodyExt;
 use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
-use iasion_app::{BoxFuture, StatusError, SystemStatus};
+use iasion_app::{
+    AddMember, AddMemberError, Application, BoxFuture, FirstSetup, FirstSetupError, Member,
+    MemberId, PartyId, PartyKind, Session, SignedIn, StatusError, SystemStatus, TimeZone,
+    Unavailable,
+};
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use rsa::pkcs1::EncodeRsaPrivateKey;
@@ -177,8 +181,177 @@ pub fn settings() -> Settings {
             aud: AUD.into(),
         },
         public_origin: PUBLIC_ORIGIN.into(),
-        setup_email: SETUP_EMAIL.into(),
         revision: REVISION.into(),
+    }
+}
+
+/// Alex's member ID in the fake, as the API shows it.
+pub const ALEX_ID: &str = "019acb3e-0000-7000-8000-000000000001";
+
+pub fn alex() -> MemberId {
+    MemberId::from_party(PartyId::from_uuid(uuid::Uuid::parse_str(ALEX_ID).unwrap()))
+}
+
+/// The application layer as the API sees it, in memory. It knows the rules only as
+/// far as the API's tests need them: before first setup, the setup email is pending
+/// and everyone else denied; afterwards, the login identities decide. Errors are
+/// scripted with `fail_*`. The rules themselves are tested in `app` (ADR-0036,
+/// decision 17).
+#[derive(Default)]
+pub struct FakeApp {
+    state: Mutex<FakeState>,
+}
+
+#[derive(Default)]
+struct FakeState {
+    household: bool,
+    members: Vec<Member>,
+    /// Login identities, by email.
+    identities: Vec<(String, MemberId)>,
+    sessions_asked: Vec<String>,
+    first_setups: Vec<(String, FirstSetup)>,
+    added_members: Vec<(MemberId, AddMember)>,
+    first_setup_error: Option<FirstSetupError>,
+    add_member_error: Option<AddMemberError>,
+}
+
+impl FakeApp {
+    /// No household exists yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// First setup ran: Alex is the only member, mapped to the setup email; the
+    /// household is in Tokyo, where it is 2026-11-29.
+    pub fn with_household() -> Self {
+        let app = Self::new();
+        {
+            let mut state = app.lock();
+            state.household = true;
+            state.members.push(member(alex(), "Alex"));
+            state.identities.push((SETUP_EMAIL.into(), alex()));
+        }
+        app
+    }
+
+    pub fn add_existing_member(&self, name: &str) {
+        let mut state = self.lock();
+        let id = next_member(state.members.len());
+        state.members.push(member(id, name));
+    }
+
+    pub fn fail_first_setup(&self, error: FirstSetupError) {
+        self.lock().first_setup_error = Some(error);
+    }
+
+    pub fn fail_add_member(&self, error: AddMemberError) {
+        self.lock().add_member_error = Some(error);
+    }
+
+    /// The emails the API asked about, in order.
+    pub fn sessions_asked(&self) -> Vec<String> {
+        self.lock().sessions_asked.clone()
+    }
+
+    pub fn first_setups(&self) -> Vec<(String, FirstSetup)> {
+        self.lock().first_setups.clone()
+    }
+
+    pub fn added_members(&self) -> Vec<(MemberId, AddMember)> {
+        self.lock().added_members.clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, FakeState> {
+        self.state.lock().unwrap()
+    }
+}
+
+fn member(id: MemberId, name: &str) -> Member {
+    Member {
+        id,
+        name: name.into(),
+        kind: PartyKind::NaturalPerson,
+    }
+}
+
+fn next_member(index: usize) -> MemberId {
+    let id = format!("019acb3e-0000-7000-8000-{:012}", index + 1);
+    MemberId::from_party(PartyId::from_uuid(uuid::Uuid::parse_str(&id).unwrap()))
+}
+
+fn tokyo() -> TimeZone {
+    TimeZone::from_name("Asia/Tokyo").unwrap()
+}
+
+impl Application for FakeApp {
+    fn session(&self, email: String) -> BoxFuture<'_, Result<Session, Unavailable>> {
+        let mut state = self.lock();
+        state.sessions_asked.push(email.clone());
+        let session = if !state.household {
+            if email == SETUP_EMAIL {
+                Session::FirstSetupPending
+            } else {
+                Session::Denied
+            }
+        } else {
+            match state.identities.iter().find(|(known, _)| *known == email) {
+                Some((_, id)) => Session::Member(SignedIn {
+                    member: state
+                        .members
+                        .iter()
+                        .find(|member| member.id == *id)
+                        .unwrap()
+                        .clone(),
+                    time_zone: tokyo(),
+                    today: jiff::civil::date(2026, 11, 29),
+                }),
+                None => Session::Denied,
+            }
+        };
+        Box::pin(async move { Ok(session) })
+    }
+
+    fn first_setup(
+        &self,
+        email: String,
+        setup: FirstSetup,
+    ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>> {
+        let mut state = self.lock();
+        state.first_setups.push((email.clone(), setup.clone()));
+        let result = match state.first_setup_error.take() {
+            Some(error) => Err(error),
+            None if state.household => Err(FirstSetupError::HouseholdExists),
+            None => {
+                state.household = true;
+                state.members.push(member(alex(), setup.member_name.trim()));
+                state.identities.push((email, alex()));
+                Ok(alex())
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    fn add_member(
+        &self,
+        acting: MemberId,
+        add: AddMember,
+    ) -> BoxFuture<'_, Result<MemberId, AddMemberError>> {
+        let mut state = self.lock();
+        state.added_members.push((acting, add.clone()));
+        let result = match state.add_member_error.take() {
+            Some(error) => Err(error),
+            None => {
+                let id = next_member(state.members.len());
+                state.members.push(member(id, add.name.trim()));
+                Ok(id)
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>> {
+        let members = self.lock().members.clone();
+        Box::pin(async move { Ok(members) })
     }
 }
 
@@ -188,25 +361,41 @@ pub struct TestApi {
     pub keys: Arc<Keys>,
     pub source: Arc<FakeKeySource>,
     pub clock: Arc<FakeClock>,
+    pub app: Arc<FakeApp>,
 }
 
 impl TestApi {
-    /// Started with a key source serving KEY_A.
+    /// Started with a key source serving KEY_A, before first setup.
     pub async fn start() -> Self {
-        Self::start_with(settings(), FakeKeySource::serving(certs(&[&KEY_A]))).await
+        Self::start_with_app(FakeApp::new()).await
+    }
+
+    /// Started with a key source serving KEY_A, on `app`.
+    pub async fn start_with_app(app: FakeApp) -> Self {
+        Self::start_on(
+            settings(),
+            FakeKeySource::serving(certs(&[&KEY_A])),
+            Arc::new(app),
+        )
+        .await
     }
 
     /// Started with `source`; the startup fetch may fail, as it does in production.
     pub async fn start_with(settings: Settings, source: Arc<FakeKeySource>) -> Self {
+        Self::start_on(settings, source, Arc::new(FakeApp::new())).await
+    }
+
+    async fn start_on(settings: Settings, source: Arc<FakeKeySource>, app: Arc<FakeApp>) -> Self {
         let clock = Arc::new(FakeClock::default());
         let keys = Arc::new(Keys::new(source.clone(), clock.clone()));
         let _ = keys.refresh().await;
-        let router = router(settings, keys.clone(), Arc::new(FakeStatus));
+        let router = router(settings, keys.clone(), Arc::new(FakeStatus), app.clone());
         Self {
             router,
             keys,
             source,
             clock,
+            app,
         }
     }
 
