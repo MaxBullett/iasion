@@ -146,6 +146,25 @@ Tool choices marked _open_ are settled when the frontend is scaffolded.
 - Every screen works from phone width (360 px) up. Phone flows are designed, not
   shrunk.
 
+### Styling
+
+Follows from [ADR-0053](adr/0053-css-approach.md).
+
+- Plain CSS: scoped styles in components, global stylesheets only for the reset, the
+  tokens and base typography.
+- Every colour, type, spacing, radius and size value comes from a token in
+  `web/src/styles/tokens.css`. No literal colours anywhere else; a test enforces it.
+- Both themes, dark and light, meet WCAG 2.2 AA: text 4.5:1, control borders, focus
+  rings and chart marks 3:1. A test checks the token pairs.
+- Design-system components live in `web/src/ui/`; views compose them and add layout
+  only.
+- No inline style attributes; runtime values go through `:style` objects setting
+  custom properties.
+- The design system in the repository (tokens and rules) is the source of truth. A
+  copy in a design tool is kept in step both ways: repository changes are copied to it
+  in the same piece of work, and changes worked out there take effect only once they
+  land here by pull request.
+
 ## Code conventions (deferred)
 
 Workspace and crate layout, where tests live, and workspace lints are decided in
