@@ -38,7 +38,10 @@ FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcf
 ENV RUSTUP_TOOLCHAIN=1.100.0
 WORKDIR /src
 COPY --from=manifests /manifests ./
-RUN cargo build --release --locked --package iasion-server
+# xtask too, which writes the license notices below; it runs in the dev profile, as
+# `cargo xtask` does everywhere.
+RUN cargo build --release --locked --package iasion-server \
+    && cargo build --locked --package xtask
 COPY . .
 # Cargo compares modification times, and a real source can be older than the empty one
 # compiled above, so every crate root counts as changed. `-c` creates no missing file.
@@ -48,10 +51,13 @@ RUN touch -c crates/*/src/lib.rs crates/*/src/main.rs xtask/src/main.rs
 ARG IASION_REVISION=dev
 RUN cargo build --release --locked --package iasion-server \
     && cp target/release/iasion /iasion
+# The license notices of the crates compiled into it (ADR-0054, decision 4).
+RUN cargo xtask notices /notices/server.txt
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 COPY --from=server /iasion /iasion
 COPY --from=web /src/web/dist /app/web
+COPY --from=server /notices/server.txt /app/web/licenses/server.txt
 ENV IASION_WEB_DIR=/app/web
 USER nonroot
 EXPOSE 8080

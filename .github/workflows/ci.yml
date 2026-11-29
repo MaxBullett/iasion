@@ -385,6 +385,11 @@ jobs:
           docker logs app
           test "${healthy:-0}" = 1
           curl --fail --silent --show-error http://localhost:8080/ | grep -q '<title>Iasion</title>'
+          # The crates' license notices, with one the server depends on directly
+          # (ADR-0054, decision 8). Not `grep -q`: it would stop reading early, and
+          # curl would fail on the closed pipe.
+          curl --fail --silent --show-error http://localhost:8080/licenses/server.txt \
+            | grep -E '^axum [0-9]+\.[0-9]+\.[0-9]+$' >/dev/null
       - name: Keep the tested image for publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save --output "$RUNNER_TEMP/image.tar" iasion:ci
