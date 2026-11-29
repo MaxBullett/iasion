@@ -3,9 +3,7 @@
 // tokens themselves, and their contrast, are checked by Vitest.
 import { collectErrors, expect, test } from './instance.ts'
 
-test('uses Manrope from its own origin and asks no other site for anything', async ({
-  page,
-}) => {
+test('uses Manrope from its own origin and asks no other site for anything', async ({ page }) => {
   const errors = collectErrors(page)
   const origins = new Set<string>()
   page.on('request', (request) => origins.add(new URL(request.url()).origin))
