@@ -61,6 +61,10 @@ schema per context, versioned facts in append-only tables.
 Decide on a CLA or DCO before accepting the first external contribution, to preserve
 relicensing options under AGPL-3.0.
 
+Once outside contributions land, deployments of modified versions need the source offer
+of AGPL-3.0, section 13; likely a source link with a configurable URL next to the
+revision.
+
 Status: open
 
 ## OQ-008: Task IDs in the story map
