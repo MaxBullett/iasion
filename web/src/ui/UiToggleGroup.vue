@@ -4,7 +4,7 @@
 // browser gives arrow keys and screen readers their usual meaning; the radio covers its
 // option, invisible, so a click anywhere on the option is a click on it. Like a field,
 // its label sits above and at most one message below (docs/design/patterns.md,
-// Validation). Stacks the options when its container is narrow.
+// Validation). Joined segments in a row; stacked when its container is narrow.
 import { computed } from 'vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
@@ -67,30 +67,74 @@ const messageId = computed(() => `${props.id}-message`)
   font-weight: var(--body-strong-weight);
 }
 
+/* Joined segments in a row; stacked, apart, in a narrow container. */
 .options {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-@container (width < 30rem) {
-  .options {
-    flex-direction: column;
-  }
 }
 
 .option {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: center;
   min-block-size: var(--control-lg);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-3);
   border: 1px solid var(--control);
-  border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--ink);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
   font-weight: var(--label-weight);
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.option + .option {
+  margin-inline-start: -1px;
+}
+
+.option:first-child {
+  border-start-start-radius: var(--radius-md);
+  border-end-start-radius: var(--radius-md);
+}
+
+.option:last-child {
+  border-start-end-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-md);
+}
+
+.error .options {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 2px var(--error);
+}
+
+@container (width < 34rem) {
+  .options {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .option {
+    justify-content: flex-start;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    font-size: var(--body-size);
+    line-height: var(--body-line);
+  }
+
+  .option + .option {
+    margin-inline-start: 0;
+  }
+
+  .error .options {
+    box-shadow: none;
+  }
+
+  .error .option:not(:has(.input:checked)) {
+    border: 2px solid var(--error);
+    padding: 0 calc(var(--space-4) - 1px);
+  }
 }
 
 .option:hover {
@@ -98,12 +142,14 @@ const messageId = computed(() => `${props.id}-message`)
 }
 
 .option:has(.input:checked) {
+  z-index: 1;
   border-color: var(--ink);
   background: var(--ink);
   color: var(--bg);
 }
 
 .option:has(.input:focus-visible) {
+  z-index: 2;
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -121,11 +167,6 @@ const messageId = computed(() => `${props.id}-message`)
 /* The radio draws no ring of its own; its option does. */
 .input:focus-visible {
   outline: none;
-}
-
-.error .option:not(:has(.input:checked)) {
-  border: 2px solid var(--error);
-  padding: 0 calc(var(--space-4) - 1px);
 }
 
 .message {
