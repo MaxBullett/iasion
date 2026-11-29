@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 </script>
 
 <template>
-  <main>
+  <main class="page">
     <h1>Page not found</h1>
     <p>There is no page at this address.</p>
     <p><RouterLink to="/">Back to the start</RouterLink></p>
@@ -13,10 +13,18 @@ import { RouterLink } from 'vue-router'
 </template>
 
 <style scoped>
-main {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 1rem;
-  font-family: system-ui, sans-serif;
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding: var(--space-7);
+}
+
+@media (width < 35rem) {
+  .page {
+    padding: var(--space-5) var(--space-4);
+  }
 }
 </style>

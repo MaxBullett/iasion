@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue'
 import { createApiClient } from '../api/client'
 import MembersSection from '../members/MembersSection.vue'
 import SetupForm from '../setup/SetupForm.vue'
+import UiErrorBox from '../ui/UiErrorBox.vue'
 import { revisionLabel } from './revision'
 import { loadSession, type SessionState } from './session'
 
@@ -19,37 +20,61 @@ onMounted(load)
 </script>
 
 <template>
-  <main>
+  <main class="page">
     <h1>Iasion</h1>
     <p v-if="state.kind === 'loading'" role="status">Loading…</p>
     <template v-else-if="state.kind === 'signed-in'">
       <template v-if="state.member && state.household">
-        <p>Signed in as {{ state.member.name }} ({{ state.email }})</p>
-        <p>Time zone: {{ state.household.timeZone }}</p>
+        <div>
+          <p>Signed in as {{ state.member.name }} ({{ state.email }})</p>
+          <p>Time zone: {{ state.household.timeZone }}</p>
+        </div>
         <MembersSection :client="client" />
       </template>
       <template v-else>
         <p>Signed in as {{ state.email }}</p>
         <SetupForm :client="client" @done="load" @reload="load" />
       </template>
-      <footer>
-        <dl>
+      <footer class="footer">
+        <dl class="term">
           <dt>Schema version</dt>
           <dd>{{ state.schemaVersion ?? 'none' }}</dd>
         </dl>
         <p>Version {{ revisionLabel(state.revision) }}</p>
       </footer>
     </template>
-    <p v-else-if="state.kind === 'refused'" role="alert">{{ state.title }}</p>
-    <p v-else role="alert">The server cannot be reached.</p>
+    <UiErrorBox v-else-if="state.kind === 'refused'">{{ state.title }}</UiErrorBox>
+    <UiErrorBox v-else>The server cannot be reached.</UiErrorBox>
   </main>
 </template>
 
 <style scoped>
-main {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 1rem;
-  font-family: system-ui, sans-serif;
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding: var(--space-7);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
+.term {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+@media (width < 35rem) {
+  .page {
+    gap: var(--space-5);
+    padding: var(--space-5) var(--space-4);
+  }
 }
 </style>

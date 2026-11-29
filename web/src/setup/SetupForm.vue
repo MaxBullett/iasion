@@ -1,8 +1,12 @@
 <script setup lang="ts">
 // First setup (S-001): the first member's name, and the household's time zone,
-// prefilled from the browser (ADR-0030). No styling of its own yet.
+// prefilled from the browser (ADR-0030). A rejected value shows at its field; a failure
+// of the whole request shows above the button (docs/design/patterns.md, Validation).
 import { ref } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
+import UiButton from '../ui/UiButton.vue'
+import UiErrorBox from '../ui/UiErrorBox.vue'
+import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import { runFirstSetup } from './setup'
 import { browserTimeZone, timeZoneSuggestions } from './timeZone'
 
@@ -14,6 +18,10 @@ const timeZone = ref(browserTimeZone())
 const suggestions = timeZoneSuggestions()
 const error = ref<{ field: 'member_name' | 'time_zone' | 'form'; message: string } | null>(null)
 const busy = ref(false)
+
+function fieldMessage(field: 'member_name' | 'time_zone'): FieldMessage | null {
+  return error.value?.field === field ? { level: 'error', text: error.value.message } : null
+}
 
 async function submit() {
   busy.value = true
@@ -44,43 +52,50 @@ async function submit() {
 </script>
 
 <template>
-  <section aria-labelledby="setup-heading">
+  <section class="setup" aria-labelledby="setup-heading">
     <h2 id="setup-heading">Set up the household</h2>
-    <form @submit.prevent="submit">
-      <p>
-        <label for="setup-member-name">
-          Your name
-          <input
-            id="setup-member-name"
-            v-model="memberName"
-            type="text"
-            autocomplete="name"
-            :aria-invalid="error?.field === 'member_name'"
-            :aria-describedby="error?.field === 'member_name' ? 'setup-error' : undefined"
-          />
-        </label>
-      </p>
-      <p>
-        <label for="setup-time-zone">
-          Time zone
-          <input
-            id="setup-time-zone"
-            v-model="timeZone"
-            type="text"
-            list="setup-time-zones"
-            autocomplete="off"
-            :aria-invalid="error?.field === 'time_zone'"
-            :aria-describedby="error?.field === 'time_zone' ? 'setup-error' : undefined"
-          />
-        </label>
-        <datalist id="setup-time-zones">
-          <option v-for="zone in suggestions" :key="zone" :value="zone" />
-        </datalist>
-      </p>
-      <p v-if="error" id="setup-error" role="alert">{{ error.message }}</p>
-      <p>
-        <button type="submit" :disabled="busy">Set up the household</button>
-      </p>
+    <form class="form" @submit.prevent="submit">
+      <UiField
+        id="setup-member-name"
+        v-model="memberName"
+        label="Your name"
+        type="text"
+        autocomplete="name"
+        :message="fieldMessage('member_name')"
+      />
+      <UiField
+        id="setup-time-zone"
+        v-model="timeZone"
+        label="Time zone"
+        type="text"
+        list="setup-time-zones"
+        autocomplete="off"
+        :message="fieldMessage('time_zone')"
+      />
+      <datalist id="setup-time-zones">
+        <option v-for="zone in suggestions" :key="zone" :value="zone" />
+      </datalist>
+      <UiErrorBox v-if="error?.field === 'form'">{{ error.message }}</UiErrorBox>
+      <div>
+        <UiButton variant="primary" size="lg" type="submit" :disabled="busy">
+          Set up the household
+        </UiButton>
+      </div>
     </form>
   </section>
 </template>
+
+<style scoped>
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-inline-size: 22.5rem;
+}
+</style>

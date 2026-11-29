@@ -36,6 +36,14 @@
     max-inline-size: var(--measure);
   }
 
+  /* A term is a label for the value beside it. */
+  dt {
+    font-size: var(--label-size);
+    line-height: var(--label-line);
+    font-weight: var(--label-weight);
+    color: var(--ink-3);
+  }
+
   strong,
   b {
     font-weight: var(--body-strong-weight);
