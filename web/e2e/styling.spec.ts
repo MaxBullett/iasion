@@ -24,6 +24,17 @@ test('uses Manrope from its own origin and asks no other site for anything', asy
   expect(errors).toEqual([])
 })
 
+// The font files name the licence only by its URL; OFL 1.1, condition 2, wants the
+// licence itself with every copy, so the build serves its text beside them.
+test("serves Manrope's licence with the font", async ({ request }) => {
+  const response = await request.get('/licenses/manrope.txt')
+  expect(response.status()).toBe(200)
+  expect(response.headers()['content-type']).toContain('text/plain')
+  const text = await response.text()
+  expect(text).toContain('Copyright 2019 The Manrope Project Authors')
+  expect(text).toContain('SIL OPEN FONT LICENSE Version 1.1')
+})
+
 test('follows the system theme, and data-theme on <html> overrides it', async ({ page }) => {
   const theme = () =>
     page.evaluate(() => {

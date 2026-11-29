@@ -1,4 +1,6 @@
-import { defineConfig } from 'vite'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { devToken } from './devToken.ts'
 
@@ -16,8 +18,26 @@ function currentToken(): string {
   return token.value
 }
 
+// Manrope's files name their licence only by its URL, and OFL 1.1, condition 2, wants the
+// licence itself with every copy, so the build serves the package's licence text beside
+// them. Outside /assets/, because it has no content hash and must not be cached forever.
+function manropeLicence(): Plugin {
+  const licence = createRequire(import.meta.url).resolve('@fontsource-variable/manrope/LICENSE')
+  return {
+    name: 'manrope-licence',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/manrope.txt',
+        source: readFileSync(licence, 'utf8'),
+      })
+    },
+  }
+}
+
 export default defineConfig(({ command }) => ({
-  plugins: [vue()],
+  plugins: [vue(), manropeLicence()],
   build: {
     // Vite would inline small assets, such as Manrope's smaller subsets, as data: URLs,
     // which the Content-Security-Policy refuses (ADR-0043, decision 14). Every asset
