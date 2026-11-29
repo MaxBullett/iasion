@@ -1,0 +1,314 @@
+# Components
+
+The guidelines per component. Part of the design system ([README](README.md)).
+
+Each component is a Vue component `Ui<Name>` in `web/src/ui/`, styled only in its own
+scoped style from the tokens; views compose them and add layout only. Class names are
+internal; tests select by role and accessible name (ADR-0053, decision 7). A component
+is built with the first story that needs it, following its section here.
+
+| Component | In `web/src/ui/` |
+|---|---|
+| Button | `UiButton` |
+| Field | `UiField` |
+| Error box (States) | `UiErrorBox` |
+| Pill, Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
+
+## Button
+
+Buttons start an action; they are the only rounded rectangles that are filled or
+outlined, so anything shaped like this can be pressed.
+
+Use:
+
+- Primary: the one main action of a view or form, in `signal` with `on-signal` text.
+  One per view.
+- Secondary: every other action, `surface-2` with a `control` border.
+- Icon-only: square, with an `aria-label` ("Previous day").
+- Large (`control-lg`): on phone, and for the save button of a form.
+- Action link: an action inside text or a list, underlined in `signal`, when a button
+  would be too heavy ("Show 25 Oct"). Every `<a>` looks like this by default.
+
+Provide:
+
+- A `<button type="button">` (or `type="submit"` in a form), or an `<a href>` when it
+  navigates. Never a clickable `div`.
+- A label that says what happens: "Record", "Assign purposes", not "OK" or "Submit".
+- An inline icon before the label only where it helps recognition (plus for Record).
+
+Don't:
+
+- Two primary buttons in one view.
+- A pill or a coloured word that behaves like a button.
+- Disabled without a reason: say nearby why it can't be pressed yet.
+
+## Field
+
+A field takes one value, with its label above and at most one message below, at one of
+the three validation levels ([patterns.md](patterns.md), Validation).
+
+Use:
+
+- Every field is `control-lg` tall on every screen.
+- Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
+  suffix.
+- Rejected: a 2px `error` border, the error icon and a message with the actual values
+  and what is needed; `aria-invalid="true"`.
+- Warned: the warning icon and a message; saving stays possible.
+- Noted: the info icon and a message.
+- Help text only when the label alone leaves a real question.
+
+Provide:
+
+- A visible label tied to the input, and `aria-describedby` pointing at the message.
+- The level and message from the API's answer, asked for as soon as the field is
+  complete.
+
+Don't:
+
+- Clear a field that was rejected.
+- Show more than one message per field; show the most severe.
+- Use placeholder text instead of a label.
+
+## Pill
+
+A pill states a fact about something next to it; it is information, never an action,
+which is why it alone is fully round.
+
+Use:
+
+- Info: honest-figure markers and notes: "Approximate", "Partial", "Not tracked yet",
+  "Unclassified".
+- Attention: something deserves a look: "Difference 12.00", "Name exists already". With
+  the warning icon.
+- Error: rejected input, in summaries of a form. With the error icon.
+- Neutral (`ink-2` on `surface-2`): a plain property: "One aggregate flow".
+
+Provide:
+
+- A `<span>` with a short phrase, at most about five words. Specifics go in the text
+  beside it or in a Notice.
+- An icon only for attention and error.
+
+Don't:
+
+- Make a pill clickable or give it hover. If the reader should act, add a button or a
+  link next to it.
+- Use a pill for a count or a figure that matters on its own; use a Figure.
+
+## Figure
+
+A figure is a labelled amount: the label above, the amount with its unit, and any
+markers that qualify it.
+
+Use:
+
+- Size l: the one main figure of a view (`figure-l`). One per view.
+- Size m: up to three summary figures in a row (`figure-m`); smaller on phone.
+- Approximate: "≈ " in `ink-3` before the amount, and an "Approximate" info pill when it
+  is the main figure.
+- Unknown: the word "unknown" in `info` instead of an amount. Never show 0 for unknown.
+- Partial: an info pill naming what is missing, and one sentence in `ink-2`
+  explaining it.
+
+Provide:
+
+- The label, the formatted amount (two decimals, grouped thousands) and the unit once.
+- The flags the backend reports; the frontend never decides that a figure is
+  approximate.
+
+Don't:
+
+- Colour an amount by whether it is good or bad.
+- Put two large figures in one view.
+
+## Table
+
+A table lists the detail behind a view's main figure, on the view's one `surface`.
+
+Use:
+
+- The first column names the row (`th scope="row"`), as a link when the row opens
+  something, with a secondary line in the `label` style.
+- Amounts right-aligned and tabular, bold for the main column, `ink-2` for breakdowns
+  such as per member.
+- A status column holds pills; leave a cell empty when there is nothing to say.
+- A `tfoot` total row at the figure weight. A total that includes an approximate amount
+  is approximate.
+- The currency once, in the footer or the column header.
+- `line` hairlines between rows.
+
+Provide:
+
+- Column headers (`th scope="col"`), rows, and the totals as the backend computed them.
+
+Don't:
+
+- Zebra stripes or vertical rules.
+- Put a table on phone; use List rows.
+
+## List row
+
+A list row is one item of a phone list: its name, a secondary line, the amount, and a
+chevron because the whole row opens it.
+
+Use:
+
+- On phone instead of a table. At least 48px tall; the whole row is the link.
+- One amount per row, the one the view is about. Breakdowns go into the detail view.
+- A pill may sit in the secondary line or under the amount.
+
+Provide:
+
+- An `<a href>` with the name, the secondary line and the formatted amount.
+
+Don't:
+
+- Put buttons inside a row; the row is the action.
+
+## Notice
+
+A notice is one item of a "To check" list: what deserves a look, where, why, and what
+to do about it.
+
+Use:
+
+- In the side column on desktop, as a section after the main figure on phone (there
+  each notice is a tappable row on `surface`).
+- Order by level: attention first, then info.
+- The heading is "To check" with the count.
+
+Provide:
+
+- A pill naming the kind, the subject (account, purpose), one sentence with the
+  specifics, and the action as a secondary button or an action link, if there is one.
+
+Don't:
+
+- List rejected input here; that belongs at the field.
+- Show the list when it is empty; leave the section out.
+
+## Member split
+
+A member split shows how a household figure divides between the members, as a bar with
+each member's amount named under it.
+
+Use:
+
+- Under a household figure, at most the width of the main column.
+- Members in `member-1` and `member-2`, told apart by lightness; the names and amounts
+  are always in text.
+- Each member's share of the bar is a runtime value, set through a `:style` object as a
+  custom property (ADR-0053, decision 9).
+
+Provide:
+
+- Each member's share as computed by the backend (attribution is a domain rule, never
+  done in the frontend), and an `aria-label` on the bar.
+
+Don't:
+
+- Use it for more than the household's members, or for anything that doesn't add up to
+  the figure above it.
+
+## Navigation
+
+Navigation moves between views: a top bar on desktop, a tab bar at the bottom on phone.
+
+Use:
+
+- Desktop: the mark and name, the views as items, then the primary action ("Record") at
+  the right.
+- Phone: the header keeps the mark and the primary action; the views move to the tab
+  bar, at most four, each with an icon above its label.
+- The current view has `aria-current="page"`: `surface-2` fill, bold `ink`.
+
+Provide:
+
+- `<nav>` with an `aria-label`, links to the views.
+
+Don't:
+
+- Hide views behind a menu on desktop.
+- Put more than four items in the tab bar.
+
+## Segmented control
+
+A segmented control picks one of two to five views of the same content, such as the
+period length or whose figures to show.
+
+Use:
+
+- Two to five short options, all visible. More than five: a select.
+- Segments are `control-sm` tall on desktop. The selected segment inverts: `ink` fill
+  with `bg` text.
+- On phone it spans the full width, with segments of equal size.
+
+Provide:
+
+- A container with `role="group"` and an `aria-label` ("Whose view").
+- Buttons with `aria-pressed="true"` on exactly one.
+
+Don't:
+
+- Use it to start an action; it only changes what is shown.
+
+## Stepper
+
+A stepper moves the date or period a view shows one step at a time, and opens a picker
+for bigger jumps.
+
+Use:
+
+- As-of date: previous day, the date as a button that opens a date picker, next day,
+  then "Today".
+- Period: previous, the period name, next. The length (month, quarter, year) is a
+  Segmented control beside it.
+- On phone the date button takes the remaining width and every button is `control-lg`.
+
+Provide:
+
+- A container with `role="group"` and an `aria-label` ("As-of date").
+- Icon buttons with labels that name the step ("Previous day", "Next month").
+- Dates as "Tue 20 Oct 2026".
+
+Don't:
+
+- Let "Next" go past today for an as-of date; disable it instead.
+
+## States
+
+What a view shows when it has nothing yet, while it loads, and when something fails.
+
+Use:
+
+- Empty: what will be here and how to add the first one, with the primary button.
+  Never an empty table.
+- Loading: blocks in `surface-2` in the shape of what is coming, on a container with
+  `aria-busy="true"`. No spinners for content; the pulse stops under reduced motion.
+- Error box (`role="alert"`, `error` on `error-bg`, with the error icon): what failed,
+  in plain words. When loading failed, with a "Try again" button; when a form's request
+  failed as a whole, above its save button.
+
+Provide:
+
+- The view's own words for the empty state, and the failure from the API turned into a
+  sentence.
+
+Don't:
+
+- Show technical errors or codes as the message; log them instead.
+
+## Flow chart
+
+The Sankey of the In and out view: see [charts.md](charts.md).
+
+Provide:
+
+- The flows per purpose for the period as the backend aggregates them, an `aria-label`
+  that states every value, and the same values in a table or list next to it.
+
+Don't:
+
+- Draw transfers between the household's own accounts; they are neither in nor out.
+- Use red or green for in and out.

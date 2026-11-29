@@ -18,6 +18,7 @@ Specs are never generated from code.
 | `docs/open-questions.md` | Unresolved decisions and unknowns |
 | `docs/event-storming/` | Event stormings per release. Closed ones are not reopened. |
 | `docs/adr/` | Architecture decision records (index in `docs/adr/README.md`) |
+| `docs/design/` | Design system: principles, patterns, charts, components (tokens in `web/src/styles/tokens.css`) |
 | `fixtures/` | Test fixtures. `fixtures/private/` is gitignored. |
 | `crates/<context>/SPEC.md` | Per-context spec (once the crates exist, ADR-0034) |
 

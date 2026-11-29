@@ -150,6 +150,8 @@ Tool choices marked _open_ are settled when the frontend is scaffolded.
 
 Follows from [ADR-0053](adr/0053-css-approach.md).
 
+- The design system's rules are in [`docs/design/`](design/README.md): principles,
+  patterns, charts and component guidelines.
 - Plain CSS: scoped styles in components, global stylesheets only for the reset, the
   tokens and base typography.
 - Every colour, type, spacing, radius and size value comes from a token in
