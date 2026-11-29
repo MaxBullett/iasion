@@ -16,10 +16,21 @@ function counterparties(page: Page) {
   return page.getByRole('list', { name: 'Counterparties' }).getByRole('listitem')
 }
 
+/** Registers and waits for the answer, which resets the form after a success. */
 async function register(page: Page, name: string, kind: string) {
   await form(page).getByRole('textbox', { name: 'Name' }).fill(name)
   await form(page).getByRole('radio', { name: kind }).check()
+  const answered = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/counterparties') && response.request().method() === 'POST',
+  )
   await form(page).getByRole('button', { name: 'Register', exact: true }).click()
+  await answered
+  await expect(
+    form(page)
+      .getByRole('button', { name: /^Register/ })
+      .first(),
+  ).toBeEnabled()
 }
 
 test('says that there are no counterparties yet', async ({ page }) => {
@@ -187,13 +198,13 @@ test('fits the width of the window with the counterparties and the form', async 
 test('stacks the kinds at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/')
-  const kinds = await form(page).getByRole('radiogroup', { name: 'Kind' }).getByRole('radio').all()
+  // The radio input may be visually hidden; its label is what takes the space.
+  const options = form(page).getByRole('radiogroup', { name: 'Kind' }).locator('label')
+  await expect(options).toHaveCount(5)
 
   const boxes = []
-  for (const kind of kinds) {
-    // The radio input may be visually hidden; its label is what takes the space.
-    const label = form(page).locator('label', { has: kind })
-    boxes.push(await label.boundingBox())
+  for (const option of await options.all()) {
+    boxes.push(await option.boundingBox())
   }
 
   for (let i = 1; i < boxes.length; i++) {
