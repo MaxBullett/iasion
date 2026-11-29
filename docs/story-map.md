@@ -503,6 +503,8 @@ Acceptance criteria:
 - Given member Sam without a login identity, when I map an email to Sam as a login
   identity, then requests with a valid Access JWT for that email are served in Sam's
   context (ADR-0024).
+- Given I map an email to Sam as a login identity, then I am told that Sam can sign in
+  once the Cloudflare Access policy allows that email (ADR-0050).
 - Given a login identity that is mapped to a member, when I map it to another member,
   then it is rejected: a login identity belongs to one member. A member may have
   several login identities, or none.
