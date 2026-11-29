@@ -119,10 +119,11 @@ Do not claim a change passed these checks unless they ran.
   household. The section doubles as the human's acceptance check before merging.
 - Pull requests are squash-merged by default. The squash commit on `main` follows the
   message format below and is the record that history readers rely on.
-- Exception: a pull request whose commits each record a separate accepted decision
-  (e.g. one ADR per commit) may be rebase-merged, so that each decision keeps its own
-  commit on `main`. Every commit of such a pull request lands on `main` as it is, so
-  each one must follow the message format below.
+- `main` requires signed commits, and GitHub cannot sign the commits a rebase merge
+  writes, so squash-merging is the only way in. A decision that should keep a commit of
+  its own on `main` (e.g. an ADR) gets a pull request of its own. Several such pull
+  requests can be stacked, each based on the one before; once one is merged and its
+  branch deleted, GitHub bases the next on `main`.
 
 ### Commits on a branch
 
