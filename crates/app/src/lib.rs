@@ -20,7 +20,7 @@ use iasion_shared_kernel::{HouseholdId, LoginIdentityId, Name};
 use uuid::Uuid;
 
 pub use iasion_access::LoginIdentity;
-pub use iasion_household::{Household, Party, PartyKind};
+pub use iasion_household::{CounterpartyKind, Household, Party, PartyKind};
 pub use iasion_ledger::{Account, Owner, OwnershipShare};
 pub use iasion_shared_kernel::{AccountId, MemberId, PartyId, TimeZone, Version};
 
@@ -104,6 +104,37 @@ pub enum AddMemberError {
     Unavailable,
 }
 
+/// Registering a counterparty (S-002).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterCounterparty {
+    /// As entered; stored trimmed (ADR-0029).
+    pub name: String,
+    pub kind: CounterpartyKind,
+    /// Proceed although a party with the same name exists (ADR-0029, ADR-0048).
+    pub despite_same_name: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisterCounterpartyError {
+    /// The name is empty after trimming (ADR-0029, ADR-0048).
+    EmptyName,
+    /// Current parties with the same name, members included; a warning, overridden
+    /// with `despite_same_name` (ADR-0029, ADR-0048).
+    SameName {
+        parties: Vec<PartyId>,
+    },
+    Unavailable,
+}
+
+/// A registered counterparty: a party outside the boundary that is not a system party
+/// (S-002).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Counterparty {
+    pub id: PartyId,
+    pub name: String,
+    pub kind: CounterpartyKind,
+}
+
 /// The database could not be read or written. Carries no detail that could hold a
 /// secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +183,12 @@ pub trait Application: Send + Sync {
         member: AddMember,
     ) -> BoxFuture<'_, Result<MemberId, AddMemberError>>;
     fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>>;
+    fn register_counterparty(
+        &self,
+        acting: MemberId,
+        counterparty: RegisterCounterparty,
+    ) -> BoxFuture<'_, Result<PartyId, RegisterCounterpartyError>>;
+    fn counterparties(&self) -> BoxFuture<'_, Result<Vec<Counterparty>, Unavailable>>;
 }
 
 /// The application layer on PostgreSQL. Each command is one transaction across the
@@ -330,6 +367,24 @@ impl PgApp {
             .collect())
     }
 
+    /// Registers a counterparty with its implicit account, recorded by `acting` (S-002,
+    /// ADR-0013, ADR-0028). A name that a current party has already, a member's
+    /// included, is a warning unless `despite_same_name` (ADR-0029, ADR-0048).
+    pub async fn register_counterparty(
+        &self,
+        acting: MemberId,
+        counterparty: RegisterCounterparty,
+    ) -> Result<PartyId, RegisterCounterpartyError> {
+        let _ = (acting, counterparty);
+        todo!("S-002")
+    }
+
+    /// The registered counterparties, in the order they were registered. System
+    /// parties are not among them (S-002, ADR-0048).
+    pub async fn counterparties(&self) -> Result<Vec<Counterparty>, Unavailable> {
+        todo!("S-002")
+    }
+
     /// The household, or `None` before first setup.
     pub async fn household(&self) -> Result<Option<Household>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
@@ -439,5 +494,17 @@ impl Application for PgApp {
 
     fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>> {
         Box::pin(PgApp::members(self))
+    }
+
+    fn register_counterparty(
+        &self,
+        acting: MemberId,
+        counterparty: RegisterCounterparty,
+    ) -> BoxFuture<'_, Result<PartyId, RegisterCounterpartyError>> {
+        Box::pin(PgApp::register_counterparty(self, acting, counterparty))
+    }
+
+    fn counterparties(&self) -> BoxFuture<'_, Result<Vec<Counterparty>, Unavailable>> {
+        Box::pin(PgApp::counterparties(self))
     }
 }

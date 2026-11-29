@@ -1,7 +1,16 @@
 // MSW handlers typed by the generated API types (ADR-0036, decision 5). The data is
 // the reference household's (fixtures/README.md), written by hand.
 import { http, HttpResponse } from 'msw'
-import type { FirstSetup, FirstSetupDone, Member, NewMember, Problem, Session } from '../api/client'
+import type {
+  Counterparty,
+  FirstSetup,
+  FirstSetupDone,
+  Member,
+  NewCounterparty,
+  NewMember,
+  Problem,
+  Session,
+} from '../api/client'
 
 export const setupSession: Session = {
   email: 'first.member@example.com',
@@ -82,4 +91,51 @@ export function addMemberHandler(baseUrl: string, received?: (body: NewMember) =
 
 export function addMemberProblemHandler(baseUrl: string, body: Problem) {
   return http.post<never, NewMember, Problem>(`${baseUrl}/api/members`, () => problem(body))
+}
+
+/** The reference household's counterparties, in the order they were registered. */
+export const householdCounterparties: Counterparty[] = [
+  { id: '019acb3e-0000-7000-9000-000000000001', name: 'ACME GmbH', party_kind: 'legal_entity' },
+  {
+    id: '019acb3e-0000-7000-9000-000000000002',
+    name: 'Grocery merchants',
+    party_kind: 'aggregate',
+  },
+]
+
+export function counterpartiesHandler(
+  baseUrl: string,
+  counterparties: Counterparty[] = householdCounterparties,
+) {
+  return http.get<never, never, Counterparty[]>(`${baseUrl}/api/counterparties`, () =>
+    HttpResponse.json(counterparties),
+  )
+}
+
+export function counterpartiesProblemHandler(baseUrl: string, body: Problem) {
+  return http.get<never, never, Problem>(`${baseUrl}/api/counterparties`, () => problem(body))
+}
+
+/** Registering succeeds with ACME GmbH; `received` sees each request body. */
+export function registerCounterpartyHandler(
+  baseUrl: string,
+  received?: (body: NewCounterparty) => void,
+) {
+  return http.post<never, NewCounterparty, Counterparty>(
+    `${baseUrl}/api/counterparties`,
+    async ({ request }) => {
+      received?.(await request.json())
+      return HttpResponse.json(householdCounterparties[0]!, { status: 201 })
+    },
+  )
+}
+
+export function registerCounterpartyProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<never, NewCounterparty, Problem>(`${baseUrl}/api/counterparties`, () =>
+    problem(body),
+  )
+}
+
+export function registerCounterpartyUnreachableHandler(baseUrl: string) {
+  return http.post(`${baseUrl}/api/counterparties`, () => HttpResponse.error())
 }
