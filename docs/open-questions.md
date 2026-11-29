@@ -794,4 +794,4 @@ Open:
 - Does Manrope's file fold into it?
 - Does CI fail when a dependency changes and the file is not current?
 
-Status: open; the answer is an ADR.
+Status: resolved by [ADR-0054](adr/0054-third-party-license-notices.md).
