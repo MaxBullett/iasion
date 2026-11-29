@@ -6,5 +6,12 @@
     "types": ["node"],
     "noUncheckedIndexedAccess": true
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "e2e/**/*.ts", "devToken.ts"]
+  "include": [
+    "vite.config.ts",
+    "playwright.config.ts",
+    "e2e/**/*.ts",
+    "devToken.ts",
+    "licenseNotices.ts",
+    "licenseNotices.test.ts"
+  ]
 }
