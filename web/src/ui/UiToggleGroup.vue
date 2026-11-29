@@ -106,7 +106,7 @@ const messageId = computed(() => `${props.id}-message`)
 
 .error .options {
   border-radius: var(--radius-md);
-  box-shadow: 0 0 0 2px var(--error);
+  outline: 2px solid var(--error);
 }
 
 @container (width < 34rem) {
@@ -128,7 +128,7 @@ const messageId = computed(() => `${props.id}-message`)
   }
 
   .error .options {
-    box-shadow: none;
+    outline: none;
   }
 
   .error .option:not(:has(.input:checked)) {
@@ -137,8 +137,9 @@ const messageId = computed(() => `${props.id}-message`)
   }
 }
 
+/* One step up from the option's fill. */
 .option:hover {
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .option:has(.input:checked) {
