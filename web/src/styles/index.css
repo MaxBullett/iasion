@@ -1,0 +1,9 @@
+/*
+ * The global styles (ADR-0053, decision 6). The first line fixes the order of the
+ * layers; component styles stay unlayered and so win over all of them.
+ */
+@layer reset, tokens, base;
+
+@import './reset.css';
+@import './tokens.css';
+@import './base.css';

@@ -18,6 +18,12 @@ function currentToken(): string {
 
 export default defineConfig(({ command }) => ({
   plugins: [vue()],
+  build: {
+    // Vite would inline small assets, such as Manrope's smaller subsets, as data: URLs,
+    // which the Content-Security-Policy refuses (ADR-0043, decision 14). Every asset
+    // stays a file of the app's own origin (ADR-0053, decision 8).
+    assetsInlineLimit: 0,
+  },
   server: {
     port: 5173,
     strictPort: true,
@@ -48,5 +54,8 @@ export default defineConfig(({ command }) => ({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // Vitest hands tests an empty string for CSS unless told otherwise, even with ?raw;
+    // the style tests read the stylesheets as text (ADR-0053, decisions 3 and 5).
+    css: { include: [/\.css(\?|$)/] },
   },
 }))

@@ -1,0 +1,68 @@
+/*
+ * Base typography and the parts every element shares (ADR-0053, decision 6): the page,
+ * headings, running text, links and the focus ring. Element selectors only; anything
+ * with classes is a component in web/src/ui/.
+ */
+@layer base {
+  body {
+    min-block-size: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--body-size);
+    line-height: var(--body-line);
+    font-weight: var(--body-weight);
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1 {
+    font-size: var(--title-size);
+    line-height: var(--title-line);
+    font-weight: var(--title-weight);
+    letter-spacing: var(--title-tracking);
+  }
+
+  h2,
+  h3 {
+    font-size: var(--heading-size);
+    line-height: var(--heading-line);
+    font-weight: var(--heading-weight);
+  }
+
+  p,
+  li,
+  dd {
+    max-inline-size: var(--measure);
+  }
+
+  strong,
+  b {
+    font-weight: var(--body-strong-weight);
+  }
+
+  /* An action link: text you can act on, underlined in signal. */
+  a {
+    color: var(--ink);
+    font-weight: var(--body-strong-weight);
+    text-decoration: underline;
+    text-decoration-color: var(--signal);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+
+  a:hover {
+    text-decoration-thickness: 3px;
+  }
+
+  /* One focus ring for everything interactive. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--surface-3);
+    color: var(--ink);
+  }
+}

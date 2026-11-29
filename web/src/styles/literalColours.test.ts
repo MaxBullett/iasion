@@ -57,6 +57,8 @@ describe('no literal colours outside tokens.css', () => {
   test('there are components and stylesheets to check', () => {
     expect(Object.keys(components).length).toBeGreaterThan(0)
     expect(Object.keys(stylesheets)).toContain('./tokens.css')
+    // Read as text, not blanked the way Vitest blanks CSS by default.
+    expect(stylesheets['./tokens.css']).toContain('--ink:')
   })
 
   test.each(Object.entries(components))('%s', (_, source) => {
