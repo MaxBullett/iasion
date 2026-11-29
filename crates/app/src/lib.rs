@@ -326,18 +326,9 @@ impl PgApp {
             return Err(AddMemberError::Unavailable);
         };
         if !member.despite_same_name {
-            let parties: Vec<PartyId> = household::current_parties(&mut transaction)
+            let parties = parties_named(&mut transaction, &name)
                 .await
-                .map_err(add_unavailable)?
-                .into_iter()
-                .filter(|party| {
-                    party
-                        .name
-                        .as_deref()
-                        .is_some_and(|other| name.is_same_as(other))
-                })
-                .map(|party| party.id)
-                .collect();
+                .map_err(add_unavailable)?;
             if !parties.is_empty() {
                 return Err(AddMemberError::SameName { parties });
             }
@@ -375,14 +366,66 @@ impl PgApp {
         acting: MemberId,
         counterparty: RegisterCounterparty,
     ) -> Result<PartyId, RegisterCounterpartyError> {
-        let _ = (acting, counterparty);
-        todo!("S-002")
+        let name = Name::new(&counterparty.name).ok_or(RegisterCounterpartyError::EmptyName)?;
+        let mut transaction = self.pool.begin().await.map_err(register_unavailable)?;
+        household::lock_household(&mut transaction)
+            .await
+            .map_err(register_unavailable)?;
+        let Some(current) = household::household(&mut transaction)
+            .await
+            .map_err(register_unavailable)?
+        else {
+            return Err(RegisterCounterpartyError::Unavailable);
+        };
+        if !counterparty.despite_same_name {
+            let parties = parties_named(&mut transaction, &name)
+                .await
+                .map_err(register_unavailable)?;
+            if !parties.is_empty() {
+                return Err(RegisterCounterpartyError::SameName { parties });
+            }
+        }
+        let id = PartyId::from_uuid(Uuid::now_v7());
+        household::register_counterparty(
+            &mut transaction,
+            current.id,
+            id,
+            &name,
+            counterparty.kind,
+            acting,
+        )
+        .await
+        .map_err(register_unavailable)?;
+        ledger::create_implicit_account(
+            &mut transaction,
+            AccountId::from_uuid(Uuid::now_v7()),
+            id,
+            acting,
+        )
+        .await
+        .map_err(register_unavailable)?;
+        transaction.commit().await.map_err(register_unavailable)?;
+        Ok(id)
     }
 
     /// The registered counterparties, in the order they were registered. System
     /// parties are not among them (S-002, ADR-0048).
     pub async fn counterparties(&self) -> Result<Vec<Counterparty>, Unavailable> {
-        todo!("S-002")
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        Ok(parties
+            .into_iter()
+            .filter(|party| !party.inside_boundary)
+            .filter_map(|party| {
+                Some(Counterparty {
+                    id: party.id,
+                    kind: CounterpartyKind::from_party_kind(party.kind)?,
+                    name: party.name?,
+                })
+            })
+            .collect())
     }
 
     /// The household, or `None` before first setup.
@@ -434,6 +477,26 @@ impl PgApp {
     }
 }
 
+/// The current parties whose name is the same as `name` (ADR-0029): members and
+/// parties outside the boundary alike. System parties have no name and never match
+/// (ADR-0048).
+async fn parties_named(
+    connection: &mut sqlx::PgConnection,
+    name: &Name,
+) -> sqlx::Result<Vec<PartyId>> {
+    Ok(household::current_parties(connection)
+        .await?
+        .into_iter()
+        .filter(|party| {
+            party
+                .name
+                .as_deref()
+                .is_some_and(|other| name.is_same_as(other))
+        })
+        .map(|party| party.id)
+        .collect())
+}
+
 /// Logs a database error by its kind only: the message can contain values, such as an
 /// email in a constraint's detail, and logs carry none (ADR-0037, decision 14).
 fn unavailable(error: sqlx::Error) -> Unavailable {
@@ -469,6 +532,11 @@ fn setup_unavailable(error: sqlx::Error) -> FirstSetupError {
 fn add_unavailable(error: sqlx::Error) -> AddMemberError {
     unavailable(error);
     AddMemberError::Unavailable
+}
+
+fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
+    unavailable(error);
+    RegisterCounterpartyError::Unavailable
 }
 
 impl Application for PgApp {
