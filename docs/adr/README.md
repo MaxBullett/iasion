@@ -60,3 +60,4 @@ supersedes the old one and update the old one's status.
 | [0050](0050-access-policy-stays-an-allowlist-kept-by-hand.md) | The Access policy stays an allowlist, kept by hand | Accepted |
 | [0051](0051-aggregates-are-locked-with-advisory-locks.md) | A command locks its aggregate with a transaction-level advisory lock | Accepted |
 | [0052](0052-dates-and-time-zones-use-jiff.md) | Dates, instants and time zones use jiff, with jiff-sqlx at the database | Accepted |
+| [0053](0053-css-approach.md) | Styling is plain CSS with design tokens as custom properties | Accepted |
