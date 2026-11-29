@@ -1,0 +1,151 @@
+<script setup lang="ts" generic="T extends string">
+// A toggle group (docs/design/components.md, Toggle group): picks one value of a few
+// fixed ones, all visible, for a field that needs one. Radios in a radio group, so the
+// browser gives arrow keys and screen readers their usual meaning; the radio covers its
+// option, invisible, so a click anywhere on the option is a click on it. Like a field,
+// its label sits above and at most one message below (docs/design/patterns.md,
+// Validation). Stacks the options when its container is narrow.
+import { computed } from 'vue'
+import type { FieldMessage } from './UiField.vue'
+import UiValidationIcon from './UiValidationIcon.vue'
+
+const props = defineProps<{
+  id: string
+  label: string
+  options: readonly { value: T; label: string }[]
+  message?: FieldMessage | null
+}>()
+
+const value = defineModel<T | null>({ required: true })
+const labelId = computed(() => `${props.id}-label`)
+const messageId = computed(() => `${props.id}-message`)
+</script>
+
+<template>
+  <div class="toggle-group" :class="message?.level">
+    <span :id="labelId" class="label-text">{{ label }}</span>
+    <div
+      class="options"
+      role="radiogroup"
+      :aria-labelledby="labelId"
+      :aria-invalid="message?.level === 'error'"
+      :aria-describedby="message ? messageId : undefined"
+    >
+      <label
+        v-for="option in options"
+        :key="option.value"
+        class="option"
+        :for="`${id}-${option.value}`"
+      >
+        <input
+          :id="`${id}-${option.value}`"
+          v-model="value"
+          class="input"
+          type="radio"
+          :name="id"
+          :value="option.value"
+        />
+        <span>{{ option.label }}</span>
+      </label>
+    </div>
+    <p v-if="message" :id="messageId" class="message" role="alert">
+      <UiValidationIcon :level="message.level" />
+      <span>{{ message.text }}</span>
+    </p>
+  </div>
+</template>
+
+<style scoped>
+.toggle-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  container-type: inline-size;
+}
+
+.label-text {
+  font-weight: var(--body-strong-weight);
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@container (width < 30rem) {
+  .options {
+    flex-direction: column;
+  }
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-lg);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--control);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: var(--label-weight);
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--surface-2);
+}
+
+.option:has(.input:checked) {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.option:has(.input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* The radio draws no ring of its own; its option does. */
+.input:focus-visible {
+  outline: none;
+}
+
+.error .option:not(:has(.input:checked)) {
+  border: 2px solid var(--error);
+  padding: 0 calc(var(--space-4) - 1px);
+}
+
+.message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
+}
+
+.error .message {
+  color: var(--error);
+}
+
+.attention .message {
+  color: var(--attention);
+}
+
+.info .message {
+  color: var(--info);
+}
+</style>

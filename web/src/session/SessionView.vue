@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The start screen: who is signed in, first setup while no household exists (S-001),
-// and afterwards the household's members.
+// and afterwards the household's members and counterparties (S-002).
 import { onMounted, ref } from 'vue'
 import { createApiClient } from '../api/client'
+import CounterpartiesSection from '../counterparties/CounterpartiesSection.vue'
 import MembersSection from '../members/MembersSection.vue'
 import SetupForm from '../setup/SetupForm.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
@@ -30,6 +31,7 @@ onMounted(load)
           <p>Time zone: {{ state.household.timeZone }}</p>
         </div>
         <MembersSection :client="client" />
+        <CounterpartiesSection :client="client" />
       </template>
       <template v-else>
         <p>Signed in as {{ state.email }}</p>
