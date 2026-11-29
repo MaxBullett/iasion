@@ -755,3 +755,23 @@ Status: resolved in review, recorded in
 [ADR-0048](adr/0048-member-names-and-system-parties.md): adding a member warns like
 registering a party, against every party that is not a system party; system parties
 have no name.
+
+## OQ-044: The In and out chart and S-013
+
+Raised when the design system was written into `docs/design/` (ADR-0053).
+
+The design system draws In and out as a Sankey from income by purpose to spending by
+purpose, with a node for what stays in the household, labelled "Left over"
+(`docs/design/charts.md`). It was drawn before S-013 was specified in full. Open:
+
+- S-013 shows unclassified flows as in and out separately. Does the chart show an
+  unclassified node on both sides?
+- Purposes that net to exactly zero are listed in a group of their own, "Netted to
+  zero". Are they left out of the chart, and is that said near it?
+- A member view has between members (ADR-0018). Is it a node of its own, on which
+  side, and how is a negative amount drawn?
+- What stays is in minus out over the period. No glossary term names it, and with
+  between members it is not the change in a member's positions. Is it a view term
+  ("Left over"), and does it show when out exceeds in?
+
+Status: open, to be settled with S-013.

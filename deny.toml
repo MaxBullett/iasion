@@ -25,6 +25,9 @@ allow = [
     "ISC",
     "MIT",
     "MIT-0",
+    # Manrope, the font the frontend bundles (ADR-0053, decision 8). The OFL lets a font
+    # ship with software under any license; the font itself stays under the OFL.
+    "OFL-1.1",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

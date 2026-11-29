@@ -1,0 +1,220 @@
+/*
+ * The design tokens (ADR-0053, decision 2): the one place that holds colour, type,
+ * spacing, radius and size values. Names and values follow the design system in
+ * docs/design/; what each token is for is written there. Type, spacing and control
+ * sizes are in rem (16px at the browser's default text size), so a larger default
+ * scales the whole app (decision 10).
+ *
+ * Dark is the primary theme, on :root. Light applies under the system preference and
+ * under an explicit data-theme="light" on <html>; data-theme="dark" keeps dark whatever
+ * the system prefers (decision 4). The two light blocks hold the same values; the
+ * contrast test checks that, and that both themes meet WCAG 2.2 AA.
+ */
+@layer tokens {
+  :root {
+    color-scheme: dark;
+
+    /* Ground */
+    --bg: #14111b;
+    --surface: #1d1826;
+    --surface-2: #282133;
+    --surface-3: #332a40;
+
+    /* Text */
+    --ink: #f2eef7;
+    --ink-2: #c6bdd3;
+    --ink-3: #968ca8;
+    --ink-disabled: #6d637f;
+
+    /* Lines and control borders */
+    --line: #2c2538;
+    --control: #7a6f8c;
+
+    /* Action */
+    --signal: #7fe0bc;
+    --signal-hover: #9beacb;
+    --on-signal: #0b2219;
+    --focus: var(--signal);
+
+    /* Status */
+    --info: #a9b8ff;
+    --info-bg: #24213f;
+    --attention: #f5b95c;
+    --attention-bg: #3a2a14;
+    --error: #ff7a85;
+    --error-bg: #3d1a22;
+
+    /* Members */
+    --member-1: #ede8f5;
+    --member-2: #7b7090;
+
+    /* Charts */
+    --series-1: #f2c46d;
+    --series-2: #7db7f5;
+    --series-3: #ee8cb8;
+    --series-4: #b79cf2;
+    --series-5: #f59e7a;
+    --series-6: #c9b49a;
+    --series-7: #bfd27a;
+    --series-kept: #6e6488;
+    --hatch-line: #7d7194;
+    --hatch-bg: #211b2b;
+
+    /* Type: one family, Manrope, served from the app's own origin (decision 8). */
+    --font-sans: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+    --figure-l-size: 3.25rem;
+    --figure-l-line: 1;
+    --figure-l-weight: 800;
+    --figure-l-tracking: -0.025em;
+
+    --figure-m-size: 1.875rem;
+    --figure-m-line: 1.2;
+    --figure-m-weight: 800;
+    --figure-m-tracking: -0.02em;
+
+    --figure-row-size: 0.9375rem;
+    --figure-row-line: 1.5;
+    --figure-row-weight: 700;
+
+    --title-size: 1.625rem;
+    --title-line: 1.2;
+    --title-weight: 800;
+    --title-tracking: -0.015em;
+
+    --heading-size: 1rem;
+    --heading-line: 1.4;
+    --heading-weight: 800;
+
+    --body-size: 0.9375rem;
+    --body-line: 1.5;
+    --body-weight: 500;
+    --body-strong-weight: 700;
+
+    --label-size: 0.8125rem;
+    --label-line: 1.4;
+    --label-weight: 600;
+
+    --pill-size: 0.78125rem;
+    --pill-line: 1;
+    --pill-weight: 700;
+
+    /* Running text stops at about 65 characters per line. */
+    --measure: 65ch;
+
+    /* Spacing */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 1.75rem;
+    --space-7: 2.5rem;
+
+    /* Radius */
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    /* Control heights */
+    --control-sm: 1.875rem;
+    --control-md: 2.25rem;
+    --control-lg: 2.75rem;
+  }
+
+  /* Phone: up to 560px at the default text size. */
+  @media (width < 35rem) {
+    :root {
+      --figure-l-size: 2.5rem;
+      --figure-m-size: 1.3125rem;
+      --title-size: 1.375rem;
+    }
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme='dark']) {
+      color-scheme: light;
+
+      --bg: #f7f4f9;
+      --surface: #ffffff;
+      --surface-2: #efeaf3;
+      --surface-3: #e4dceb;
+
+      --ink: #1b1523;
+      --ink-2: #4a4057;
+      --ink-3: #665c75;
+      --ink-disabled: #a097ad;
+
+      --line: #e6e0ec;
+      --control: #857a96;
+
+      --signal: #137a59;
+      --signal-hover: #0f6549;
+      --on-signal: #ffffff;
+
+      --info: #3a4bb8;
+      --info-bg: #e6e9fb;
+      --attention: #8a5a00;
+      --attention-bg: #fbefd9;
+      --error: #b42b3a;
+      --error-bg: #fbe5e8;
+
+      --member-1: #2b2238;
+      --member-2: #8c819e;
+
+      --series-1: #b07d14;
+      --series-2: #2f7fd0;
+      --series-3: #c9467f;
+      --series-4: #7a55d6;
+      --series-5: #c25a2e;
+      --series-6: #8c7455;
+      --series-7: #6e7f1f;
+      --series-kept: #9a90ac;
+      --hatch-line: #968ba9;
+      --hatch-bg: #f1edf5;
+    }
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+
+    --bg: #f7f4f9;
+    --surface: #ffffff;
+    --surface-2: #efeaf3;
+    --surface-3: #e4dceb;
+
+    --ink: #1b1523;
+    --ink-2: #4a4057;
+    --ink-3: #665c75;
+    --ink-disabled: #a097ad;
+
+    --line: #e6e0ec;
+    --control: #857a96;
+
+    --signal: #137a59;
+    --signal-hover: #0f6549;
+    --on-signal: #ffffff;
+
+    --info: #3a4bb8;
+    --info-bg: #e6e9fb;
+    --attention: #8a5a00;
+    --attention-bg: #fbefd9;
+    --error: #b42b3a;
+    --error-bg: #fbe5e8;
+
+    --member-1: #2b2238;
+    --member-2: #8c819e;
+
+    --series-1: #b07d14;
+    --series-2: #2f7fd0;
+    --series-3: #c9467f;
+    --series-4: #7a55d6;
+    --series-5: #c25a2e;
+    --series-6: #8c7455;
+    --series-7: #6e7f1f;
+    --series-kept: #9a90ac;
+    --hatch-line: #968ba9;
+    --hatch-bg: #f1edf5;
+  }
+}
