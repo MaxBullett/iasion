@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.member\n           FROM access.login_identities i\n           JOIN LATERAL (\n               SELECT voids FROM access.login_identity_versions v\n               WHERE v.login_identity_id = i.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           WHERE i.email = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "access.login_identities",
+            "name": "member"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5640827995c4deb59d6f83a5bafc88daecb7e1a9560c73ec9172cb534f441f89"
+}

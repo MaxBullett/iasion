@@ -1,0 +1,173 @@
+// Each end-to-end test gets an instance of its own (ADR-0047): a copy of the migrated
+// template database and an `iasion serve` on free ports, started before the test and
+// stopped after it. `cargo xtask e2e` builds the binary and migrates the template, and
+// passes both in through IASION_E2E_SERVER and IASION_E2E_TEMPLATE.
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type Page,
+  type TestInfo,
+} from '@playwright/test'
+
+export { expect }
+
+const root = fileURLToPath(new URL('../..', import.meta.url))
+
+function setting(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set; run the tests with cargo xtask e2e`)
+  return value
+}
+
+/** `url` with its database name replaced by `name`. */
+function withDatabase(url: string, name: string): string {
+  const parsed = new URL(url)
+  parsed.pathname = `/${name}`
+  return parsed.toString()
+}
+
+/** A database name of the test's own: lowercase letters, digits and underscores. */
+function databaseName(info: TestInfo): string {
+  const id = info.testId.toLowerCase().replace(/[^a-z0-9]/g, '_')
+  return `iasion_e2e_${id}_${info.retry}`.slice(0, 63)
+}
+
+/** Runs `sql` as the superuser on the maintenance database. */
+function admin(sql: string) {
+  execFileSync(
+    'psql',
+    [
+      '--quiet',
+      '--no-psqlrc',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '--dbname',
+      withDatabase(setting('DATABASE_URL'), 'postgres'),
+    ],
+    { input: sql, stdio: ['pipe', 'ignore', 'inherit'] },
+  )
+}
+
+/** A port nothing listens on right now. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.unref()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      server.close(() =>
+        typeof address === 'object' && address
+          ? resolve(address.port)
+          : reject(new Error('no port')),
+      )
+    })
+  })
+}
+
+async function waitUntilServing(url: string, server: ChildProcess) {
+  const deadline = Date.now() + 20_000
+  while (Date.now() < deadline) {
+    if (server.exitCode !== null) throw new Error(`iasion serve exited with ${server.exitCode}`)
+    try {
+      const response = await fetch(url)
+      if (response.ok) return
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(`iasion serve did not answer at ${url}`)
+}
+
+/** Copies the template, as init-roles.sh creates the instance's database. */
+function createDatabase(name: string) {
+  const template = setting('IASION_E2E_TEMPLATE')
+  admin(
+    [
+      `DROP DATABASE IF EXISTS ${name} WITH (FORCE);`,
+      `CREATE DATABASE ${name} TEMPLATE ${template} OWNER iasion_owner;`,
+      `REVOKE ALL ON DATABASE ${name} FROM PUBLIC;`,
+      `GRANT CONNECT ON DATABASE ${name} TO iasion_app;`,
+    ].join('\n'),
+  )
+}
+
+/**
+ * Starts `iasion serve` on the test's database. A free port can be taken by another
+ * worker between finding it and the server binding it, so a server that exits before
+ * it answers is started again on other ports.
+ */
+async function startServer(database: string): Promise<{ origin: string; server: ChildProcess }> {
+  for (let attempt = 1; ; attempt++) {
+    const [port, healthPort] = [await freePort(), await freePort()]
+    const origin = `http://127.0.0.1:${port}`
+    const server = spawn(setting('IASION_E2E_SERVER'), ['serve'], {
+      cwd: root,
+      env: {
+        ...process.env,
+        IASION_DATABASE_URL: withDatabase(setting('IASION_DATABASE_URL'), database),
+        IASION_LISTEN_ADDR: `127.0.0.1:${port}`,
+        IASION_HEALTH_ADDR: `127.0.0.1:${healthPort}`,
+        IASION_PUBLIC_ORIGIN: origin,
+        IASION_WEB_DIR: 'web/dist',
+        RUST_LOG: 'warn',
+      },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    })
+    try {
+      await waitUntilServing(`${origin}/`, server)
+      return { origin, server }
+    } catch (error) {
+      server.kill('SIGTERM')
+      if (server.exitCode === null || attempt === 3) throw error
+    }
+  }
+}
+
+/** The origin of the running test's instance. A worker runs one test at a time. */
+let currentOrigin: string | undefined
+
+export const test = base.extend<{ baseURL: string }>({
+  // Replaces the configured base URL with the test's own instance.
+  baseURL: async ({}, use, info) => {
+    const database = databaseName(info)
+    createDatabase(database)
+    const { origin, server } = await startServer(database)
+    try {
+      currentOrigin = origin
+      await use(origin)
+    } finally {
+      currentOrigin = undefined
+      server.kill('SIGTERM')
+    }
+  },
+})
+
+/** Runs first setup through the API, as the setup email (S-001). */
+export async function setUpHousehold(
+  request: APIRequestContext,
+  setup: { memberName: string; timeZone: string },
+) {
+  if (!currentOrigin) throw new Error('setUpHousehold runs inside a test')
+  // Commands must come from the app's own origin (ADR-0037, decision 11).
+  const response = await request.post('/api/household', {
+    data: { member_name: setup.memberName, time_zone: setup.timeZone },
+    headers: { origin: currentOrigin },
+  })
+  expect(response.status(), await response.text()).toBe(201)
+}
+
+/** Console errors and uncaught exceptions, which include violations of the CSP. */
+export function collectErrors(page: Page): string[] {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  return errors
+}

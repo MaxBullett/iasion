@@ -6,6 +6,7 @@
 
 pub mod access;
 mod frontend;
+mod household;
 pub mod problem;
 
 pub use frontend::app;
@@ -19,7 +20,7 @@ use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use iasion_app::SystemStatus;
+use iasion_app::{Application, Session as AppSession, SystemStatus};
 use serde::Serialize;
 use tracing::Instrument;
 use utoipa::openapi::OpenApi;
@@ -36,10 +37,6 @@ pub struct Settings {
     /// The origin the app is served from, e.g. `https://iasion.example.com`
     /// (`IASION_PUBLIC_ORIGIN`, ADR-0037, decision 11).
     pub public_origin: String,
-    /// The email allowed to run first setup while no household exists
-    /// (`IASION_SETUP_EMAIL`, ADR-0024). Compared trimmed and lowercased (ADR-0037,
-    /// decision 8).
-    pub setup_email: String,
     /// The commit the binary was built from, or `dev` for a local build, so that a page
     /// shows which release runs.
     pub revision: String,
@@ -53,9 +50,9 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 struct AppState {
     verifier: Arc<access::Verifier>,
     public_origin: Arc<str>,
-    setup_email: Arc<str>,
     revision: Arc<str>,
     status: Arc<dyn SystemStatus>,
+    app: Arc<dyn Application>,
     request_ids: Arc<AtomicU64>,
 }
 
@@ -63,18 +60,23 @@ struct AppState {
 #[derive(Clone)]
 struct VerifiedEmail(String);
 
+/// Who the request is, as the application layer says (ADR-0024, ADR-0037, decision 9).
+#[derive(Clone)]
+struct Caller(AppSession);
+
 /// The API's routes with authentication, the cross-site checks and request logging.
 pub fn router(
     settings: Settings,
     keys: Arc<access::Keys>,
     status: Arc<dyn SystemStatus>,
+    app: Arc<dyn Application>,
 ) -> Router {
     let state = AppState {
         verifier: Arc::new(access::Verifier::new(&settings.access, keys)),
         public_origin: settings.public_origin.trim().trim_end_matches('/').into(),
-        setup_email: access::normalize_email(&settings.setup_email).into(),
         revision: settings.revision.into(),
         status,
+        app,
         request_ids: Arc::new(AtomicU64::new(0)),
     };
     let (routes, _) = routes().split_for_parts();
@@ -98,6 +100,8 @@ pub fn openapi() -> OpenApi {
 fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(<Description as utoipa::OpenApi>::openapi())
         .routes(routes!(session))
+        .routes(routes!(household::first_setup))
+        .routes(routes!(household::list_members, household::add_member))
         // Any other path under /api is a problem, never the frontend's page.
         .route("/api/{*rest}", axum::routing::any(not_found))
 }
@@ -180,9 +184,9 @@ async fn cross_site(State(state): State<AppState>, request: Request, next: Next)
     next.run(request).await
 }
 
-/// Verifies the Access token and admits the setup email only: no household exists in
-/// the walking skeleton (ADR-0024, ADR-0037, decision 9). S-014 replaces the check
-/// with the login identities of the Access context.
+/// Verifies the Access token and asks the application layer who the email is: the
+/// setup email before first setup, a member's login identity afterwards (ADR-0024,
+/// ADR-0026, ADR-0037, decision 9).
 async fn authenticate(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
     let token = request
         .headers()
@@ -206,10 +210,13 @@ async fn authenticate(State(state): State<AppState>, mut request: Request, next:
     let Some(email) = email.map(|email| access::normalize_email(&email)) else {
         return denied("no email claim");
     };
-    if *email != *state.setup_email {
-        return denied("not the setup email");
-    }
+    let caller = match state.app.session(email.clone()).await {
+        Ok(AppSession::Denied) => return denied("no login identity"),
+        Ok(session) => session,
+        Err(_) => return database_unavailable(),
+    };
     request.extensions_mut().insert(VerifiedEmail(email));
+    request.extensions_mut().insert(Caller(caller));
     next.run(request).await
 }
 
@@ -219,6 +226,15 @@ fn unauthenticated(reason: &'static str) -> Response {
         StatusCode::UNAUTHORIZED,
         problem::ProblemType::Unauthenticated,
         "A valid Cloudflare Access token is required",
+    )
+}
+
+fn database_unavailable() -> Response {
+    tracing::warn!(reason = "database unavailable", "request failed");
+    problem::response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        problem::ProblemType::DatabaseUnavailable,
+        "The database is unavailable",
     )
 }
 
@@ -246,11 +262,27 @@ struct Session {
     email: String,
     /// No household exists yet; only first setup can follow (ADR-0024).
     first_setup_pending: bool,
+    /// The member the request is served for; `null` before first setup (S-014).
+    #[schema(required = true)]
+    member: Option<household::MemberRef>,
+    /// The household; `null` before first setup.
+    #[schema(required = true)]
+    household: Option<SessionHousehold>,
     /// Version of the latest applied migration; `null` before the first.
     #[schema(required = true)]
     schema_version: Option<i64>,
     /// The commit the running release was built from, or `dev` for a local build.
     revision: String,
+}
+
+/// The household as the session shows it.
+#[derive(Serialize, ToSchema)]
+struct SessionHousehold {
+    /// The household's IANA time zone (ADR-0030).
+    time_zone: String,
+    /// Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13).
+    #[schema(format = Date)]
+    today: String,
 }
 
 /// Who is signed in, and the state of the installation.
@@ -270,11 +302,24 @@ struct Session {
 async fn session(
     State(state): State<AppState>,
     Extension(VerifiedEmail(email)): Extension<VerifiedEmail>,
+    Extension(Caller(caller)): Extension<Caller>,
 ) -> Response {
+    let (member, household) = match caller {
+        AppSession::Member(signed_in) => (
+            Some(household::MemberRef::of(&signed_in.member)),
+            Some(SessionHousehold {
+                time_zone: signed_in.time_zone.name().to_string(),
+                today: signed_in.today.to_string(),
+            }),
+        ),
+        AppSession::FirstSetupPending | AppSession::Denied => (None, None),
+    };
     match state.status.schema_version().await {
         Ok(schema_version) => Json(Session {
             email,
-            first_setup_pending: true,
+            first_setup_pending: member.is_none(),
+            member,
+            household,
             schema_version,
             revision: state.revision.to_string(),
         })

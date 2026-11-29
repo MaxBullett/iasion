@@ -37,7 +37,14 @@ pub async fn run() -> Result<(), String> {
     if !config.web_dir.join("index.html").is_file() {
         tracing::warn!(web_dir = %config.web_dir.display(), "no built frontend; only the API is served");
     }
-    let api = iasion_api::router(config.api, keys, Arc::new(DatabaseStatus(pool.clone())));
+    let application =
+        iasion_app::PgApp::new(pool.clone(), config.app, Arc::new(iasion_app::SystemClock));
+    let api = iasion_api::router(
+        config.api,
+        keys,
+        Arc::new(DatabaseStatus(pool.clone())),
+        Arc::new(application),
+    );
     let app = iasion_api::app(api, &config.web_dir);
     let app_listener = bind(config.listen_addr).await?;
     let health_listener = bind(config.health_addr).await?;

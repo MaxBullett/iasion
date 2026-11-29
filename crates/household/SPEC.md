@@ -12,13 +12,16 @@ kinds, including the opening party.
 
 ## Aggregates and invariants
 
-- **Household:** one household per instance (ADR-0024); exactly one opening party
-  (ADR-0011); a time zone, set at first setup (ADR-0030); the boundary is the set of
-  members (ADR-0023).
+- **Household:** one household per instance (ADR-0024), held by a unique constraint
+  (ADR-0051, decision 5); exactly one opening party, a system party without a name,
+  created with it (ADR-0011, ADR-0048); a time zone, an IANA name set at first setup
+  (ADR-0030, ADR-0049); the boundary is the set of members (ADR-0023). Adding a member
+  locks it with an advisory lock (ADR-0051) and warns on a name a current party has
+  (ADR-0048).
 - **Party:** members are parties of kind natural person inside the boundary; a party
   never crosses the boundary and never changes kind to or from system; voided only
   while no current fact refers to it (ADR-0025); names stored trimmed and compared
-  ignoring case (ADR-0029).
+  ignoring case (ADR-0029); every party but a system party has a name (ADR-0048).
 
 ## Ports it owns
 

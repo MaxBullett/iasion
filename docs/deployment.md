@@ -126,8 +126,8 @@ systemctl list-timers iasion-backup.timer podman-auto-update.timer
 journalctl -u iasion-cloudflared -n 20      # the tunnel's connections
 ```
 
-Then open the public hostname: Access asks you to sign in, and the page shows the setup
-email as signed in.
+Then open the public hostname: Access asks you to sign in, and with the setup email the
+page asks you to set up the household: your name and the household's time zone (S-001).
 
 ### Changing settings or files
 

@@ -6,5 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+caseless.workspace = true
+jiff.workspace = true
+uuid.workspace = true
+
 [lints]
 workspace = true

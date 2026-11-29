@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO household.household_versions (household_id, version, recorded_by, time_zone)\n         VALUES ($1, 1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e1175b967e213741e02d080ef70ec7d7acaccfc77653b463c97f7f83f6417ffa"
+}
