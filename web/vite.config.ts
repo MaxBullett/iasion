@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { devToken } from './devToken.ts'
+import { licenseNotices } from './licenseNotices.ts'
 
 // The backend that `iasion serve` runs in development (IASION_LISTEN_ADDR).
 const backend = process.env['IASION_DEV_BACKEND'] ?? 'http://localhost:8080'
@@ -18,26 +17,9 @@ function currentToken(): string {
   return token.value
 }
 
-// Manrope's files name their licence only by its URL, and OFL 1.1, condition 2, wants the
-// licence itself with every copy, so the build serves the package's licence text beside
-// them. Outside /assets/, because it has no content hash and must not be cached forever.
-function manropeLicence(): Plugin {
-  const licence = createRequire(import.meta.url).resolve('@fontsource-variable/manrope/LICENSE')
-  return {
-    name: 'manrope-licence',
-    apply: 'build',
-    generateBundle() {
-      this.emitFile({
-        type: 'asset',
-        fileName: 'licenses/manrope.txt',
-        source: readFileSync(licence, 'utf8'),
-      })
-    },
-  }
-}
-
 export default defineConfig(({ command }) => ({
-  plugins: [vue(), manropeLicence()],
+  // The license notices of the bundled packages, as licenses/frontend.txt (ADR-0054).
+  plugins: [vue(), licenseNotices()],
   build: {
     // Vite would inline small assets, such as Manrope's smaller subsets, as data: URLs,
     // which the Content-Security-Policy refuses (ADR-0043, decision 14). Every asset
@@ -72,7 +54,7 @@ export default defineConfig(({ command }) => ({
         : undefined,
   },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', '*.test.ts'],
     environment: 'node',
     // Vitest hands tests an empty string for CSS unless told otherwise, even with ?raw;
     // the style tests read the stylesheets as text (ADR-0053, decisions 3 and 5).

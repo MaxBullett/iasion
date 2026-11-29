@@ -126,9 +126,9 @@ token change that breaks one fails CI.
 
 - One family, Manrope (SIL Open Font License 1.1), served from the app's own origin
   from the `@fontsource-variable/manrope` package; the app never loads fonts from
-  another site (ADR-0053, decision 8). The font files name the licence only by its URL,
-  so the build serves the licence text beside them, at `/licenses/manrope.txt`
-  (OFL 1.1, condition 2).
+  another site (ADR-0053, decision 8). The font files name the license only by its URL,
+  so its text is in the frontend's license notices, `/licenses/frontend.txt`
+  (ADR-0054; OFL 1.1, condition 2).
 - Weight does the work: the `body` weight for text, the `label` weight for labels, the
   `body-strong` weight for names and buttons, the `title` and figure weights for
   figures and titles.

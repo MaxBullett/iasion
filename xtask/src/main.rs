@@ -6,6 +6,7 @@ mod deps;
 mod dev_access;
 mod e2e;
 mod migrations;
+mod notices;
 mod pins;
 mod quadlets;
 mod shellcheck;
@@ -43,6 +44,8 @@ commands:
   openapi   regenerate crates/api/openapi.json from the code, and the web client
             from it (ADR-0036)
   supply-chain  cargo-deny, and the web licenses against its allow list (ADR-0039)
+  notices <file>  write the license notices of the crates compiled into the server
+            (ADR-0054)
   sqlx-prepare [--check]  write .sqlx/, the query cache, from a fresh migrated
             database, or check it (ADR-0033)
   e2e [args]  build the app and the frontend, migrate the e2e template, and run
@@ -80,6 +83,7 @@ fn main() -> ExitCode {
         },
         Some("e2e") => e2e::run(&args[1..]),
         Some("supply-chain") => supply_chain::check(),
+        Some("notices") => notices::write(&args[1..]),
         Some("dev-token") => dev_access::dev_token(&args[1..]),
         Some("install-hooks") => install_hooks(),
         Some("hooks-test") => run("sh", &[".githooks/test.sh"]),

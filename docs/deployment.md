@@ -19,6 +19,11 @@ on the instance.
 
 All containers share the `iasion` network. No port is published on the VM.
 
+The image carries the license notices of the third-party code built into it, and the app
+serves them: `/licenses/frontend.txt` for the frontend's packages and
+`/licenses/server.txt` for the server's crates (ADR-0054). The base image's own packages
+have theirs in `/usr/share/doc/`.
+
 On the VM:
 
 - `/etc/iasion/iasion.env` holds the settings that are not secret.
