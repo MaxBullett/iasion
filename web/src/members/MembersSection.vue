@@ -12,6 +12,7 @@ const loadError = ref<string | null>(null)
 const name = ref('')
 const message = ref<{ kind: 'same-name' | 'error'; text: string } | null>(null)
 const busy = ref(false)
+const nameInput = ref<HTMLInputElement | null>(null)
 
 async function load() {
   const result = await loadMembers(props.client)
@@ -48,6 +49,14 @@ async function submit(despiteSameName: boolean) {
   }
 }
 
+// While the warning is up, the form's only way forward is to confirm it, so Enter
+// means "Add anyway". Cancel is choosing another name, so it starts the field afresh.
+function cancelSameName() {
+  message.value = null
+  name.value = ''
+  nameInput.value?.focus()
+}
+
 onMounted(load)
 </script>
 
@@ -58,13 +67,17 @@ onMounted(load)
     <ul v-else aria-labelledby="members-heading">
       <li v-for="member in members" :key="member.id">{{ member.name }}</li>
     </ul>
-    <form aria-labelledby="add-member-heading" @submit.prevent="submit(false)">
+    <form
+      aria-labelledby="add-member-heading"
+      @submit.prevent="submit(message?.kind === 'same-name')"
+    >
       <h3 id="add-member-heading">Add a member</h3>
       <p>
         <label for="add-member-name">
           Name
           <input
             id="add-member-name"
+            ref="nameInput"
             v-model="name"
             type="text"
             autocomplete="off"
@@ -76,15 +89,11 @@ onMounted(load)
       </p>
       <p v-if="message" id="add-member-message" role="alert">{{ message.text }}</p>
       <p>
-        <button type="submit" :disabled="busy">Add member</button>
-        <button
-          v-if="message?.kind === 'same-name'"
-          type="button"
-          :disabled="busy"
-          @click="submit(true)"
-        >
-          Add anyway
-        </button>
+        <template v-if="message?.kind === 'same-name'">
+          <button type="submit" :disabled="busy">Add anyway</button>
+          <button type="button" :disabled="busy" @click="cancelSameName">Cancel</button>
+        </template>
+        <button v-else type="submit" :disabled="busy">Add member</button>
       </p>
     </form>
   </section>

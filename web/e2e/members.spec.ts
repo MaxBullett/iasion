@@ -34,12 +34,31 @@ test('warns about a name that exists, and adds it anyway when asked', async ({ p
   await expect(page.getByRole('list', { name: 'Members' }).getByRole('listitem')).toHaveText([
     'Alex',
   ])
+  await expect(form.getByRole('button', { name: 'Add member' })).toHaveCount(0)
 
   await form.getByRole('button', { name: 'Add anyway' }).click()
 
   await expect(page.getByRole('list', { name: 'Members' }).getByRole('listitem')).toHaveText([
     'Alex',
     'alex',
+  ])
+})
+
+test('cancelling the warning clears the name to enter another', async ({ page }) => {
+  await page.goto('/')
+  const form = page.getByRole('form', { name: 'Add a member' })
+  const nameField = form.getByRole('textbox', { name: 'Name' })
+
+  await nameField.fill('Alex')
+  await form.getByRole('button', { name: 'Add member' }).click()
+  await form.getByRole('button', { name: 'Cancel' }).click()
+
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(nameField).toBeFocused()
+  await expect(nameField).toHaveValue('')
+  await expect(form.getByRole('button', { name: 'Add anyway' })).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Members' }).getByRole('listitem')).toHaveText([
+    'Alex',
   ])
 })
 
