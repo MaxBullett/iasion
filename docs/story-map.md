@@ -148,6 +148,14 @@ Acceptance criteria:
   GmbH as its institution, then it is rejected with a typed error: an account's
   institution is a party of kind institution (ADR-0027).
 - Given any account in R1, when I look at its units, then it holds only EUR.
+- Given an account "Current account", when I register another account " current
+  account", then I am warned and can still proceed: names are stored trimmed and
+  compared ignoring case (ADR-0029, ADR-0055).
+- Given a name that is empty after trimming, then registering the account is rejected
+  (ADR-0055).
+- Given the household's opening party, when I register an account with it among the
+  owners, then it is rejected with a typed error: a system party owns no account but
+  its implicit account (ADR-0055).
 
 ### S-004: Record an opening balance
 

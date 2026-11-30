@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-11-16
 - Refines: ADR-0025
-- Refined by: ADR-0048
+- Refined by: ADR-0048, ADR-0055
 - Resolves: OQ-023 (name comparison)
 
 ## Context
