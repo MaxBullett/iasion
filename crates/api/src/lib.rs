@@ -5,6 +5,7 @@
 //! origin and carry JSON (ADR-0037, decisions 10 and 11).
 
 pub mod access;
+mod accounts;
 mod counterparties;
 mod frontend;
 mod household;
@@ -107,6 +108,7 @@ fn routes() -> OpenApiRouter<AppState> {
             counterparties::list_counterparties,
             counterparties::register_counterparty
         ))
+        .routes(routes!(accounts::list_accounts, accounts::register_account))
         // Any other path under /api is a problem, never the frontend's page.
         .route("/api/{*rest}", axum::routing::any(not_found))
 }

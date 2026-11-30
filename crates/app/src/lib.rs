@@ -15,13 +15,13 @@ use sqlx::PgPool;
 
 use iasion_access::{normalize_email, pg as access};
 use iasion_household::pg as household;
-use iasion_ledger::pg as ledger;
+use iasion_ledger::{OwnersError, pg as ledger};
 use iasion_shared_kernel::{HouseholdId, LoginIdentityId, Name};
 use uuid::Uuid;
 
 pub use iasion_access::LoginIdentity;
 pub use iasion_household::{CounterpartyKind, Household, Party, PartyKind};
-pub use iasion_ledger::{Account, Owner, OwnershipShare};
+pub use iasion_ledger::{Account, Owner, OwnershipShare, ShareSum};
 pub use iasion_shared_kernel::{AccountId, MemberId, PartyId, TimeZone, Version};
 
 /// A boxed future that can be sent between threads, for ports used behind `dyn`.
@@ -135,6 +135,79 @@ pub struct Counterparty {
     pub kind: CounterpartyKind,
 }
 
+/// Registering an account (S-003).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterAccount {
+    /// As entered; stored trimmed (ADR-0029, ADR-0055).
+    pub name: String,
+    /// Each with an exact share; the shares sum to exactly 1 (ADR-0019).
+    pub owners: Vec<Owner>,
+    /// A party of kind institution, or none, as for cash (ADR-0027).
+    pub institution: Option<PartyId>,
+    /// Proceed although a registered account with the same name exists (ADR-0055).
+    pub despite_same_name: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisterAccountError {
+    /// The name is empty after trimming (ADR-0055).
+    EmptyName,
+    /// Current registered accounts with the same name; a warning, overridden with
+    /// `despite_same_name` (ADR-0029, ADR-0055).
+    SameName {
+        accounts: Vec<AccountId>,
+    },
+    /// The shares do not sum to exactly 1; `sum` is their actual sum (ADR-0019).
+    SharesDoNotSumToOne {
+        sum: ShareSum,
+    },
+    /// A share or the sum of the shares is too precise to store or state.
+    SharesTooPrecise,
+    /// Members and parties outside the boundary among the owners (ADR-0023).
+    MixedOwners,
+    /// The institution is not a party of kind institution (ADR-0027).
+    NotAnInstitution {
+        party: PartyId,
+    },
+    /// A system party among the owners (ADR-0055).
+    SystemPartyOwner {
+        party: PartyId,
+    },
+    /// An owner or the institution is no current party of the household.
+    UnknownParty {
+        party: PartyId,
+    },
+    /// A party is an owner more than once.
+    DuplicateOwner {
+        party: PartyId,
+    },
+    Unavailable,
+}
+
+/// A registered account with the names of its parties, as lists show it (S-003).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredAccount {
+    pub id: AccountId,
+    pub name: String,
+    /// In the order of their parties' IDs, so in the order the parties were created.
+    pub owners: Vec<AccountOwner>,
+    pub institution: Option<AccountInstitution>,
+    pub version: Version,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountOwner {
+    pub party: PartyId,
+    pub name: String,
+    pub share: OwnershipShare,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountInstitution {
+    pub party: PartyId,
+    pub name: String,
+}
+
 /// The database could not be read or written. Carries no detail that could hold a
 /// secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +262,12 @@ pub trait Application: Send + Sync {
         counterparty: RegisterCounterparty,
     ) -> BoxFuture<'_, Result<PartyId, RegisterCounterpartyError>>;
     fn counterparties(&self) -> BoxFuture<'_, Result<Vec<Counterparty>, Unavailable>>;
+    fn register_account(
+        &self,
+        acting: MemberId,
+        account: RegisterAccount,
+    ) -> BoxFuture<'_, Result<AccountId, RegisterAccountError>>;
+    fn accounts(&self) -> BoxFuture<'_, Result<Vec<RegisteredAccount>, Unavailable>>;
 }
 
 /// The application layer on PostgreSQL. Each command is one transaction across the
@@ -428,6 +507,135 @@ impl PgApp {
             .collect())
     }
 
+    /// Registers an account, recorded by `acting` (S-003, ADR-0028). Its owners are each
+    /// named once with shares summing to exactly 1 (ADR-0019), all members or all
+    /// outside the boundary (ADR-0023), and no system party (ADR-0055). Its institution
+    /// is of kind institution (ADR-0027). A name that a current registered account has
+    /// already is a warning unless `despite_same_name` (ADR-0029, ADR-0055).
+    pub async fn register_account(
+        &self,
+        acting: MemberId,
+        account: RegisterAccount,
+    ) -> Result<AccountId, RegisterAccountError> {
+        let name = Name::new(&account.name).ok_or(RegisterAccountError::EmptyName)?;
+        iasion_ledger::check_owners(&account.owners).map_err(|error| match error {
+            OwnersError::DuplicateOwner { party } => RegisterAccountError::DuplicateOwner { party },
+            OwnersError::SharesTooPrecise => RegisterAccountError::SharesTooPrecise,
+            OwnersError::SharesDoNotSumToOne { sum } => {
+                RegisterAccountError::SharesDoNotSumToOne { sum }
+            }
+        })?;
+        let mut transaction = self.pool.begin().await.map_err(account_unavailable)?;
+        household::lock_household(&mut transaction)
+            .await
+            .map_err(account_unavailable)?;
+        if !household::household_exists(&mut transaction)
+            .await
+            .map_err(account_unavailable)?
+        {
+            return Err(RegisterAccountError::Unavailable);
+        }
+        let parties = household::current_parties(&mut transaction)
+            .await
+            .map_err(account_unavailable)?;
+        let find = |id: PartyId| {
+            parties
+                .iter()
+                .find(|party| party.id == id)
+                .ok_or(RegisterAccountError::UnknownParty { party: id })
+        };
+        let mut owners = Vec::with_capacity(account.owners.len());
+        for owner in &account.owners {
+            let party = find(owner.party)?;
+            if party.kind == PartyKind::System {
+                return Err(RegisterAccountError::SystemPartyOwner { party: party.id });
+            }
+            owners.push(party);
+        }
+        if owners.iter().any(|party| party.inside_boundary)
+            && owners.iter().any(|party| !party.inside_boundary)
+        {
+            return Err(RegisterAccountError::MixedOwners);
+        }
+        if let Some(institution) = account.institution
+            && find(institution)?.kind != PartyKind::Institution
+        {
+            return Err(RegisterAccountError::NotAnInstitution { party: institution });
+        }
+        if !account.despite_same_name {
+            let accounts: Vec<AccountId> = ledger::registered_accounts(&mut transaction)
+                .await
+                .map_err(account_unavailable)?
+                .into_iter()
+                .filter(|existing| {
+                    existing
+                        .name
+                        .as_deref()
+                        .is_some_and(|other| name.is_same_as(other))
+                })
+                .map(|existing| existing.id)
+                .collect();
+            if !accounts.is_empty() {
+                return Err(RegisterAccountError::SameName { accounts });
+            }
+        }
+        let id = AccountId::from_uuid(Uuid::now_v7());
+        ledger::register_account(
+            &mut transaction,
+            ledger::NewAccount {
+                id,
+                name: &name,
+                owners: &account.owners,
+                institution: account.institution,
+                recorded_by: acting,
+            },
+        )
+        .await
+        .map_err(account_unavailable)?;
+        transaction.commit().await.map_err(account_unavailable)?;
+        Ok(id)
+    }
+
+    /// The registered accounts, in the order they were registered, with the names of
+    /// their owners and institution. Implicit accounts are not among them (ADR-0013).
+    pub async fn accounts(&self) -> Result<Vec<RegisteredAccount>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let accounts = ledger::registered_accounts(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        let name_of = |id: PartyId| {
+            parties
+                .iter()
+                .find(|party| party.id == id)
+                .and_then(|party| party.name.clone())
+                .unwrap_or_default()
+        };
+        Ok(accounts
+            .into_iter()
+            .map(|account| RegisteredAccount {
+                id: account.id,
+                name: account.name.unwrap_or_default(),
+                owners: account
+                    .owners
+                    .into_iter()
+                    .map(|owner| AccountOwner {
+                        party: owner.party,
+                        name: name_of(owner.party),
+                        share: owner.share,
+                    })
+                    .collect(),
+                institution: account.institution.map(|party| AccountInstitution {
+                    party,
+                    name: name_of(party),
+                }),
+                version: account.version,
+            })
+            .collect())
+    }
+
     /// The household, or `None` before first setup.
     pub async fn household(&self) -> Result<Option<Household>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
@@ -539,6 +747,11 @@ fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
     RegisterCounterpartyError::Unavailable
 }
 
+fn account_unavailable(error: sqlx::Error) -> RegisterAccountError {
+    unavailable(error);
+    RegisterAccountError::Unavailable
+}
+
 impl Application for PgApp {
     fn session(&self, email: String) -> BoxFuture<'_, Result<Session, Unavailable>> {
         Box::pin(PgApp::session(self, email))
@@ -574,5 +787,17 @@ impl Application for PgApp {
 
     fn counterparties(&self) -> BoxFuture<'_, Result<Vec<Counterparty>, Unavailable>> {
         Box::pin(PgApp::counterparties(self))
+    }
+
+    fn register_account(
+        &self,
+        acting: MemberId,
+        account: RegisterAccount,
+    ) -> BoxFuture<'_, Result<AccountId, RegisterAccountError>> {
+        Box::pin(PgApp::register_account(self, acting, account))
+    }
+
+    fn accounts(&self) -> BoxFuture<'_, Result<Vec<RegisteredAccount>, Unavailable>> {
+        Box::pin(PgApp::accounts(self))
     }
 }

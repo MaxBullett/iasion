@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.account_owners (account_id, version, party, numerator, denominator)\n         SELECT $1, 1, party, numerator, denominator\n         FROM UNNEST($2::uuid[], $3::bigint[], $4::bigint[]) AS o (party, numerator, denominator)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b55cdbf9a16dfb86dd929187743cb7e3a445c047f766fed8731de84f70d455ec"
+}

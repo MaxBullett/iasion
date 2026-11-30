@@ -35,8 +35,9 @@ pub const FIRST_SETUP_PENDING: &str = "/problems/first-setup-pending";
 /// 409: first setup once a household exists: an instance holds one (ADR-0024).
 pub const HOUSEHOLD_EXISTS: &str = "/problems/household-exists";
 
-/// 409: a party with the same name exists; the member may proceed anyway (ADR-0029,
-/// ADR-0048). Names the parties in `parties`.
+/// 409: a party with the same name exists, or for an account an account with the same
+/// name; the member may proceed anyway (ADR-0029, ADR-0048, ADR-0055). Names the
+/// parties in `parties`, or the accounts in `accounts`.
 pub const SAME_NAME: &str = "/problems/same-name";
 
 /// 422: a name that is empty after trimming (ADR-0029, ADR-0048).
@@ -48,6 +49,30 @@ pub const UNKNOWN_TIME_ZONE: &str = "/problems/unknown-time-zone";
 /// 400: a body that is not what the route takes.
 pub const INVALID_BODY: &str = "/problems/invalid-body";
 
+/// 422: an account's ownership shares do not sum to exactly 1 (ADR-0019). Names the
+/// actual sum in `sum`.
+pub const SHARES_DO_NOT_SUM_TO_ONE: &str = "/problems/shares-do-not-sum-to-one";
+
+/// 422: an ownership share, or the exact sum of the shares, is too large to store or
+/// state.
+pub const SHARES_TOO_PRECISE: &str = "/problems/shares-too-precise";
+
+/// 422: members and parties outside the household own one account (ADR-0023).
+pub const MIXED_OWNERS: &str = "/problems/mixed-owners";
+
+/// 422: an account's institution is not of kind institution (ADR-0027). Names it in
+/// `parties`.
+pub const NOT_AN_INSTITUTION: &str = "/problems/not-an-institution";
+
+/// 422: a system party among an account's owners (ADR-0055). Names it in `parties`.
+pub const SYSTEM_PARTY_OWNER: &str = "/problems/system-party-owner";
+
+/// 422: no current party of the household has this ID. Names it in `parties`.
+pub const UNKNOWN_PARTY: &str = "/problems/unknown-party";
+
+/// 422: a party is an account's owner more than once. Names it in `parties`.
+pub const DUPLICATE_OWNER: &str = "/problems/duplicate-owner";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
@@ -58,9 +83,25 @@ pub(crate) struct Problem {
     title: String,
     /// The HTTP status code.
     status: u16,
-    /// `same-name` only: the parties that have the name (ADR-0048).
+    /// `same-name` for a party: the parties that have the name (ADR-0048). The
+    /// problems about one party of an account: that party.
     #[serde(skip_serializing_if = "Option::is_none")]
     parties: Option<Vec<String>>,
+    /// `same-name` for an account: the accounts that have the name (ADR-0055).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accounts: Option<Vec<String>>,
+    /// `shares-do-not-sum-to-one` only: the actual sum, an exact fraction, reduced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sum: Option<Sum>,
+}
+
+/// The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct Sum {
+    #[schema(minimum = 0)]
+    numerator: u128,
+    #[schema(minimum = 1)]
+    denominator: u128,
 }
 
 /// The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
@@ -92,11 +133,25 @@ pub enum ProblemType {
     EmptyName,
     #[serde(rename = "/problems/unknown-time-zone")]
     UnknownTimeZone,
+    #[serde(rename = "/problems/shares-do-not-sum-to-one")]
+    SharesDoNotSumToOne,
+    #[serde(rename = "/problems/shares-too-precise")]
+    SharesTooPrecise,
+    #[serde(rename = "/problems/mixed-owners")]
+    MixedOwners,
+    #[serde(rename = "/problems/not-an-institution")]
+    NotAnInstitution,
+    #[serde(rename = "/problems/system-party-owner")]
+    SystemPartyOwner,
+    #[serde(rename = "/problems/unknown-party")]
+    UnknownParty,
+    #[serde(rename = "/problems/duplicate-owner")]
+    DuplicateOwner,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 13] = [
+    pub const ALL: [ProblemType; 20] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -110,6 +165,13 @@ impl ProblemType {
         Self::SameName,
         Self::EmptyName,
         Self::UnknownTimeZone,
+        Self::SharesDoNotSumToOne,
+        Self::SharesTooPrecise,
+        Self::MixedOwners,
+        Self::NotAnInstitution,
+        Self::SystemPartyOwner,
+        Self::UnknownParty,
+        Self::DuplicateOwner,
     ];
 
     /// The type's URI, as its constant above.
@@ -128,6 +190,13 @@ impl ProblemType {
             Self::SameName => SAME_NAME,
             Self::EmptyName => EMPTY_NAME,
             Self::UnknownTimeZone => UNKNOWN_TIME_ZONE,
+            Self::SharesDoNotSumToOne => SHARES_DO_NOT_SUM_TO_ONE,
+            Self::SharesTooPrecise => SHARES_TOO_PRECISE,
+            Self::MixedOwners => MIXED_OWNERS,
+            Self::NotAnInstitution => NOT_AN_INSTITUTION,
+            Self::SystemPartyOwner => SYSTEM_PARTY_OWNER,
+            Self::UnknownParty => UNKNOWN_PARTY,
+            Self::DuplicateOwner => DUPLICATE_OWNER,
         }
     }
 }
@@ -139,23 +208,82 @@ pub(crate) fn response(
     problem_type: ProblemType,
     title: &'static str,
 ) -> axum::response::Response {
-    send(Problem {
-        problem_type,
-        title: title.to_string(),
-        status: status.as_u16(),
-        parties: None,
-    })
+    send(problem(status, problem_type, title))
 }
 
 /// 409 `same-name`, naming the parties that have the name (ADR-0048). Their IDs are
 /// the household's own data, not the request's.
 pub(crate) fn same_name(parties: Vec<String>) -> axum::response::Response {
     send(Problem {
-        problem_type: ProblemType::SameName,
-        title: "A party with this name exists".to_string(),
-        status: axum::http::StatusCode::CONFLICT.as_u16(),
         parties: Some(parties),
+        ..problem(
+            axum::http::StatusCode::CONFLICT,
+            ProblemType::SameName,
+            "A party with this name exists",
+        )
     })
+}
+
+/// 409 `same-name` for an account, naming the accounts that have the name (ADR-0055).
+pub(crate) fn same_account_name(accounts: Vec<String>) -> axum::response::Response {
+    send(Problem {
+        accounts: Some(accounts),
+        ..problem(
+            axum::http::StatusCode::CONFLICT,
+            ProblemType::SameName,
+            "An account with this name exists",
+        )
+    })
+}
+
+/// 422 naming the one party it is about. The ID is one the request named; an ID says
+/// nothing about anyone, so it may be repeated.
+pub(crate) fn about_party(
+    problem_type: ProblemType,
+    title: &'static str,
+    party: String,
+) -> axum::response::Response {
+    send(Problem {
+        parties: Some(vec![party]),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            problem_type,
+            title,
+        )
+    })
+}
+
+/// 422 `shares-do-not-sum-to-one`, naming the actual sum (ADR-0019).
+pub(crate) fn shares_do_not_sum_to_one(
+    numerator: u128,
+    denominator: u128,
+) -> axum::response::Response {
+    send(Problem {
+        sum: Some(Sum {
+            numerator,
+            denominator,
+        }),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemType::SharesDoNotSumToOne,
+            "The ownership shares do not sum to 1",
+        )
+    })
+}
+
+fn problem(
+    status: axum::http::StatusCode,
+    problem_type: ProblemType,
+    title: &'static str,
+) -> Problem {
+    Problem {
+        problem_type,
+        title: title.to_string(),
+        status: status.as_u16(),
+        parties: None,
+        accounts: None,
+        sum: None,
+    }
 }
 
 fn send(body: Problem) -> axum::response::Response {
