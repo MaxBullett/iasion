@@ -10,6 +10,10 @@ export type FirstSetupDone = components['schemas']['FirstSetupDone']
 export type Member = components['schemas']['Member']
 export type MemberRef = components['schemas']['MemberRef']
 export type NewMember = components['schemas']['NewMember']
+export type Counterparty = components['schemas']['Counterparty']
+export type CounterpartyKindName = components['schemas']['CounterpartyKindName']
+export type NewCounterparty = components['schemas']['NewCounterparty']
+export type PartyKindName = components['schemas']['PartyKindName']
 
 /**
  * A client for the API at `baseUrl`, by default the page's own origin. It looks up

@@ -10,6 +10,113 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/counterparties": {
+      "get": {
+        "summary": "The counterparties, in the order they were registered.",
+        "operationId": "list_counterparties",
+        "responses": {
+          "200": {
+            "description": "The counterparties",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Counterparty"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Registers a counterparty with its implicit account, recorded by the signed-in\nmember (S-002, ADR-0013, ADR-0028). A name that a party has already is a conflict\nunless `despite_same_name` (ADR-0029, ADR-0048).",
+        "operationId": "register_counterparty",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCounterparty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new counterparty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Counterparty"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a new counterparty, e.g. of kind `system` (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A party has this name (`same-name`, naming them in `parties`), or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An empty name (`empty-name`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/household": {
       "post": {
         "summary": "Runs first setup (S-001): only while no household exists, only for the setup email\n(ADR-0024).",
@@ -246,6 +353,38 @@
   },
   "components": {
     "schemas": {
+      "Counterparty": {
+        "type": "object",
+        "description": "A party outside the household that is not a system party (S-002).",
+        "required": [
+          "id",
+          "name",
+          "party_kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "party_kind": {
+            "$ref": "#/components/schemas/PartyKindName",
+            "description": "Never `system`: system parties are not counterparties a member registers."
+          }
+        }
+      },
+      "CounterpartyKindName": {
+        "type": "string",
+        "description": "What sort of party a registered counterparty is: any kind but system (ADR-0048).",
+        "enum": [
+          "natural_person",
+          "legal_entity",
+          "institution",
+          "public_body",
+          "aggregate"
+        ]
+      },
       "FirstSetup": {
         "type": "object",
         "description": "First setup: the first member's name and the household's time zone (S-001).",
@@ -311,6 +450,27 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "NewCounterparty": {
+        "type": "object",
+        "description": "Registering a counterparty (S-002).",
+        "required": [
+          "name",
+          "party_kind"
+        ],
+        "properties": {
+          "despite_same_name": {
+            "type": "boolean",
+            "description": "Register it although a party with the same name exists (ADR-0029, ADR-0048)."
+          },
+          "name": {
+            "type": "string",
+            "description": "As entered; stored trimmed, and rejected if empty."
+          },
+          "party_kind": {
+            "$ref": "#/components/schemas/CounterpartyKindName"
           }
         }
       },

@@ -4,6 +4,28 @@
  */
 
 export interface paths {
+    "/api/counterparties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The counterparties, in the order they were registered. */
+        get: operations["list_counterparties"];
+        put?: never;
+        /**
+         * Registers a counterparty with its implicit account, recorded by the signed-in
+         *     member (S-002, ADR-0013, ADR-0028). A name that a party has already is a conflict
+         *     unless `despite_same_name` (ADR-0029, ADR-0048).
+         */
+        post: operations["register_counterparty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/household": {
         parameters: {
             query?: never;
@@ -66,6 +88,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A party outside the household that is not a system party (S-002). */
+        Counterparty: {
+            id: string;
+            name: string;
+            /** @description Never `system`: system parties are not counterparties a member registers. */
+            party_kind: components["schemas"]["PartyKindName"];
+        };
+        /**
+         * @description What sort of party a registered counterparty is: any kind but system (ADR-0048).
+         * @enum {string}
+         */
+        CounterpartyKindName: "natural_person" | "legal_entity" | "institution" | "public_body" | "aggregate";
         /** @description First setup: the first member's name and the household's time zone (S-001). */
         FirstSetup: {
             /** @description As entered; stored trimmed, and rejected if empty. */
@@ -89,6 +123,14 @@ export interface components {
         MemberRef: {
             id: string;
             name: string;
+        };
+        /** @description Registering a counterparty (S-002). */
+        NewCounterparty: {
+            /** @description Register it although a party with the same name exists (ADR-0029, ADR-0048). */
+            despite_same_name?: boolean;
+            /** @description As entered; stored trimmed, and rejected if empty. */
+            name: string;
+            party_kind: components["schemas"]["CounterpartyKindName"];
         };
         /** @description Adding a member (S-001). */
         NewMember: {
@@ -155,6 +197,104 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_counterparties: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counterparties */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"][];
+                };
+            };
+            /** @description No household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    register_counterparty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCounterparty"];
+            };
+        };
+        responses: {
+            /** @description The new counterparty */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counterparty"];
+                };
+            };
+            /** @description Not a new counterparty, e.g. of kind `system` (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A party has this name (`same-name`, naming them in `parties`), or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An empty name (`empty-name`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     first_setup: {
         parameters: {
             query?: never;

@@ -247,7 +247,7 @@ pub(crate) async fn add_member(
 }
 
 /// The member a request is served for, or `None` while first setup is pending.
-fn acting_member(caller: &AppSession) -> Option<MemberId> {
+pub(crate) fn acting_member(caller: &AppSession) -> Option<MemberId> {
     match caller {
         AppSession::Member(signed_in) => Some(signed_in.member.id),
         AppSession::FirstSetupPending | AppSession::Denied => None,
@@ -266,7 +266,7 @@ async fn find_member(state: &AppState, id: MemberId) -> Option<AppMember> {
         .find(|member| member.id == id)
 }
 
-fn first_setup_pending() -> Response {
+pub(crate) fn first_setup_pending() -> Response {
     problem::response(
         StatusCode::CONFLICT,
         ProblemType::FirstSetupPending,
@@ -274,7 +274,7 @@ fn first_setup_pending() -> Response {
     )
 }
 
-fn empty_name() -> Response {
+pub(crate) fn empty_name() -> Response {
     problem::response(
         StatusCode::UNPROCESSABLE_ENTITY,
         ProblemType::EmptyName,
@@ -282,7 +282,7 @@ fn empty_name() -> Response {
     )
 }
 
-fn invalid_body() -> Response {
+pub(crate) fn invalid_body() -> Response {
     problem::response(
         StatusCode::BAD_REQUEST,
         ProblemType::InvalidBody,

@@ -25,7 +25,8 @@ to members.
 - **Checkpoint:** an end-of-day balance (ADR-0014).
 
 Every party outside the boundary gets one implicit account, owned by it alone with a
-share of 1/1; first setup creates the opening party's (ADR-0013, S-001).
+share of 1/1; first setup creates the opening party's (ADR-0013, S-001), and
+registering a counterparty creates its own in the same transaction (S-002).
 
 ## Implements
 
@@ -33,4 +34,4 @@ Household's port "does the Ledger refer to this party?" (ADR-0025, ADR-0027).
 
 ## Stories
 
-S-003 to S-008, S-011, S-015 (accounts), S-016.
+S-002 (implicit accounts), S-003 to S-008, S-011, S-015 (accounts), S-016.

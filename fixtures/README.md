@@ -23,6 +23,8 @@ elsewhere.
 | Corner Grocer | legal entity | Merchant |
 | Grocery merchants | aggregate | For aggregate flows |
 | Example Bank | institution | Holds the bank accounts |
+| Tax office | public body | |
+| Robin | natural person | Landlord; a counterparty, not a member |
 
 | Account | Institution | Owners |
 |---|---|---|

@@ -6,7 +6,7 @@ use iasion_shared_kernel::{HouseholdId, MemberId, Name, PartyId, TimeZone, Versi
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{Household, Party, PartyKind};
+use crate::{CounterpartyKind, Household, Party, PartyKind};
 
 /// The kind of aggregate in an advisory lock key (ADR-0051, decision 2).
 const LOCK_HOUSEHOLD: i32 = 101;
@@ -125,6 +125,36 @@ pub async fn add_member(
         id,
         recorded_by.party().as_uuid(),
         PartyKind::NaturalPerson.as_str(),
+        name.as_str()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Registers a party outside the boundary, recorded by `recorded_by` (S-002,
+/// ADR-0028). It is never a member and never the opening party (ADR-0025).
+pub async fn register_counterparty(
+    connection: &mut PgConnection,
+    household: HouseholdId,
+    party: PartyId,
+    name: &Name,
+    kind: CounterpartyKind,
+    recorded_by: MemberId,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO household.parties (id, household_id, member) VALUES ($1, $2, false)",
+        party.as_uuid(),
+        household.as_uuid()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO household.party_versions (party_id, version, recorded_by, kind, name)
+         VALUES ($1, 1, $2, $3, $4)",
+        party.as_uuid(),
+        recorded_by.party().as_uuid(),
+        kind.party_kind().as_str(),
         name.as_str()
     )
     .execute(connection)

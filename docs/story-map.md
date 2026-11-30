@@ -117,6 +117,12 @@ Acceptance criteria:
   and can still proceed (two different parties may share a name).
 - Given party "ACME GmbH", when I register " acme gmbh", then I get the same warning:
   names are stored trimmed and compared ignoring case (ADR-0029).
+- Given a household, when I register a party of any kind but system, then it is
+  accepted. A system party cannot be registered (ADR-0048).
+- Given member Alex, when I register a party "alex", then I am warned as for any
+  other party with that name (ADR-0048).
+- Given a name that is empty after trimming, then registering is rejected
+  (ADR-0029, ADR-0048).
 
 ### S-003: Register an account
 

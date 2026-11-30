@@ -22,6 +22,11 @@ kinds, including the opening party.
   never crosses the boundary and never changes kind to or from system; voided only
   while no current fact refers to it (ADR-0025); names stored trimmed and compared
   ignoring case (ADR-0029); every party but a system party has a name (ADR-0048).
+  Registering a counterparty (S-002) takes any kind but system, which a member cannot
+  name (`CounterpartyKind`); it locks the household like adding a member (ADR-0051)
+  and warns on a name a current party has, members included (ADR-0048). The
+  counterparties are the current parties outside the boundary that are not system
+  parties.
 
 ## Ports it owns
 

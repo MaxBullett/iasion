@@ -17,9 +17,9 @@ use http_body_util::BodyExt;
 use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
-    AddMember, AddMemberError, Application, BoxFuture, FirstSetup, FirstSetupError, Member,
-    MemberId, PartyId, PartyKind, Session, SignedIn, StatusError, SystemStatus, TimeZone,
-    Unavailable,
+    AddMember, AddMemberError, Application, BoxFuture, Counterparty, CounterpartyKind, FirstSetup,
+    FirstSetupError, Member, MemberId, PartyId, PartyKind, RegisterCounterparty,
+    RegisterCounterpartyError, Session, SignedIn, StatusError, SystemStatus, TimeZone, Unavailable,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -211,8 +211,11 @@ struct FakeState {
     sessions_asked: Vec<String>,
     first_setups: Vec<(String, FirstSetup)>,
     added_members: Vec<(MemberId, AddMember)>,
+    counterparties: Vec<Counterparty>,
+    registered: Vec<(MemberId, RegisterCounterparty)>,
     first_setup_error: Option<FirstSetupError>,
     add_member_error: Option<AddMemberError>,
+    register_error: Option<RegisterCounterpartyError>,
 }
 
 impl FakeApp {
@@ -238,6 +241,27 @@ impl FakeApp {
         let mut state = self.lock();
         let id = next_member(state.members.len());
         state.members.push(member(id, name));
+    }
+
+    /// A counterparty registered before the test, with the next counterparty ID.
+    pub fn add_existing_counterparty(&self, name: &str, kind: CounterpartyKind) -> PartyId {
+        let mut state = self.lock();
+        let id = next_counterparty(state.counterparties.len());
+        state.counterparties.push(Counterparty {
+            id,
+            name: name.into(),
+            kind,
+        });
+        id
+    }
+
+    pub fn fail_register_counterparty(&self, error: RegisterCounterpartyError) {
+        self.lock().register_error = Some(error);
+    }
+
+    /// The registrations the API passed on, with the acting member.
+    pub fn registered(&self) -> Vec<(MemberId, RegisterCounterparty)> {
+        self.lock().registered.clone()
     }
 
     pub fn fail_first_setup(&self, error: FirstSetupError) {
@@ -277,6 +301,15 @@ fn member(id: MemberId, name: &str) -> Member {
 fn next_member(index: usize) -> MemberId {
     let id = format!("019acb3e-0000-7000-8000-{:012}", index + 1);
     MemberId::from_party(PartyId::from_uuid(uuid::Uuid::parse_str(&id).unwrap()))
+}
+
+/// The ID of the counterparty registered as number `index + 1`, as the API shows it.
+pub fn counterparty_id(index: usize) -> String {
+    format!("019acb3e-0000-7000-9000-{:012}", index + 1)
+}
+
+fn next_counterparty(index: usize) -> PartyId {
+    PartyId::from_uuid(uuid::Uuid::parse_str(&counterparty_id(index)).unwrap())
 }
 
 fn tokyo() -> TimeZone {
@@ -352,6 +385,33 @@ impl Application for FakeApp {
     fn members(&self) -> BoxFuture<'_, Result<Vec<Member>, Unavailable>> {
         let members = self.lock().members.clone();
         Box::pin(async move { Ok(members) })
+    }
+
+    fn register_counterparty(
+        &self,
+        acting: MemberId,
+        counterparty: RegisterCounterparty,
+    ) -> BoxFuture<'_, Result<PartyId, RegisterCounterpartyError>> {
+        let mut state = self.lock();
+        state.registered.push((acting, counterparty.clone()));
+        let result = match state.register_error.take() {
+            Some(error) => Err(error),
+            None => {
+                let id = next_counterparty(state.counterparties.len());
+                state.counterparties.push(Counterparty {
+                    id,
+                    name: counterparty.name.trim().into(),
+                    kind: counterparty.kind,
+                });
+                Ok(id)
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    fn counterparties(&self) -> BoxFuture<'_, Result<Vec<Counterparty>, Unavailable>> {
+        let counterparties = self.lock().counterparties.clone();
+        Box::pin(async move { Ok(counterparties) })
     }
 }
 

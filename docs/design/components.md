@@ -11,6 +11,7 @@ is built with the first story that needs it, following its section here.
 |---|---|
 | Button | `UiButton` |
 | Field | `UiField` |
+| Toggle group | `UiToggleGroup` |
 | Error box (States) | `UiErrorBox` |
 | Pill, Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
@@ -252,6 +253,36 @@ Provide:
 Don't:
 
 - Use it to start an action; it only changes what is shown.
+- Use it to enter a value in a form; that is a toggle group.
+
+## Toggle group
+
+A toggle group picks one value of a few fixed ones in a form, all visible, such as the
+kind of a party. It is a field: the value is entered, not a view switched.
+
+Use:
+
+- Two to five options that do not change, for a field that needs a value. A list that
+  grows, or more than five options: a select.
+- Nothing chosen at first unless one value is right nearly every time: a default
+  nobody looks at stays wrong unnoticed.
+- Joined segments in one row where they fit, `control-lg` tall, text at label size;
+  in a container narrower than 34rem the options stack full width, apart, at body
+  size. The chosen option inverts: `ink` fill with `bg` text.
+- Rejected (nothing chosen): a 2px `error` outline around the row, or a 2px `error`
+  border on each option when stacked, and the field's message below.
+
+Provide:
+
+- A visible label, and a container with `role="radiogroup"` labelled by it, with
+  `aria-invalid` and `aria-describedby` for the message as on a field.
+- Real radio inputs with one shared `name`, each covering its option invisibly, so that
+  arrow keys move the choice and a click anywhere on the option chooses it.
+
+Don't:
+
+- Use it to switch what a view shows; that is a segmented control.
+- Preselect a value to save a click when the value matters later.
 
 ## Stepper
 
