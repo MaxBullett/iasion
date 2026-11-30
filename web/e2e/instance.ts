@@ -162,6 +162,18 @@ export async function setUpHousehold(
   expect(response.status(), await response.text()).toBe(201)
 }
 
+/**
+ * Sends a command through the API as the member first setup mapped, from the app's
+ * own origin, and returns the created resource. For what a test needs to exist
+ * before it starts.
+ */
+export async function create(request: APIRequestContext, path: string, data: object) {
+  if (!currentOrigin) throw new Error('create runs inside a test')
+  const response = await request.post(path, { data, headers: { origin: currentOrigin } })
+  expect(response.status(), await response.text()).toBe(201)
+  return (await response.json()) as { id: string; name: string }
+}
+
 /** Console errors and uncaught exceptions, which include violations of the CSP. */
 export function collectErrors(page: Page): string[] {
   const errors: string[] = []

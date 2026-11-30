@@ -17,9 +17,11 @@ use http_body_util::BodyExt;
 use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
-    AddMember, AddMemberError, Application, BoxFuture, Counterparty, CounterpartyKind, FirstSetup,
-    FirstSetupError, Member, MemberId, PartyId, PartyKind, RegisterCounterparty,
-    RegisterCounterpartyError, Session, SignedIn, StatusError, SystemStatus, TimeZone, Unavailable,
+    AccountId, AccountInstitution, AccountOwner, AddMember, AddMemberError, Application, BoxFuture,
+    Counterparty, CounterpartyKind, FirstSetup, FirstSetupError, Member, MemberId, PartyId,
+    PartyKind, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StatusError, SystemStatus,
+    TimeZone, Unavailable, Version,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -213,6 +215,9 @@ struct FakeState {
     added_members: Vec<(MemberId, AddMember)>,
     counterparties: Vec<Counterparty>,
     registered: Vec<(MemberId, RegisterCounterparty)>,
+    accounts: Vec<RegisteredAccount>,
+    registered_accounts: Vec<(MemberId, RegisterAccount)>,
+    register_account_error: Option<RegisterAccountError>,
     first_setup_error: Option<FirstSetupError>,
     add_member_error: Option<AddMemberError>,
     register_error: Option<RegisterCounterpartyError>,
@@ -237,10 +242,44 @@ impl FakeApp {
         app
     }
 
-    pub fn add_existing_member(&self, name: &str) {
+    pub fn add_existing_member(&self, name: &str) -> MemberId {
         let mut state = self.lock();
         let id = next_member(state.members.len());
         state.members.push(member(id, name));
+        id
+    }
+
+    /// An account registered before the test by Alex, with the next account ID. Owners
+    /// and institution are named after the members and counterparties already added.
+    pub fn add_existing_account(
+        &self,
+        name: &str,
+        owners: &[(PartyId, u64, u64)],
+        institution: Option<PartyId>,
+    ) -> AccountId {
+        let mut state = self.lock();
+        let register = RegisterAccount {
+            name: name.into(),
+            owners: owners
+                .iter()
+                .map(|&(party, numerator, denominator)| iasion_app::Owner {
+                    party,
+                    share: iasion_app::OwnershipShare::new(numerator, denominator).unwrap(),
+                })
+                .collect(),
+            institution,
+            despite_same_name: false,
+        };
+        state.push_account(alex(), &register)
+    }
+
+    pub fn fail_register_account(&self, error: RegisterAccountError) {
+        self.lock().register_account_error = Some(error);
+    }
+
+    /// The account registrations the API passed on, with the acting member.
+    pub fn registered_accounts(&self) -> Vec<(MemberId, RegisterAccount)> {
+        self.lock().registered_accounts.clone()
     }
 
     /// A counterparty registered before the test, with the next counterparty ID.
@@ -290,6 +329,51 @@ impl FakeApp {
     }
 }
 
+impl FakeState {
+    /// The party's name among the members and counterparties, as the app would join it.
+    fn name_of(&self, party: PartyId) -> String {
+        self.members
+            .iter()
+            .find(|member| member.id.party() == party)
+            .map(|member| member.name.clone())
+            .or_else(|| {
+                self.counterparties
+                    .iter()
+                    .find(|counterparty| counterparty.id == party)
+                    .map(|counterparty| counterparty.name.clone())
+            })
+            .unwrap_or_default()
+    }
+
+    fn push_account(&mut self, acting: MemberId, register: &RegisterAccount) -> AccountId {
+        let id = next_account(self.accounts.len());
+        let account = RegisteredAccount {
+            id,
+            name: register.name.trim().into(),
+            owners: register
+                .owners
+                .iter()
+                .map(|owner| AccountOwner {
+                    party: owner.party,
+                    name: self.name_of(owner.party),
+                    share: owner.share,
+                })
+                .collect(),
+            institution: register.institution.map(|party| AccountInstitution {
+                party,
+                name: self.name_of(party),
+            }),
+            version: Version {
+                number: 1,
+                recorded_at: "2026-11-29T03:00:00Z".parse().unwrap(),
+                recorded_by: acting,
+            },
+        };
+        self.accounts.push(account);
+        id
+    }
+}
+
 fn member(id: MemberId, name: &str) -> Member {
     Member {
         id,
@@ -298,9 +382,25 @@ fn member(id: MemberId, name: &str) -> Member {
     }
 }
 
+/// The ID of the member added as number `index + 1`, Alex being the first, as the API
+/// shows it.
+pub fn member_id(index: usize) -> String {
+    format!("019acb3e-0000-7000-8000-{:012}", index + 1)
+}
+
 fn next_member(index: usize) -> MemberId {
-    let id = format!("019acb3e-0000-7000-8000-{:012}", index + 1);
-    MemberId::from_party(PartyId::from_uuid(uuid::Uuid::parse_str(&id).unwrap()))
+    MemberId::from_party(PartyId::from_uuid(
+        uuid::Uuid::parse_str(&member_id(index)).unwrap(),
+    ))
+}
+
+/// The ID of the account registered as number `index + 1`, as the API shows it.
+pub fn account_id(index: usize) -> String {
+    format!("019acb3e-0000-7000-a000-{:012}", index + 1)
+}
+
+fn next_account(index: usize) -> AccountId {
+    AccountId::from_uuid(uuid::Uuid::parse_str(&account_id(index)).unwrap())
 }
 
 /// The ID of the counterparty registered as number `index + 1`, as the API shows it.
@@ -412,6 +512,25 @@ impl Application for FakeApp {
     fn counterparties(&self) -> BoxFuture<'_, Result<Vec<Counterparty>, Unavailable>> {
         let counterparties = self.lock().counterparties.clone();
         Box::pin(async move { Ok(counterparties) })
+    }
+
+    fn register_account(
+        &self,
+        acting: MemberId,
+        account: RegisterAccount,
+    ) -> BoxFuture<'_, Result<AccountId, RegisterAccountError>> {
+        let mut state = self.lock();
+        state.registered_accounts.push((acting, account.clone()));
+        let result = match state.register_account_error.take() {
+            Some(error) => Err(error),
+            None => Ok(state.push_account(acting, &account)),
+        };
+        Box::pin(async move { result })
+    }
+
+    fn accounts(&self) -> BoxFuture<'_, Result<Vec<RegisteredAccount>, Unavailable>> {
+        let accounts = self.lock().accounts.clone();
+        Box::pin(async move { Ok(accounts) })
     }
 }
 
