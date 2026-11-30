@@ -12,6 +12,10 @@ is built with the first story that needs it, following its section here.
 | Button | `UiButton` |
 | Field | `UiField` |
 | Toggle group | `UiToggleGroup` |
+| Select | `UiSelect` |
+| Checkbox group | `UiCheckboxGroup` |
+| Dialog | `UiDialog` |
+| Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
 | Pill, Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
@@ -283,6 +287,106 @@ Don't:
 
 - Use it to switch what a view shows; that is a segmented control.
 - Preselect a value to save a click when the value matters later.
+
+## Select
+
+A select picks one value of a list that grows, such as a party. It is a field.
+
+Use:
+
+- More than five options, or options the household adds to, such as institutions.
+- `control-lg` tall, the width of its column, label above and at most one message
+  below, as on a field.
+- An option for "none" when no value is a valid answer ("None" for the institution of
+  a cash wallet); otherwise a first option that asks for a choice ("Choose a
+  counterparty").
+- A secondary button next to or under it that creates a new value in a Dialog ("New
+  institution"), when the value may not exist yet.
+
+Provide:
+
+- A native `<select>` with a visible label, and `aria-invalid` and `aria-describedby`
+  for the message as on a field.
+
+Don't:
+
+- Use it for two to five fixed options; that is a toggle group.
+
+## Checkbox group
+
+A checkbox group picks any number of values from a short list, all visible, such as
+the members who own an account.
+
+Use:
+
+- Up to about seven options. More: a select that adds one value at a time, with each
+  chosen value listed under it and a button to remove it.
+- Options in a row where they fit, wrapping, each at least `control-lg` tall so that
+  the whole label can be pressed.
+- Rejected (nothing chosen when something must be): a 2px `error` outline on each box,
+  and the message below.
+
+Provide:
+
+- A `<fieldset>` with a `<legend>` as its label, native checkboxes each with a
+  `<label>`, and `aria-describedby` on the fieldset for the message.
+- The chosen values in the order of the options, not the order they were clicked.
+
+Don't:
+
+- Use it for a single yes or no; that is one checkbox.
+
+## Dialog
+
+A dialog is a short task on top of a view that leaves what was entered beneath it as
+it was, such as registering a party from a picker.
+
+Use:
+
+- One form with its own title ("New institution"), the same form the task has
+  elsewhere, with Cancel next to its primary button.
+- At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
+  of the window less `space-4` on each side.
+- On success, it closes and the new value is chosen in the picker that opened it.
+
+Provide:
+
+- A native modal `<dialog>` (`showModal()`), labelled by its title: focus moves into
+  it, stays there, Escape closes it, and the view behind is inert.
+- Its content made afresh each time it opens, and focus back on the control that
+  opened it when it closes.
+
+Don't:
+
+- Open a dialog from a dialog.
+- Use it for a message that needs no input; that is a notice or a field's message.
+
+## Ownership split
+
+An ownership split shows how the shares entered for an account fill the whole of it,
+while they are entered.
+
+Use:
+
+- Under the shares, as a line of text ("100% allocated", "16.7% left", "8% too much")
+  and a bar with one segment per owner in the series colours, `space-3` tall.
+- The text in `ink` when the shares make the whole, `ink-2` while some is left, and
+  `error` when they exceed it; then the bar is drawn full, scaled, with an `error`
+  outline.
+- The backend's message about the shares below it, as on a field.
+
+Provide:
+
+- The text in an `aria-live="polite"` paragraph; the bar is `aria-hidden`, since the
+  text says everything it shows.
+- The segments' widths as runtime values, set through a `:style` object as a custom
+  property (ADR-0053, decision 9).
+
+Don't:
+
+- Use it for a figure the backend computes; that is a member split.
+- Decide in it whether the shares are valid; the sum to 1 is the backend's rule
+  (ADR-0019).
 
 ## Stepper
 

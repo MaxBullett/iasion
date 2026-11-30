@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The start screen: who is signed in, first setup while no household exists (S-001),
-// and afterwards the household's members (S-001) and counterparties (S-002). The
-// sections share one party directory.
+// and afterwards the household's members (S-001), counterparties (S-002) and accounts
+// (S-003). The sections share one party directory.
 import { onMounted, ref } from 'vue'
+import AccountsSection from '../accounts/AccountsSection.vue'
 import { createApiClient } from '../api/client'
 import CounterpartiesSection from '../counterparties/CounterpartiesSection.vue'
 import { createPartyDirectory, providePartyDirectory } from '../household/directory'
@@ -35,6 +36,7 @@ onMounted(load)
         </div>
         <MembersSection :client="client" />
         <CounterpartiesSection :client="client" />
+        <AccountsSection :client="client" />
       </template>
       <template v-else>
         <p>Signed in as {{ state.email }}</p>
