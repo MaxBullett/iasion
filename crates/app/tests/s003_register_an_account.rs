@@ -481,7 +481,10 @@ async fn a_system_party_cannot_own_a_registered_account(
 async fn an_unknown_party_is_rejected(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
-    let unknown = PartyId::from_uuid(uuid::Uuid::now_v7());
+    // A UUIDv7 that no party of the household has.
+    let unknown = PartyId::from_uuid(uuid::Uuid::from_u128(
+        0x019acb3e_0000_7000_8000_0000000000ff,
+    ));
 
     let as_owner = app
         .register_account(
