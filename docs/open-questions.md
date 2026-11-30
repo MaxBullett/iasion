@@ -799,3 +799,50 @@ Open:
 - Does CI fail when a dependency changes and the file is not current?
 
 Status: resolved by [ADR-0054](adr/0054-third-party-license-notices.md).
+
+## OQ-046: Registering an account
+
+Raised in S-003.
+
+ADR-0029 decides what a name that exists already means for purposes and parties, but
+not for accounts. ADR-0013 lets every party own accounts, system parties included.
+S-003 says an account holds only EUR, but not whether an account records a currency.
+Open:
+
+- Is an account's name required, and does a name that exists warn, get rejected, or
+  pass?
+- May a system party own a registered account?
+- Does an account record its currency in R1?
+
+Status: resolved in review, recorded in
+[ADR-0055](adr/0055-registering-accounts.md): a name is required and one that exists
+warns, like a party's; a system party owns no registered account; in R1 an account
+records no currency (OQ-047).
+
+## OQ-047: Accounts with a currency
+
+Raised in review of OQ-046. For the multi-currency release.
+
+In R1 every flow is in EUR and an account records no currency (ADR-0055). One model
+for later: each household account names one currency, and an institution that holds
+several has one account per currency, as banks show them. Statements, checkpoints and
+opening balances are then single-currency, and a flow in the wrong currency is
+rejected. An exchange is a transaction with flows in both currencies, netting per unit
+through the party that exchanged (ADR-0013); the rate paid follows from the amounts.
+Open:
+
+- Implicit accounts receive several currencies (a merchant abroad, the party that
+  exchanges). Are they exempt from the rule, or does a party get one implicit account
+  per currency?
+- Securities and other units (r1.md, out of scope): one unit per account, or does the
+  rule cover only currencies?
+- Net worth is converted to the reporting currency at the rates of the as-of date. Where
+  do rates come from (a published series such as the ECB's reference rates, or entered
+  by a member), and what figure state does a converted figure have (OQ-033)?
+- Holding a foreign currency changes net worth without a flow. How do views and member
+  attribution show the revaluation, so that the change in net worth still reconciles
+  with in and out?
+- A card payment abroad (USD 50.00, EUR -46.30 on the statement): is it recorded as an
+  exchange and a purchase, or as a purchase in EUR?
+
+Status: open, parked until the multi-currency release

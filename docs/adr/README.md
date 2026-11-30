@@ -62,3 +62,4 @@ supersedes the old one and update the old one's status.
 | [0052](0052-dates-and-time-zones-use-jiff.md) | Dates, instants and time zones use jiff, with jiff-sqlx at the database | Accepted |
 | [0053](0053-css-approach.md) | Styling is plain CSS with design tokens as custom properties | Accepted |
 | [0054](0054-third-party-license-notices.md) | Third-party license notices are generated at build time and served by the app | Accepted |
+| [0055](0055-registering-accounts.md) | Account names warn like party names; system parties own no registered account; no currency per account in R1 | Accepted |
