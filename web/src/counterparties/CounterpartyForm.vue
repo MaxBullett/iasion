@@ -28,6 +28,8 @@ const props = defineProps<{
   kind?: CounterpartyKindName
   /** Shows Cancel at all times, for a dialog. */
   cancellable?: boolean
+  /** The name to start with, such as what was typed in a picker. */
+  initialName?: string
 }>()
 
 const emit = defineEmits<{ registered: [counterparty: CounterpartyRow]; cancel: [] }>()
@@ -37,7 +39,7 @@ type Message =
   | { kind: 'invalid'; field: 'name' | 'kind'; text: string }
   | { kind: 'failed'; text: string }
 
-const name = ref('')
+const name = ref(props.initialName ?? '')
 const chosenKind = ref<CounterpartyKindName | null>(null)
 const message = ref<Message | null>(null)
 const busy = ref(false)

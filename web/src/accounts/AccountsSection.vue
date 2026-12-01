@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // The accounts, and registering one (S-003). The owners of an account are all members
-// or all outside the household (ADR-0023), so the form asks whose account it is first:
-// members are a checkbox group, counterparties a select that adds them one at a time.
-// Shares split equally unless the member enters them, as a percentage or a fraction
-// (ADR-0019); the ownership split shows how far they are from the whole. Members,
-// counterparties and institutions can be created from the pickers, in a dialog that
-// leaves the account as entered (docs/design/components.md, Dialog). A name an
-// account has already is a warning the member can override (ADR-0055).
+// or all outside the household (ADR-0023), so the form asks whose account it is first,
+// and the owners combobox offers members or counterparties to match. Shares split
+// equally unless the member enters them, as a percentage or a fraction (ADR-0019); the
+// ownership split shows how far they are from the whole. The last option of each
+// combobox creates a member, counterparty or institution, in a dialog that starts with
+// what was typed and leaves the account as entered (docs/design/components.md, Dialog).
+// A name an account has already is a warning the member can override (ADR-0055).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
@@ -14,12 +14,11 @@ import type { CounterpartyRow } from '../counterparties/counterparties'
 import { usePartyDirectory } from '../household/directory'
 import MemberForm from '../members/MemberForm.vue'
 import UiButton from '../ui/UiButton.vue'
-import UiCheckboxGroup from '../ui/UiCheckboxGroup.vue'
+import UiCombobox from '../ui/UiCombobox.vue'
 import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiOwnershipSplit from '../ui/UiOwnershipSplit.vue'
-import UiSelect from '../ui/UiSelect.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import { loadAccounts, ownersText, registerAccount, type AccountRow } from './accounts'
 import { allocation, allocationText, equalShares, parseShare, shareValue } from './shares'
@@ -41,12 +40,12 @@ const name = ref('')
 const whose = ref<Whose>('household')
 const memberOwners = ref<string[]>([])
 const counterpartyOwners = ref<string[]>([])
-const counterpartyChoice = ref('')
 const split = ref<Split>('equal')
 const shares = reactive<Record<string, string>>({})
-const institution = ref('')
+const institution = ref<string | null>(null)
 const message = ref<Message | null>(null)
-const pickMessage = ref<FieldMessage | null>(null)
+/** What was typed in the picker that opened a dialog: the new party's name to start with. */
+const newName = ref('')
 const busy = ref(false)
 const nameField = ref<InstanceType<typeof UiField> | null>(null)
 
@@ -67,36 +66,37 @@ const splitOptions = [
 const members = computed(() => directory.members.value ?? [])
 const counterparties = computed(() => directory.counterparties.value ?? [])
 
-const memberOptions = computed(() =>
-  members.value.map((member) => ({ value: member.id, label: member.name })),
+/** The parties that can own an account of this kind. */
+const ownerOptions = computed(() =>
+  whose.value === 'household'
+    ? members.value.map((member) => ({ value: member.id, label: member.name }))
+    : counterparties.value.map((counterparty) => ({
+        value: counterparty.id,
+        label: counterparty.name,
+      })),
 )
 
-const counterpartyOptions = computed(() => [
-  { value: '', label: 'Choose a counterparty' },
-  ...counterparties.value
-    .filter((counterparty) => !counterpartyOwners.value.includes(counterparty.id))
-    .map((counterparty) => ({ value: counterparty.id, label: counterparty.name })),
-])
-
-const institutionOptions = computed(() => [
-  { value: '', label: 'None' },
-  ...counterparties.value
+const institutionOptions = computed(() =>
+  counterparties.value
     .filter((counterparty) => counterparty.kind === 'institution')
     .map((counterparty) => ({ value: counterparty.id, label: counterparty.name })),
-])
+)
 
-/** The owners chosen for the kind of account, in the order they are shown. */
-const owners = computed(() => {
-  if (whose.value === 'household') {
-    return members.value
-      .filter((member) => memberOwners.value.includes(member.id))
-      .map((member) => ({ party: member.id, name: member.name }))
-  }
-  return counterpartyOwners.value.map((party) => ({
-    party,
-    name: counterparties.value.find((counterparty) => counterparty.id === party)?.name ?? '',
-  }))
+/** The chosen owners of this kind of account, in the order they were chosen. */
+const ownerValues = computed<string[]>({
+  get: () => (whose.value === 'household' ? memberOwners.value : counterpartyOwners.value),
+  set: (values) => {
+    if (whose.value === 'household') memberOwners.value = values
+    else counterpartyOwners.value = values
+  },
 })
+
+const owners = computed(() =>
+  ownerValues.value.map((party) => ({
+    party,
+    name: ownerOptions.value.find((option) => option.value === party)?.label ?? '',
+  })),
+)
 
 /** The shares as far as they can be read, for the ownership split. */
 const enteredShares = computed(() => {
@@ -127,8 +127,6 @@ function fieldMessage(field: 'name' | 'owners' | 'shares'): FieldMessage | null 
   return null
 }
 
-const counterpartyMessage = computed(() => fieldMessage('owners') ?? pickMessage.value)
-
 async function load() {
   const result = await loadAccounts(props.client)
   if (result.kind === 'loaded') {
@@ -148,7 +146,7 @@ async function submit(despiteSameName: boolean) {
       share: shares[owner.party] ?? '',
     })),
     split: split.value,
-    institution: institution.value || null,
+    institution: institution.value,
     despiteSameName,
   })
   busy.value = false
@@ -177,23 +175,21 @@ function reset() {
   name.value = ''
   memberOwners.value = []
   counterpartyOwners.value = []
-  counterpartyChoice.value = ''
   split.value = 'equal'
   for (const party of Object.keys(shares)) delete shares[party]
-  institution.value = ''
+  institution.value = null
 }
 
-function addOwner() {
-  if (counterpartyChoice.value === '') {
-    pickMessage.value = { level: 'error', text: 'Choose a counterparty to add.' }
-    return
-  }
-  counterpartyOwners.value = [...counterpartyOwners.value, counterpartyChoice.value]
-  counterpartyChoice.value = ''
+/** Opens the dialog that creates an owner of this kind, starting with what was typed. */
+function createOwner(text: string, field: HTMLElement) {
+  newName.value = text
+  const dialog = whose.value === 'household' ? memberDialog : counterpartyDialog
+  void dialog.value?.show(field)
 }
 
-function removeOwner(party: string) {
-  counterpartyOwners.value = counterpartyOwners.value.filter((owner) => owner !== party)
+function createInstitution(text: string, field: HTMLElement) {
+  newName.value = text
+  void institutionDialog.value?.show(field)
 }
 
 // While the warning is up, the form's only way forward is to confirm it, so Enter
@@ -206,9 +202,7 @@ function cancelSameName() {
 
 function memberAdded(member: MemberRef) {
   directory.memberAdded(member)
-  memberOwners.value = members.value
-    .map((each) => each.id)
-    .filter((id) => id === member.id || memberOwners.value.includes(id))
+  memberOwners.value = [...memberOwners.value, member.id]
   memberDialog.value?.close()
 }
 
@@ -224,10 +218,6 @@ function institutionAdded(counterparty: CounterpartyRow) {
   institutionDialog.value?.close()
 }
 
-function opener(event: Event): HTMLElement | null {
-  return event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-}
-
 // Changing the account clears what was said about it: it may no longer hold.
 watch(
   [name, whose, memberOwners, counterpartyOwners, split, shares, institution],
@@ -236,9 +226,6 @@ watch(
   },
   { deep: true },
 )
-watch([counterpartyChoice, whose], () => {
-  pickMessage.value = null
-})
 
 onMounted(() => {
   void directory.load()
@@ -281,42 +268,17 @@ onMounted(() => {
         label="Whose account?"
         :options="whoseOptions"
       />
-      <div v-if="whose === 'household'" class="picker">
-        <UiCheckboxGroup
-          id="register-account-members"
-          v-model="memberOwners"
-          label="Owners"
-          :options="memberOptions"
-          :message="fieldMessage('owners')"
-        />
-        <div class="picker-actions">
-          <UiButton @click="memberDialog?.show(opener($event))">New member</UiButton>
-        </div>
-      </div>
-      <div v-else class="picker">
-        <div class="pick">
-          <UiSelect
-            id="register-account-counterparty"
-            v-model="counterpartyChoice"
-            class="grow"
-            label="Counterparty"
-            :options="counterpartyOptions"
-            :message="counterpartyMessage"
-          />
-          <UiButton class="add" size="lg" @click="addOwner">Add owner</UiButton>
-        </div>
-        <ul v-if="owners.length > 0" class="owners" aria-label="Owners">
-          <li v-for="owner in owners" :key="owner.party" class="owner">
-            <span>{{ owner.name }}</span>
-            <UiButton :aria-label="`Remove ${owner.name}`" @click="removeOwner(owner.party)">
-              Remove
-            </UiButton>
-          </li>
-        </ul>
-        <div class="picker-actions">
-          <UiButton @click="counterpartyDialog?.show(opener($event))">New counterparty</UiButton>
-        </div>
-      </div>
+      <UiCombobox
+        id="register-account-owners"
+        :key="whose"
+        v-model="ownerValues"
+        label="Owners"
+        multiple
+        :options="ownerOptions"
+        :create-label="whose === 'household' ? 'New member…' : 'New counterparty…'"
+        :message="fieldMessage('owners')"
+        @create="createOwner"
+      />
       <UiToggleGroup
         id="register-account-split"
         v-model="split"
@@ -342,17 +304,14 @@ onMounted(() => {
         :text="allocationText(allocated)"
         :message="fieldMessage('shares')"
       />
-      <div class="picker">
-        <UiSelect
-          id="register-account-institution"
-          v-model="institution"
-          label="Institution"
-          :options="institutionOptions"
-        />
-        <div class="picker-actions">
-          <UiButton @click="institutionDialog?.show(opener($event))">New institution</UiButton>
-        </div>
-      </div>
+      <UiCombobox
+        id="register-account-institution"
+        v-model="institution"
+        label="Institution"
+        :options="institutionOptions"
+        create-label="New institution…"
+        @create="createInstitution"
+      />
       <UiErrorBox v-if="message?.kind === 'failed'">{{ message.text }}</UiErrorBox>
       <div class="actions">
         <template v-if="message?.kind === 'same-name'">
@@ -373,6 +332,7 @@ onMounted(() => {
           :client="client"
           :labelledby="titleId"
           submit-label="Add"
+          :initial-name="newName"
           cancellable
           @added="memberAdded"
           @cancel="memberDialog?.close()"
@@ -385,6 +345,7 @@ onMounted(() => {
           id="new-counterparty-form"
           :client="client"
           :labelledby="titleId"
+          :initial-name="newName"
           cancellable
           @registered="counterpartyAdded"
           @cancel="counterpartyDialog?.close()"
@@ -398,6 +359,7 @@ onMounted(() => {
           :client="client"
           :labelledby="titleId"
           kind="institution"
+          :initial-name="newName"
           cancellable
           @registered="institutionAdded"
           @cancel="institutionDialog?.close()"
@@ -450,44 +412,6 @@ onMounted(() => {
   flex-direction: column;
   gap: var(--space-5);
   margin-block-start: var(--space-4);
-}
-
-.picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.pick {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
-.grow {
-  flex: 1 1 12rem;
-}
-
-.owners {
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.owner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.picker-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 .shares {

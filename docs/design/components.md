@@ -12,8 +12,7 @@ is built with the first story that needs it, following its section here.
 | Button | `UiButton` |
 | Field | `UiField` |
 | Toggle group | `UiToggleGroup` |
-| Select | `UiSelect` |
-| Checkbox group | `UiCheckboxGroup` |
+| Combobox | `UiCombobox` |
 | Dialog | `UiDialog` |
 | Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
@@ -267,7 +266,7 @@ kind of a party. It is a field: the value is entered, not a view switched.
 Use:
 
 - Two to five options that do not change, for a field that needs a value. A list that
-  grows, or more than five options: a select.
+  grows, or more than five options: a combobox.
 - Nothing chosen at first unless one value is right nearly every time: a default
   nobody looks at stays wrong unnoticed.
 - Joined segments in one row where they fit, `control-lg` tall, text at label size;
@@ -288,53 +287,39 @@ Don't:
 - Use it to switch what a view shows; that is a segmented control.
 - Preselect a value to save a click when the value matters later.
 
-## Select
+## Combobox
 
-A select picks one value of a list that grows, such as a party. It is a field.
+A combobox picks one value, or several, from a list that grows, such as parties,
+filtered by what is typed. It is a field.
 
 Use:
 
-- More than five options, or options the household adds to, such as institutions.
+- More than five options, or options the household adds to: owners, an institution.
 - `control-lg` tall, the width of its column, label above and at most one message
-  below, as on a field.
-- An option for "none" when no value is a valid answer ("None" for the institution of
-  a cash wallet); otherwise a first option that asks for a choice ("Choose a
-  counterparty").
-- A secondary button next to or under it that creates a new value in a Dialog ("New
-  institution"), when the value may not exist yet.
+  below, as on a field. Rejected: a 2px `error` border.
+- Several values: each chosen one is a chip in the field, `surface-2`, with a button to
+  remove it; chosen values leave the list. One value: its name in the field, with a
+  button to clear it, so that an empty field means none ("Institution" of a cash
+  wallet).
+- When the value may not exist yet, a last option that creates it ("New member…",
+  "New institution…") in a Dialog that starts with what was typed.
+- The list opens on a click, on typing or on the down arrow, below the field, at most
+  16rem tall; the active option is on `surface-2`.
 
 Provide:
 
-- A native `<select>` with a visible label, and `aria-invalid` and `aria-describedby`
-  for the message as on a field.
+- The WAI-ARIA combobox pattern: an input with `role="combobox"`, labelled by the
+  visible label, with `aria-expanded`, `aria-controls` and `aria-activedescendant`;
+  a `role="listbox"` of `role="option"` items. Focus stays in the input: the arrow
+  keys move the active option, Enter picks it, Escape closes the list, Backspace in an
+  empty field removes the last chip.
+- Buttons named after what they do to which value ("Remove Alex", "Clear
+  institution").
 
 Don't:
 
 - Use it for two to five fixed options; that is a toggle group.
-
-## Checkbox group
-
-A checkbox group picks any number of values from a short list, all visible, such as
-the members who own an account.
-
-Use:
-
-- Up to about seven options. More: a select that adds one value at a time, with each
-  chosen value listed under it and a button to remove it.
-- Options in a row where they fit, wrapping, each at least `control-lg` tall so that
-  the whole label can be pressed.
-- Rejected (nothing chosen when something must be): a 2px `error` outline on each box,
-  and the message below.
-
-Provide:
-
-- A `<fieldset>` with a `<legend>` as its label, native checkboxes each with a
-  `<label>`, and `aria-describedby` on the fieldset for the message.
-- The chosen values in the order of the options, not the order they were clicked.
-
-Don't:
-
-- Use it for a single yes or no; that is one checkbox.
+- Put a placeholder in the field instead of the label.
 
 ## Dialog
 
@@ -344,7 +329,8 @@ it was, such as registering a party from a picker.
 Use:
 
 - One form with its own title ("New institution"), the same form the task has
-  elsewhere, with Cancel next to its primary button.
+  elsewhere, with Cancel next to its primary button, opened from a combobox's last
+  option and starting with what was typed there.
 - At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
   of the window less `space-4` on each side.
 - On success, it closes and the new value is chosen in the picker that opened it.

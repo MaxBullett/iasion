@@ -19,11 +19,13 @@ const props = defineProps<{
   submitLabel: string
   /** Shows Cancel at all times, for a dialog. */
   cancellable?: boolean
+  /** The name to start with, such as what was typed in a picker. */
+  initialName?: string
 }>()
 
 const emit = defineEmits<{ added: [member: MemberRef]; cancel: [] }>()
 
-const name = ref('')
+const name = ref(props.initialName ?? '')
 const message = ref<{ kind: 'same-name' | 'invalid' | 'failed'; text: string } | null>(null)
 const busy = ref(false)
 const nameField = ref<InstanceType<typeof UiField> | null>(null)
