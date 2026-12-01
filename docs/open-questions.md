@@ -423,8 +423,9 @@ no flow or checkpoint without an opening balance, and a new account gets one of 
 the opening balance is one fact, at most one non-void per account, enforced by the
 Account; its amount is always correctable, its date moves earlier but never onto or
 past a recorded flow or checkpoint; void only while the account has no other facts.
-Open, for a later release: whether these rules apply to accounts registered for a
-party outside the boundary.
+The last point by [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md):
+no account is registered for a party outside the boundary, and an implicit account
+never takes an opening balance.
 
 ## OQ-028: Limits on recorded values
 
@@ -693,6 +694,11 @@ Raised in review of OQ-022 (H-29). For the consolidation release.
 
 ADR-0023 rejects mixed ownership in R1. When it is allowed, how do net worth, in and
 out, transfers and member attribution treat the share held outside the boundary?
+
+ADR-0056 also rejects accounts registered for parties outside the boundary: such a
+party has only its implicit account. Accounts of a party outside the boundary that are
+worth tracking, e.g. those of a company a member owns, come with consolidation too. Do
+they take an opening balance, and how do views show them?
 
 Status: open, parked until the consolidation release
 

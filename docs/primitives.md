@@ -39,10 +39,11 @@ state, legal entities, other private persons. The household itself is not a part
 ([ADR-0023](adr/0023-household-accounts-owned-by-members.md)).
 
 - External parties are modeled explicitly so every transaction is two-sided.
-- Every party can own accounts. Each party outside the boundary, system parties
-  included, has one **implicit account**, created with the party. Members have none:
-  what a member holds is in an account they own, and a member is never a counterparty
-  directly ([ADR-0013](adr/0013-signed-flows-on-accounts.md)).
+- Each party outside the boundary, system parties included, has one **implicit
+  account**, created with the party, and no other account. Members have none: what a
+  member holds is in an account they own, and a member is never a counterparty
+  directly ([ADR-0013](adr/0013-signed-flows-on-accounts.md),
+  [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
 - Parties have a kind (natural person, legal entity, institution, public body,
   aggregate, system). `system` parties exist for bookkeeping, not in the world, and are
   never used for real counterparties.
@@ -54,9 +55,10 @@ state, legal entities, other private persons. The household itself is not a part
 - A **boundary** defines which parties are inside the household for reporting. Parties
   outside it (e.g. a company owned by a member) appear as counterparties; consolidation
   is a later concern.
-- In R1 the boundary is the set of members, and an account is owned either by members
-  only (a household account) or by parties outside the boundary only
-  ([ADR-0023](adr/0023-household-accounts-owned-by-members.md)).
+- In R1 the boundary is the set of members. A registered account is owned by members
+  only, so it is a household account; an implicit account is owned by its party
+  outside the boundary ([ADR-0023](adr/0023-household-accounts-owned-by-members.md),
+  [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
 - *(ADR-0007)* A **suspense party** is the counterparty for flows that book
   unexplained differences at checkpoints. Its kind and scope are open (OQ-011).
 
@@ -75,10 +77,12 @@ A container that holds positions. Owned by one or more parties with ownership sh
 - Parties, accounts, ownership shares and purposes are corrected as versions, like
   facts. A corrected ownership share applies to all dates
   ([ADR-0025](adr/0025-corrections-to-household-data.md)).
-- One party may own many accounts; one account may have many owners.
-- An implicit account is owned by its party alone. More specific accounts can be
-  registered for a party outside the boundary, e.g. a loan account
-  ([ADR-0013](adr/0013-signed-flows-on-accounts.md)).
+- A member may own many accounts; one account may have many owners.
+- An implicit account is owned by its party alone, and is the other end of every flow
+  with that party. No other account is registered for a party outside the boundary: a
+  loan is a household account with a negative position, held at the lender
+  ([ADR-0013](adr/0013-signed-flows-on-accounts.md),
+  [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
 - Attribution to members (e.g. for tax) runs through ownership shares, never through
   the account itself.
 - Attribution allocates each flow to members in whole minor units. Money out is
@@ -86,11 +90,13 @@ A container that holds positions. Owned by one or more parties with ownership sh
   account received it, and what remains of a member's change in positions is between
   members ([ADR-0018](adr/0018-member-attribution-of-in-and-out.md),
   [ADR-0019](adr/0019-exact-shares-and-whole-minor-units.md)).
-- Each account has at most one **opening balance**: its positions at the end of a
-  stated date, taken as given. It is recorded as a checkpoint plus a transaction
-  against the opening party, so positions at every date are the sum of flows
-  ([ADR-0011](adr/0011-opening-balance-as-transaction.md)). All other flows on the
-  account are dated after it ([ADR-0014](adr/0014-end-of-day-positions-and-occurred-at.md)).
+- Each registered account has at most one **opening balance**: its positions at the
+  end of a stated date, taken as given. It is recorded as a checkpoint plus a
+  transaction against the opening party, so positions at every date are the sum of
+  flows ([ADR-0011](adr/0011-opening-balance-as-transaction.md)). All other flows on
+  the account are dated after it
+  ([ADR-0014](adr/0014-end-of-day-positions-and-occurred-at.md)). Implicit accounts
+  never have one ([ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
 - An opening balance is one fact with its own identity and versions; its checkpoint
   and its transaction are parts that are written together. An account has at most one
   non-void opening balance, and a household account takes no flow or checkpoint

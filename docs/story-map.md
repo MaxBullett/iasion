@@ -141,9 +141,9 @@ Acceptance criteria:
   (ADR-0019).
 - Given member Alex, when I register a cash wallet with no institution and Alex as sole
   owner, then the account exists.
-- Given member Alex and party "ACME GmbH", when I register an account owned by both,
-  then it is rejected with a typed error: the owners of an account are either all
-  members or all outside the boundary (ADR-0023).
+- Given member Alex and party "ACME GmbH", when I register an account with ACME GmbH
+  among its owners, alone or together with Alex, then it is rejected with a typed
+  error: a registered account is owned by members only (ADR-0023, ADR-0056).
 - Given party "ACME GmbH" of kind legal entity, when I register an account with ACME
   GmbH as its institution, then it is rejected with a typed error: an account's
   institution is a party of kind institution (ADR-0027).
@@ -162,9 +162,11 @@ Acceptance criteria:
 - Given no institution "Example Bank", when I register it from the account's
   institution picker, then it exists as a party of kind institution and is the
   account's institution.
-- Given no counterparty "Example Bank", when I register it as an institution from the
-  owner picker of a loan account, then it is registered as in S-002 and is an owner of
-  the account.
+- Given members Alex and Sam, when I register a mortgage held at Example Bank, owned by
+  both, then it is a household account like any other. (Its debt is a negative
+  position, S-004.)
+- Given the account's owner picker, then it offers members only, never counterparties
+  (ADR-0056).
 - Given no member "Sam", when I add Sam from the account's owner picker, then Sam is a
   member as in S-001 and an owner of the account.
 - Given an account half entered, when I start registering a party from a picker and
@@ -183,6 +185,8 @@ Acceptance criteria:
   EUR 2,450.00.
 - Given an account with an opening balance, when I record a second one, then it is
   rejected. (Changing it is a correction, see S-008.)
+- Given counterparty "ACME GmbH", when I record an opening balance on its implicit
+  account, then it is rejected: implicit accounts never take one (ADR-0056).
 - Given a new account opened on 2026-10-15, when I record its starting point as "new
   account", then an opening balance of EUR 0.00 is recorded for the end of 2026-10-14
   (ADR-0015).

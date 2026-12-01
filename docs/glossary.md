@@ -19,10 +19,12 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Ownership share:** a party's fractional ownership of an account, stored as an exact
   fraction. The shares of an account sum to exactly 1 (ADR-0019).
 - **Implicit account:** the one account created automatically for each party outside
-  the boundary, system parties included, and owned by it. When only a counterparty is
-  named, the flow is on its implicit account (ADR-0013).
-- **Household account:** an account all of whose owners are members. An account owned
-  by a member together with a party outside the boundary is rejected in R1 (ADR-0023).
+  the boundary, system parties included, and owned by it; such a party has no other
+  account. When only a counterparty is named, the flow is on its implicit account
+  (ADR-0013, ADR-0056). It never takes an opening balance.
+- **Household account:** an account all of whose owners are members. Every registered
+  account is one: an account with a party outside the boundary among its owners is
+  rejected (ADR-0023, ADR-0056).
 - **Unit:** what is counted (currency, security units, property).
 - **Reporting currency:** the household's single currency for views. EUR in R1.
 - **Minor unit:** the smallest amount of a unit that is attributed to a member, e.g. the
@@ -135,15 +137,17 @@ From [ADR-0007](adr/0007-onboarding-present-first.md).
 - **Opening balance:** the positions of an account at the end of a stated date, taken
   as given.
   Recorded as a checkpoint plus a transaction against the opening party, so positions
-  remain the sum of flows (ADR-0011). One fact with its own versions; an account has
-  at most one non-void opening balance (ADR-0015).
+  remain the sum of flows (ADR-0011). One fact with its own versions; a registered
+  account has at most one non-void opening balance (ADR-0015), an implicit account
+  none (ADR-0056).
 - **Opening party:** the household's `system` party that is the counterparty of opening
   balances. Outside the boundary; flows on its account never count as in or out.
 - **System party:** a party that exists for bookkeeping, not in the world (opening
   party, later the suspense party).
-- **Tracked:** an account is tracked for every date on or after the date of its opening
-  balance, which is an end-of-day balance. Before that its positions are unknown and
-  its flows are not recorded. Views say "not tracked", never zero (ADR-0020).
+- **Tracked:** a household account is tracked for every date on or after the date of
+  its opening balance, which is an end-of-day balance. Before that its positions are
+  unknown and its flows are not recorded. Views say "not tracked", never zero
+  (ADR-0020). Implicit accounts are never tracked (ADR-0056).
 - **Coverage:** for one account, the intervals of valid time and whether recorded flows
   in each are complete, partial or unknown. Missing data is never read as zero.
 - **Checkpoint:** a position in an account observed at the end of a date, e.g. a
