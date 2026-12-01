@@ -162,8 +162,9 @@ Acceptance criteria:
 - Given no institution "Example Bank", when I register it from the account's
   institution picker, then it exists as a party of kind institution and is the
   account's institution.
-- Given no counterparty "Robin", when I register it from the account's owner picker,
-  then it is registered as in S-002 and is an owner of the account.
+- Given no counterparty "Example Bank", when I register it as an institution from the
+  owner picker of a loan account, then it is registered as in S-002 and is an owner of
+  the account.
 - Given no member "Sam", when I add Sam from the account's owner picker, then Sam is a
   member as in S-001 and an owner of the account.
 - Given an account half entered, when I start registering a party from a picker and
