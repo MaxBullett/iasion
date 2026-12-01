@@ -296,7 +296,7 @@ async fn shares_that_do_not_sum_to_one_name_the_sum() {
 }
 
 /// The errors that concern one party name it in `parties`, as `same-name` does for
-/// parties (ADR-0023, ADR-0027, ADR-0055).
+/// parties (ADR-0027, ADR-0056).
 #[tokio::test]
 async fn errors_about_a_party_name_it() {
     let acme_id = counterparty_id(1);
@@ -308,10 +308,10 @@ async fn errors_about_a_party_name_it() {
             problem::NOT_AN_INSTITUTION,
         ),
         (
-            RegisterAccountError::SystemPartyOwner {
+            RegisterAccountError::OwnerNotAMember {
                 party: party(&acme_id),
             },
-            problem::SYSTEM_PARTY_OWNER,
+            problem::OWNER_NOT_A_MEMBER,
         ),
         (
             RegisterAccountError::UnknownParty {
@@ -337,6 +337,38 @@ async fn errors_about_a_party_name_it() {
     }
 }
 
+/// S-003: given member Alex and party ACME GmbH, an account with ACME GmbH among its
+/// owners, together with Alex, is rejected: a registered account is owned by members
+/// only (ADR-0023, ADR-0056). The problem says so and names ACME GmbH.
+#[tokio::test]
+async fn an_owner_that_is_not_a_member_is_a_problem_that_names_it() {
+    let (app, _, _) = household();
+    let acme = app.add_existing_counterparty("ACME GmbH", CounterpartyKind::LegalEntity);
+    app.fail_register_account(RegisterAccountError::OwnerNotAMember { party: acme });
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api
+        .send(register(
+            SETUP_EMAIL,
+            json!({
+                "name": "Business account",
+                "owners": [
+                    { "party": ALEX_ID, "share": share(1, 2) },
+                    { "party": counterparty_id(1), "share": share(1, 2) },
+                ],
+                "institution": counterparty_id(0),
+            }),
+        ))
+        .await;
+
+    reply.assert_problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        problem::OWNER_NOT_A_MEMBER,
+    );
+    assert_eq!(reply.json()["title"], "Only members own an account");
+    assert_eq!(reply.json()["parties"], json!([counterparty_id(1)]));
+}
+
 /// The other typed errors, each with its problem type (ADR-0036, decision 9).
 #[tokio::test]
 async fn the_other_errors_of_registering_are_problems() {
@@ -345,11 +377,6 @@ async fn the_other_errors_of_registering_are_problems() {
             RegisterAccountError::EmptyName,
             StatusCode::UNPROCESSABLE_ENTITY,
             problem::EMPTY_NAME,
-        ),
-        (
-            RegisterAccountError::MixedOwners,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            problem::MIXED_OWNERS,
         ),
         (
             RegisterAccountError::SharesTooPrecise,
