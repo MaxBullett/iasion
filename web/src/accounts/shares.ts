@@ -36,15 +36,30 @@ export function equalShares(n: number): Fraction[] {
   return Array.from({ length: n }, () => fraction(1n, BigInt(n)))
 }
 
-/** A share as a percentage with at most one decimal: "50%", "33.3%". */
+/**
+ * A share as a percentage, with one decimal at most: "50%", "33.3%". Where one decimal
+ * would round a share that is not 0 or 100% to either, up to four: "0.04%", "99.95%".
+ * Beyond that, "<0.0001%" or ">99.9999%".
+ */
 export function percentText(share: Fraction): string {
   const numerator = BigInt(share.numerator)
   const denominator = BigInt(share.denominator)
-  // Tenths of a percent, rounded half up.
-  const tenths = (numerator * 2000n + denominator) / (2n * denominator)
-  const whole = tenths / 10n
-  const decimal = tenths % 10n
-  return decimal === 0n ? `${whole}%` : `${whole}.${decimal}%`
+  for (let decimals = 1; decimals <= 4; decimals++) {
+    const scale = 10n ** BigInt(decimals)
+    // Units of the last decimal, rounded half up.
+    const units = (numerator * 200n * scale + denominator) / (2n * denominator)
+    const hidesSome = units === 0n && numerator !== 0n
+    const hidesRest = units === 100n * scale && numerator !== denominator
+    if (!hidesSome && !hidesRest) return `${decimalText(units, decimals)}%`
+  }
+  return 2n * numerator < denominator ? '<0.0001%' : '>99.9999%'
+}
+
+/** `units` of 10^-decimals, without trailing zeros: "50", "0.04". */
+function decimalText(units: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals)
+  const fraction = (units % scale).toString().padStart(decimals, '0').replace(/0+$/, '')
+  return fraction ? `${units / scale}.${fraction}` : `${units / scale}`
 }
 
 /** How far `shares` are from summing to exactly 1. */
