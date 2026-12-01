@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Registering a counterparty (S-002), in the counterparties section and in the "New
-// counterparty" and "New institution" dialogs of a picker (S-003). The kind is a toggle
+// institution" dialog of the account's institution picker (S-003). The kind is a toggle
 // group with nothing chosen at first: a default nobody looks at stays wrong unnoticed.
 // A picker that needs an institution fixes the kind and leaves the group out. A name a
 // party has already is a warning the member can override (ADR-0048). A rejected value

@@ -95,7 +95,7 @@
             }
           },
           "422": {
-            "description": "An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); members and others among the owners (`mixed-owners`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), a system party among the owners (`system-party-owner`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`)",
+            "description": "An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -667,7 +667,7 @@
             "items": {
               "$ref": "#/components/schemas/NewOwner"
             },
-            "description": "Each party once; the shares sum to exactly 1."
+            "description": "Members only, each once; the shares sum to exactly 1 (ADR-0056)."
           }
         }
       },
@@ -811,9 +811,8 @@
           "/problems/unknown-time-zone",
           "/problems/shares-do-not-sum-to-one",
           "/problems/shares-too-precise",
-          "/problems/mixed-owners",
           "/problems/not-an-institution",
-          "/problems/system-party-owner",
+          "/problems/owner-not-a-member",
           "/problems/unknown-party",
           "/problems/duplicate-owner"
         ]

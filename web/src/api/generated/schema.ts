@@ -179,7 +179,7 @@ export interface components {
             institution?: string | null;
             /** @description As entered; stored trimmed, and rejected if empty. */
             name: string;
-            /** @description Each party once; the shares sum to exactly 1. */
+            /** @description Members only, each once; the shares sum to exactly 1 (ADR-0056). */
             owners: components["schemas"]["NewOwner"][];
         };
         /** @description Registering a counterparty (S-002). */
@@ -230,7 +230,7 @@ export interface components {
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/mixed-owners" | "/problems/not-an-institution" | "/problems/system-party-owner" | "/problems/unknown-party" | "/problems/duplicate-owner";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/unknown-party" | "/problems/duplicate-owner";
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
@@ -359,7 +359,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); members and others among the owners (`mixed-owners`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), a system party among the owners (`system-party-owner`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`) */
+            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`) */
             422: {
                 headers: {
                     [name: string]: unknown;
