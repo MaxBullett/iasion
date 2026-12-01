@@ -846,3 +846,24 @@ Open:
   exchange and a purchase, or as a purchase in EUR?
 
 Status: open, parked until the multi-currency release
+
+## OQ-048: Where forms live: in the section or in a dialog
+
+Raised in review of S-003. Decide with S-015, before more forms are added.
+
+The forms of S-001 to S-003 sit in their sections under the lists, and a party created
+from a picker opens a dialog with the same form (docs/design/components.md, Dialog).
+One pattern for every form may serve better: each section a list with a "New …"
+button that opens the form in a dialog, a full-screen sheet on phone, and the same form
+for correcting an item (S-015). Open:
+
+- Adding and correcting in the same dialog: does a correction show what changes, and
+  name the version it corrects (ADR-0031)?
+- Creating from a picker inside a form that is itself a dialog: the design system rules
+  out a dialog on a dialog. Stack them anyway, create the party inline in the combobox,
+  or turn the second dialog into a step of the first?
+- Phone: a sheet over the view, or a page of its own with the browser's back button?
+- Does recording flows (S-005 to S-007), the most frequent task, follow the same
+  pattern, or keep a form that stays open for the next entry?
+
+Status: open, parked until S-015
