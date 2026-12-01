@@ -10,6 +10,113 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/accounts": {
+      "get": {
+        "summary": "The registered accounts, in the order they were registered. Implicit accounts are\nnot among them (ADR-0013).",
+        "operationId": "list_accounts",
+        "responses": {
+          "200": {
+            "description": "The registered accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Account"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Registers an account, recorded by the signed-in member (S-003, ADR-0028). A name\nthat a registered account has already is a conflict unless `despite_same_name`\n(ADR-0055).",
+        "operationId": "register_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a new account, e.g. a share that is 0 or more than 1 (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An account has this name (`same-name`, naming them in `accounts`), or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); members and others among the owners (`mixed-owners`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), a system party among the owners (`system-party-owner`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/counterparties": {
       "get": {
         "summary": "The counterparties, in the order they were registered.",
@@ -353,6 +460,84 @@
   },
   "components": {
     "schemas": {
+      "Account": {
+        "type": "object",
+        "description": "A registered account (S-003).",
+        "required": [
+          "id",
+          "name",
+          "owners",
+          "institution",
+          "units"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "institution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountInstitution",
+                "description": "`null` for an account at no institution, such as cash."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountOwner"
+            },
+            "description": "In the order the parties were created. Their shares sum to exactly 1."
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The units the account holds: `[\"EUR\"]` for every account in R1 (ADR-0055)."
+          }
+        }
+      },
+      "AccountInstitution": {
+        "type": "object",
+        "required": [
+          "party",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "party": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountOwner": {
+        "type": "object",
+        "required": [
+          "party",
+          "name",
+          "share"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "party": {
+            "type": "string"
+          },
+          "share": {
+            "$ref": "#/components/schemas/Share"
+          }
+        }
+      },
       "Counterparty": {
         "type": "object",
         "description": "A party outside the household that is not a system party (S-002).",
@@ -453,6 +638,39 @@
           }
         }
       },
+      "NewAccount": {
+        "type": "object",
+        "description": "Registering an account (S-003).",
+        "required": [
+          "name",
+          "owners"
+        ],
+        "properties": {
+          "despite_same_name": {
+            "type": "boolean",
+            "description": "Register it although an account with the same name exists (ADR-0055)."
+          },
+          "institution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A party of kind institution, or `null` (or missing) for none."
+          },
+          "name": {
+            "type": "string",
+            "description": "As entered; stored trimmed, and rejected if empty."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewOwner"
+            },
+            "description": "Each party once; the shares sum to exactly 1."
+          }
+        }
+      },
       "NewCounterparty": {
         "type": "object",
         "description": "Registering a counterparty (S-002).",
@@ -491,6 +709,22 @@
           }
         }
       },
+      "NewOwner": {
+        "type": "object",
+        "required": [
+          "party",
+          "share"
+        ],
+        "properties": {
+          "party": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "share": {
+            "$ref": "#/components/schemas/Share"
+          }
+        }
+      },
       "PartyKindName": {
         "type": "string",
         "description": "What sort of party it is.",
@@ -512,6 +746,16 @@
           "status"
         ],
         "properties": {
+          "accounts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`same-name` for an account: the accounts that have the name (ADR-0055)."
+          },
           "parties": {
             "type": [
               "array",
@@ -520,13 +764,24 @@
             "items": {
               "type": "string"
             },
-            "description": "`same-name` only: the parties that have the name (ADR-0048)."
+            "description": "`same-name` for a party: the parties that have the name (ADR-0048). The\nproblems about one party of an account: that party."
           },
           "status": {
             "type": "integer",
             "format": "int32",
             "description": "The HTTP status code.",
             "minimum": 0
+          },
+          "sum": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Sum",
+                "description": "`shares-do-not-sum-to-one` only: the actual sum, an exact fraction, reduced."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "type": "string",
@@ -553,7 +808,14 @@
           "/problems/household-exists",
           "/problems/same-name",
           "/problems/empty-name",
-          "/problems/unknown-time-zone"
+          "/problems/unknown-time-zone",
+          "/problems/shares-do-not-sum-to-one",
+          "/problems/shares-too-precise",
+          "/problems/mixed-owners",
+          "/problems/not-an-institution",
+          "/problems/system-party-owner",
+          "/problems/unknown-party",
+          "/problems/duplicate-owner"
         ]
       },
       "Session": {
@@ -628,6 +890,44 @@
             "type": "string",
             "format": "date",
             "description": "Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13)."
+          }
+        }
+      },
+      "Share": {
+        "type": "object",
+        "description": "An ownership share: an exact fraction greater than 0 and at most 1, reduced in\nanswers (ADR-0019).",
+        "required": [
+          "numerator",
+          "denominator"
+        ],
+        "properties": {
+          "denominator": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "numerator": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "Sum": {
+        "type": "object",
+        "description": "The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53.",
+        "required": [
+          "numerator",
+          "denominator"
+        ],
+        "properties": {
+          "denominator": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "numerator": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

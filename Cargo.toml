@@ -42,6 +42,8 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # jiff's dates and instants at the database (ADR-0052, decision 2).
 jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
+# Property tests for invariants (AGENTS.md, Testing expectations). Tests only.
+proptest = "1.12.0"
 # Reads deny.toml for the web license check (ADR-0039).
 toml = "1.2.3"
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }

@@ -4,6 +4,31 @@
  */
 
 export interface paths {
+    "/api/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The registered accounts, in the order they were registered. Implicit accounts are
+         *     not among them (ADR-0013).
+         */
+        get: operations["list_accounts"];
+        put?: never;
+        /**
+         * Registers an account, recorded by the signed-in member (S-003, ADR-0028). A name
+         *     that a registered account has already is a conflict unless `despite_same_name`
+         *     (ADR-0055).
+         */
+        post: operations["register_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/counterparties": {
         parameters: {
             query?: never;
@@ -88,6 +113,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A registered account (S-003). */
+        Account: {
+            id: string;
+            institution: components["schemas"]["AccountInstitution"] | null;
+            name: string;
+            /** @description In the order the parties were created. Their shares sum to exactly 1. */
+            owners: components["schemas"]["AccountOwner"][];
+            /** @description The units the account holds: `["EUR"]` for every account in R1 (ADR-0055). */
+            units: string[];
+        };
+        AccountInstitution: {
+            name: string;
+            party: string;
+        };
+        AccountOwner: {
+            name: string;
+            party: string;
+            share: components["schemas"]["Share"];
+        };
         /** @description A party outside the household that is not a system party (S-002). */
         Counterparty: {
             id: string;
@@ -124,6 +168,20 @@ export interface components {
             id: string;
             name: string;
         };
+        /** @description Registering an account (S-003). */
+        NewAccount: {
+            /** @description Register it although an account with the same name exists (ADR-0055). */
+            despite_same_name?: boolean;
+            /**
+             * Format: uuid
+             * @description A party of kind institution, or `null` (or missing) for none.
+             */
+            institution?: string | null;
+            /** @description As entered; stored trimmed, and rejected if empty. */
+            name: string;
+            /** @description Each party once; the shares sum to exactly 1. */
+            owners: components["schemas"]["NewOwner"][];
+        };
         /** @description Registering a counterparty (S-002). */
         NewCounterparty: {
             /** @description Register it although a party with the same name exists (ADR-0029, ADR-0048). */
@@ -139,6 +197,11 @@ export interface components {
             /** @description As entered; stored trimmed, and rejected if empty. */
             name: string;
         };
+        NewOwner: {
+            /** Format: uuid */
+            party: string;
+            share: components["schemas"]["Share"];
+        };
         /**
          * @description What sort of party it is.
          * @enum {string}
@@ -146,13 +209,19 @@ export interface components {
         PartyKindName: "natural_person" | "legal_entity" | "institution" | "public_body" | "aggregate" | "system";
         /** @description A problem response's body (RFC 9457). Nothing in it comes from the request. */
         Problem: {
-            /** @description `same-name` only: the parties that have the name (ADR-0048). */
+            /** @description `same-name` for an account: the accounts that have the name (ADR-0055). */
+            accounts?: string[] | null;
+            /**
+             * @description `same-name` for a party: the parties that have the name (ADR-0048). The
+             *     problems about one party of an account: that party.
+             */
             parties?: string[] | null;
             /**
              * Format: int32
              * @description The HTTP status code.
              */
             status: number;
+            sum?: components["schemas"]["Sum"] | null;
             /** @description A short summary, the same for every occurrence of the type. */
             title: string;
             type: components["schemas"]["ProblemType"];
@@ -161,7 +230,7 @@ export interface components {
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/mixed-owners" | "/problems/not-an-institution" | "/problems/system-party-owner" | "/problems/unknown-party" | "/problems/duplicate-owner";
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
@@ -188,6 +257,21 @@ export interface components {
              */
             today: string;
         };
+        /**
+         * @description An ownership share: an exact fraction greater than 0 and at most 1, reduced in
+         *     answers (ADR-0019).
+         */
+        Share: {
+            /** Format: int64 */
+            denominator: number;
+            /** Format: int64 */
+            numerator: number;
+        };
+        /** @description The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53. */
+        Sum: {
+            denominator: number;
+            numerator: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -197,6 +281,104 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The registered accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"][];
+                };
+            };
+            /** @description No household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    register_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAccount"];
+            };
+        };
+        responses: {
+            /** @description The new account */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not a new account, e.g. a share that is 0 or more than 1 (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An account has this name (`same-name`, naming them in `accounts`), or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); members and others among the owners (`mixed-owners`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), a system party among the owners (`system-party-owner`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     list_counterparties: {
         parameters: {
             query?: never;

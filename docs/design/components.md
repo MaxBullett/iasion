@@ -12,6 +12,9 @@ is built with the first story that needs it, following its section here.
 | Button | `UiButton` |
 | Field | `UiField` |
 | Toggle group | `UiToggleGroup` |
+| Combobox | `UiCombobox` |
+| Dialog | `UiDialog` |
+| Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
 | Pill, Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
@@ -263,7 +266,7 @@ kind of a party. It is a field: the value is entered, not a view switched.
 Use:
 
 - Two to five options that do not change, for a field that needs a value. A list that
-  grows, or more than five options: a select.
+  grows, or more than five options: a combobox.
 - Nothing chosen at first unless one value is right nearly every time: a default
   nobody looks at stays wrong unnoticed.
 - Joined segments in one row where they fit, `control-lg` tall, text at label size;
@@ -283,6 +286,93 @@ Don't:
 
 - Use it to switch what a view shows; that is a segmented control.
 - Preselect a value to save a click when the value matters later.
+
+## Combobox
+
+A combobox picks one value, or several, from a list that grows, such as parties,
+filtered by what is typed. It is a field.
+
+Use:
+
+- More than five options, or options the household adds to: owners, an institution.
+- `control-lg` tall, the width of its column, label above and at most one message
+  below, as on a field. Rejected: a 2px `error` border.
+- Several values: each chosen one is a chip in the field, `surface-2`, with a button to
+  remove it; chosen values leave the list. One value: its name in the field, with a
+  button to clear it, so that an empty field means none ("Institution" of a cash
+  wallet).
+- When the value may not exist yet, a last option that creates it ("New member…",
+  "New institution…") in a Dialog that starts with what was typed.
+- The list opens on a click, on typing or on the down arrow, below the field, at most
+  16rem tall; the active option is on `surface-2`.
+
+Provide:
+
+- The WAI-ARIA combobox pattern: an input with `role="combobox"`, labelled by the
+  visible label, with `aria-expanded`, `aria-controls` and `aria-activedescendant`;
+  a `role="listbox"` of `role="option"` items. Focus stays in the input: the arrow
+  keys move the active option, Enter picks it, Escape closes the list, Backspace in an
+  empty field removes the last chip.
+- Buttons named after what they do to which value ("Remove Alex", "Clear
+  institution").
+
+Don't:
+
+- Use it for two to five fixed options; that is a toggle group.
+- Put a placeholder in the field instead of the label.
+
+## Dialog
+
+A dialog is a short task on top of a view that leaves what was entered beneath it as
+it was, such as registering a party from a picker.
+
+Use:
+
+- One form with its own title ("New institution"), the same form the task has
+  elsewhere, with Cancel next to its primary button, opened from a combobox's last
+  option and starting with what was typed there.
+- At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
+  of the window less `space-4` on each side.
+- On success, it closes and the new value is chosen in the picker that opened it.
+
+Provide:
+
+- A native modal `<dialog>` (`showModal()`), labelled by its title: focus moves into
+  it, stays there, Escape closes it, and the view behind is inert.
+- Its content made afresh each time it opens, and focus back on the control that
+  opened it when it closes.
+
+Don't:
+
+- Open a dialog from a dialog.
+- Use it for a message that needs no input; that is a notice or a field's message.
+
+## Ownership split
+
+An ownership split shows how the shares entered for an account fill the whole of it,
+while they are entered.
+
+Use:
+
+- Under the shares, as a line of text ("100% allocated", "16.7% left", "8% too much")
+  and a bar with one segment per owner in the series colours, `space-3` tall.
+- The text in `ink` when the shares make the whole, `ink-2` while some is left, and
+  `error` when they exceed it; then the bar is drawn full, scaled, with an `error`
+  outline.
+- The backend's message about the shares below it, as on a field.
+
+Provide:
+
+- The text in an `aria-live="polite"` paragraph; the bar is `aria-hidden`, since the
+  text says everything it shows.
+- The segments' widths as runtime values, set through a `:style` object as a custom
+  property (ADR-0053, decision 9).
+
+Don't:
+
+- Use it for a figure the backend computes; that is a member split.
+- Decide in it whether the shares are valid; the sum to 1 is the backend's rule
+  (ADR-0019).
 
 ## Stepper
 

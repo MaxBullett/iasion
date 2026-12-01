@@ -26,6 +26,19 @@ impl fmt::Display for PartyId {
     }
 }
 
+/// A party's ID as text, the form `Display` writes (ADR-0049, decision 1).
+impl std::str::FromStr for PartyId {
+    type Err = InvalidId;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Uuid::try_parse(text).map(Self).map_err(|_| InvalidId)
+    }
+}
+
+/// Text that is no ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidId;
+
 /// The party of a member: a party inside the boundary (glossary). What a version
 /// records as the member who recorded it (ADR-0028).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -86,6 +99,12 @@ impl AccountId {
 
     pub fn as_uuid(&self) -> Uuid {
         self.0
+    }
+}
+
+impl fmt::Display for AccountId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
     }
 }
 

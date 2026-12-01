@@ -156,6 +156,19 @@ Acceptance criteria:
 - Given the household's opening party, when I register an account with it among the
   owners, then it is rejected with a typed error: a system party owns no account but
   its implicit account (ADR-0055).
+- Given members Alex and Sam, when I register an account owned by both, split
+  equally, then each owns exactly 1/2. (Split equally always gives exact fractions,
+  e.g. 1/3 each for three owners.)
+- Given no institution "Example Bank", when I register it from the account's
+  institution picker, then it exists as a party of kind institution and is the
+  account's institution.
+- Given no counterparty "Example Bank", when I register it as an institution from the
+  owner picker of a loan account, then it is registered as in S-002 and is an owner of
+  the account.
+- Given no member "Sam", when I add Sam from the account's owner picker, then Sam is a
+  member as in S-001 and an owner of the account.
+- Given an account half entered, when I start registering a party from a picker and
+  cancel, then the account keeps what I entered.
 
 ### S-004: Record an opening balance
 

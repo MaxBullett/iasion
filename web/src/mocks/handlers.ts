@@ -2,10 +2,12 @@
 // the reference household's (fixtures/README.md), written by hand.
 import { http, HttpResponse } from 'msw'
 import type {
+  Account,
   Counterparty,
   FirstSetup,
   FirstSetupDone,
   Member,
+  NewAccount,
   NewCounterparty,
   NewMember,
   Problem,
@@ -138,4 +140,60 @@ export function registerCounterpartyProblemHandler(baseUrl: string, body: Proble
 
 export function registerCounterpartyUnreachableHandler(baseUrl: string) {
   return http.post(`${baseUrl}/api/counterparties`, () => HttpResponse.error())
+}
+
+/** Example Bank, the reference household's institution (fixtures/README.md). */
+export const exampleBank: Counterparty = {
+  id: '019acb3e-0000-7000-9000-000000000003',
+  name: 'Example Bank',
+  party_kind: 'institution',
+}
+
+/** The reference household's accounts, in the order they were registered. */
+export const householdAccounts: Account[] = [
+  {
+    id: '019acb3e-0000-7000-a000-000000000001',
+    name: 'Joint current account',
+    owners: [
+      { party: householdMembers[0]!.id, name: 'Alex', share: { numerator: 1, denominator: 2 } },
+      { party: householdMembers[1]!.id, name: 'Sam', share: { numerator: 1, denominator: 2 } },
+    ],
+    institution: { party: exampleBank.id, name: 'Example Bank' },
+    units: ['EUR'],
+  },
+  {
+    id: '019acb3e-0000-7000-a000-000000000002',
+    name: "Alex's cash wallet",
+    owners: [
+      { party: householdMembers[0]!.id, name: 'Alex', share: { numerator: 1, denominator: 1 } },
+    ],
+    institution: null,
+    units: ['EUR'],
+  },
+]
+
+export function accountsHandler(baseUrl: string, accounts: Account[] = householdAccounts) {
+  return http.get<never, never, Account[]>(`${baseUrl}/api/accounts`, () =>
+    HttpResponse.json(accounts),
+  )
+}
+
+export function accountsProblemHandler(baseUrl: string, body: Problem) {
+  return http.get<never, never, Problem>(`${baseUrl}/api/accounts`, () => problem(body))
+}
+
+/** Registering succeeds with the joint account; `received` sees each request body. */
+export function registerAccountHandler(baseUrl: string, received?: (body: NewAccount) => void) {
+  return http.post<never, NewAccount, Account>(`${baseUrl}/api/accounts`, async ({ request }) => {
+    received?.(await request.json())
+    return HttpResponse.json(householdAccounts[0]!, { status: 201 })
+  })
+}
+
+export function registerAccountProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<never, NewAccount, Problem>(`${baseUrl}/api/accounts`, () => problem(body))
+}
+
+export function registerAccountUnreachableHandler(baseUrl: string) {
+  return http.post(`${baseUrl}/api/accounts`, () => HttpResponse.error())
 }

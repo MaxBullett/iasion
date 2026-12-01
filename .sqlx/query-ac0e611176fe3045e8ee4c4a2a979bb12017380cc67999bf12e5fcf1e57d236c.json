@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, current.version,\n                  current.recorded_at AS \"recorded_at: jiff_sqlx::Timestamp\", current.recorded_by,\n                  o.party, o.numerator, o.denominator\n           FROM ledger.accounts a\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM ledger.account_versions v\n               WHERE v.account_id = a.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.account_owners o\n             ON o.account_id = a.id AND o.version = current.version\n           WHERE a.implicit_for = $1\n           ORDER BY a.id, o.party",
+  "query": "SELECT a.id, current.version AS \"version!\", current.name AS \"name?\",\n                  current.institution AS \"institution?\",\n                  current.recorded_at AS \"recorded_at!: jiff_sqlx::Timestamp\",\n                  current.recorded_by AS \"recorded_by!\",\n                  o.party, o.numerator, o.denominator\n           FROM ledger.accounts a\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids, name, institution\n               FROM ledger.account_versions v\n               WHERE v.account_id = a.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.account_owners o\n             ON o.account_id = a.id AND o.version = current.version\n           WHERE a.implicit_for = $1\n           ORDER BY a.id, o.party",
   "describe": {
     "columns": [
       {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "version",
+        "name": "version!",
         "type_info": "Int4",
         "origin": {
           "Table": {
@@ -27,7 +27,29 @@
       },
       {
         "ordinal": 2,
-        "name": "recorded_at: jiff_sqlx::Timestamp",
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "institution?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "institution"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_at!: jiff_sqlx::Timestamp",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -37,8 +59,8 @@
         }
       },
       {
-        "ordinal": 3,
-        "name": "recorded_by",
+        "ordinal": 5,
+        "name": "recorded_by!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -48,7 +70,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "party",
         "type_info": "Uuid",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "numerator",
         "type_info": "Int8",
         "origin": {
@@ -70,7 +92,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "denominator",
         "type_info": "Int8",
         "origin": {
@@ -89,6 +111,8 @@
     "nullable": [
       false,
       false,
+      true,
+      true,
       false,
       false,
       false,
@@ -96,5 +120,5 @@
       false
     ]
   },
-  "hash": "36f83c035606404ed83343668a88b4b738c14e9f6934208b02ae864e013da41f"
+  "hash": "ac0e611176fe3045e8ee4c4a2a979bb12017380cc67999bf12e5fcf1e57d236c"
 }

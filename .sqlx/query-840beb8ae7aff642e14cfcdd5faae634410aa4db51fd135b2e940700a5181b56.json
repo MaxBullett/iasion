@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id, current.version AS \"version!\", current.name AS \"name?\",\n                  current.institution AS \"institution?\",\n                  current.recorded_at AS \"recorded_at!: jiff_sqlx::Timestamp\",\n                  current.recorded_by AS \"recorded_by!\",\n                  o.party, o.numerator, o.denominator\n           FROM ledger.accounts a\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids, name, institution\n               FROM ledger.account_versions v\n               WHERE v.account_id = a.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.account_owners o\n             ON o.account_id = a.id AND o.version = current.version\n           WHERE a.implicit_for IS NULL\n           ORDER BY a.id, o.party",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "institution?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "institution"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recorded_by!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_versions",
+            "name": "recorded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "party",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_owners",
+            "name": "party"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "numerator",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_owners",
+            "name": "numerator"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "denominator",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ledger.account_owners",
+            "name": "denominator"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "840beb8ae7aff642e14cfcdd5faae634410aa4db51fd135b2e940700a5181b56"
+}
