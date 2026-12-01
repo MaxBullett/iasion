@@ -154,8 +154,9 @@ Acceptance criteria:
 - Given a name that is empty after trimming, then registering the account is rejected
   (ADR-0055).
 - Given the household's opening party, when I register an account with it among the
-  owners, then it is rejected with a typed error: a system party owns no account but
-  its implicit account (ADR-0055).
+  owners, then it is rejected with the same typed error as any owner that is not a
+  member: a system party owns no account but its implicit account (ADR-0055,
+  ADR-0056).
 - Given members Alex and Sam, when I register an account owned by both, split
   equally, then each owns exactly 1/2. (Split equally always gives exact fractions,
   e.g. 1/3 each for three owners.)

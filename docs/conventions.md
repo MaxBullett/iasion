@@ -49,7 +49,8 @@ to avoid guessing.
 - Invariants are enforced by the aggregate that owns them:
   - Transaction: flows net to zero per unit.
   - Account: ownership shares are exact fractions that sum to exactly 1 (ADR-0019);
-    at most one non-void opening balance (ADR-0015).
+    the owners of a registered account are members (ADR-0023, ADR-0056); at most one
+    non-void opening balance, none on an implicit account (ADR-0015, ADR-0056).
   - Contract: state is derived from terms plus lifecycle events.
 - Facts are append-only. Each fact has a stable ID and versions over recorded time; a
   correction is a new version, voiding is a final version marking it void. The

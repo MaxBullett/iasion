@@ -14,6 +14,9 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Account:** a container holding positions, owned by one or more parties. Optionally
   held at an institution: a bank account is, a physical cash wallet or a self-custodied
   crypto wallet is not.
+- **Registered account:** an account a member registers, with a name, owners and an
+  optional institution: every account but an implicit one. Owned by members only, so
+  always a household account (ADR-0055, ADR-0056).
 - **Institution:** the party an account is held at, if any. Always of kind institution
   (ADR-0027).
 - **Ownership share:** a party's fractional ownership of an account, stored as an exact
