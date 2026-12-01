@@ -16,14 +16,15 @@ to members.
 
 - **Account:** ownership shares are exact fractions summing to 1 (ADR-0019), each owner
   named once, each share's denominator storable in a signed 64-bit integer (ADR-0033,
-  decision 12); owners on one side of the boundary (ADR-0023), no system party among
-  the owners of a registered account (ADR-0055); an institution, if any, of kind
-  institution (ADR-0027); at most one non-void opening balance (ADR-0015); one
-  checkpoint per date (ADR-0030).
+  decision 12); the owners of a registered account all members (ADR-0023, ADR-0056),
+  which leaves no system party among them (ADR-0055); an institution, if any, of kind
+  institution (ADR-0027); at most one non-void opening balance, and none on an
+  implicit account (ADR-0015, ADR-0056); one checkpoint per date (ADR-0030).
 - **Opening balance:** one fact whose checkpoint and transaction are written together
   (ADR-0011, ADR-0015).
-- **Transaction:** flows net to zero per unit (ADR-0013); flows dated after the account's
-  opening balance and not after today (ADR-0014, ADR-0015, ADR-0030).
+- **Transaction:** flows net to zero per unit (ADR-0013); flows on registered accounts
+  dated after the account's opening balance (ADR-0014, ADR-0015, ADR-0056); flows not
+  after today (ADR-0030).
 - **Checkpoint:** an end-of-day balance (ADR-0014).
 
 Every party outside the boundary gets one implicit account, owned by it alone with a

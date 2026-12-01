@@ -31,10 +31,10 @@ What enforces what:
   never crosses the boundary and never changes kind to or from system (ADR-0025).
 - **Access:** a login identity maps to one member; a household keeps at least one
   login identity (ADR-0024, ADR-0026).
-- **Ledger:** the Account keeps its ownership shares summing to 1, its owners on one
-  side of the boundary, its institution of kind institution, at most one non-void
-  opening balance and one checkpoint per date (ADR-0015, ADR-0019, ADR-0023,
-  ADR-0027, ADR-0030). The Transaction nets to zero per unit (ADR-0013). Flow dates
+- **Ledger:** the Account keeps its ownership shares summing to 1, its owners members
+  unless it is an implicit account, its institution of kind institution, at most one
+  non-void opening balance, none on an implicit account, and one checkpoint per date
+  (ADR-0015, ADR-0019, ADR-0023, ADR-0027, ADR-0030, ADR-0056). The Transaction nets to zero per unit (ADR-0013). Flow dates
   respect the opening balance and today (ADR-0014, ADR-0015, ADR-0030).
 - **Classification:** purpose names are unique (ADR-0029); a purpose attaches only to
   a flow that can carry one, as Ledger says (ADR-0016).
