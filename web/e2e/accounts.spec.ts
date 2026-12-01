@@ -1,7 +1,8 @@
 // S-003: registering accounts, with their owners, shares and institution, and creating
 // members, counterparties and institutions from the pickers (ADR-0019, ADR-0023,
 // ADR-0027, ADR-0055). Owners are all members or all counterparties, so the form asks
-// whose account it is first. Each test sets up its own household (ADR-0047).
+// whose account it is first. Owners and the institution are chosen in comboboxes, whose
+// last option creates a new party. Each test sets up its own household (ADR-0047).
 import type { APIRequestContext, Page } from '@playwright/test'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
@@ -25,12 +26,37 @@ function accounts(page: Page) {
   return page.getByRole('list', { name: 'Accounts' }).getByRole('listitem')
 }
 
-function owner(page: Page, name: string) {
-  return form(page).getByRole('group', { name: 'Owners' }).getByRole('checkbox', { name })
+function owners(page: Page) {
+  return form(page).getByRole('combobox', { name: 'Owners' })
 }
 
 function institution(page: Page) {
   return form(page).getByRole('combobox', { name: 'Institution' })
+}
+
+/** The options a combobox shows. */
+function options(page: Page) {
+  return page.getByRole('listbox').getByRole('option')
+}
+
+/** Chooses an owner by typing part of the name and picking the option. */
+async function addOwner(page: Page, name: string) {
+  await owners(page).fill(name.slice(0, 2))
+  await options(page)
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .click()
+}
+
+/** An owner chosen so far, shown with its button to remove it. */
+function chosen(page: Page, name: string) {
+  return form(page).getByRole('button', { name: `Remove ${name}` })
+}
+
+async function chooseInstitution(page: Page, name: string) {
+  await institution(page).fill(name.slice(0, 2))
+  await options(page)
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .click()
 }
 
 function share(page: Page, name: string) {
@@ -58,9 +84,9 @@ async function submit(page: Page, button = 'Register') {
 
 async function registerJoint(page: Page) {
   await form(page).getByRole('textbox', { name: 'Name' }).fill('Joint current account')
-  await owner(page, 'Alex').check()
-  await owner(page, 'Sam').check()
-  await institution(page).selectOption({ label: 'Example Bank' })
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
+  await chooseInstitution(page, 'Example Bank')
   await submit(page)
 }
 
@@ -90,15 +116,58 @@ test('starts with a household account, no owner chosen, split equally, at no ins
 
   await expect(whose.getByRole('radio', { name: 'Household' })).toBeChecked()
   await expect(whose.getByRole('radio', { name: 'Counterparty' })).not.toBeChecked()
-  await expect(owner(page, 'Alex')).not.toBeChecked()
-  await expect(owner(page, 'Sam')).not.toBeChecked()
+  await expect(owners(page)).toHaveValue('')
+  await expect(form(page).getByRole('button', { name: /^Remove / })).toHaveCount(0)
   await expect(
     form(page).getByRole('radiogroup', { name: 'Shares' }).getByRole('radio', {
       name: 'Split equally',
     }),
   ).toBeChecked()
   await expect(institution(page)).toHaveValue('')
-  await expect(institution(page).locator('option:checked')).toHaveText('None')
+})
+
+test('offers the members as owners, filtered by what is typed, and a new member last', async ({
+  page,
+  request,
+}) => {
+  await addSam(request)
+  await page.goto('/')
+
+  await owners(page).click()
+  await expect(options(page)).toHaveText(['Alex', 'Sam', 'New member…'])
+
+  await owners(page).fill('sa')
+  await expect(options(page)).toHaveText(['Sam', 'New member…'])
+
+  await options(page).first().click()
+  await expect(chosen(page, 'Sam')).toBeVisible()
+  await owners(page).click()
+  await expect(options(page)).toHaveText(['Alex', 'New member…'])
+})
+
+test('chooses owners with the keyboard and removes the last with Backspace', async ({
+  page,
+  request,
+}) => {
+  await addSam(request)
+  await page.goto('/')
+
+  await owners(page).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(owners(page)).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Enter')
+  await expect(chosen(page, 'Alex')).toBeVisible()
+  await page.keyboard.type('sa')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(chosen(page, 'Sam')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(owners(page)).toHaveAttribute('aria-expanded', 'false')
+
+  await page.keyboard.press('Backspace')
+
+  await expect(chosen(page, 'Sam')).toHaveCount(0)
+  await expect(chosen(page, 'Alex')).toBeVisible()
 })
 
 test('registers a joint current account at a bank, half each', async ({ page, request }) => {
@@ -112,8 +181,7 @@ test('registers a joint current account at a bank, half each', async ({ page, re
     /^Joint current account\s*Example Bank\s*Alex 50% · Sam 50%$/,
   ])
   await expect(form(page).getByRole('textbox', { name: 'Name' })).toHaveValue('')
-  await expect(owner(page, 'Alex')).not.toBeChecked()
-  await expect(owner(page, 'Sam')).not.toBeChecked()
+  await expect(form(page).getByRole('button', { name: /^Remove / })).toHaveCount(0)
   await expect(institution(page)).toHaveValue('')
 })
 
@@ -121,10 +189,10 @@ test('shows the equal split as it is chosen', async ({ page, request }) => {
   await addSam(request)
   await page.goto('/')
 
-  await owner(page, 'Alex').check()
+  await addOwner(page, 'Alex')
   await expect(form(page).getByText('100% allocated')).toBeVisible()
 
-  await owner(page, 'Sam').check()
+  await addOwner(page, 'Sam')
   await expect(form(page).getByText('100% allocated')).toBeVisible()
   await expect(share(page, 'Alex')).toHaveCount(0)
 })
@@ -134,8 +202,8 @@ test('registers custom shares of a third and two thirds', async ({ page, request
   await page.goto('/')
 
   await form(page).getByRole('textbox', { name: 'Name' }).fill('Joint savings')
-  await owner(page, 'Alex').check()
-  await owner(page, 'Sam').check()
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
   await form(page).getByRole('radio', { name: 'Custom' }).check()
   await share(page, 'Alex').fill('1/3')
   await share(page, 'Sam').fill('2/3')
@@ -153,8 +221,8 @@ test('shows what is left, and names the sum when the shares do not add up', asyn
   await page.goto('/')
 
   await form(page).getByRole('textbox', { name: 'Name' }).fill('Joint savings')
-  await owner(page, 'Alex').check()
-  await owner(page, 'Sam').check()
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
   await form(page).getByRole('radio', { name: 'Custom' }).check()
   await share(page, 'Alex').fill('50')
   await share(page, 'Sam').fill('33.3')
@@ -166,11 +234,26 @@ test('shows what is left, and names the sum when the shares do not add up', asyn
   await expect(share(page, 'Sam')).toHaveValue('33.3')
 })
 
+test('names a remainder or an excess too small for one decimal', async ({ page, request }) => {
+  await addSam(request)
+  await page.goto('/')
+
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
+  await form(page).getByRole('radio', { name: 'Custom' }).check()
+  await share(page, 'Alex').fill('50')
+  await share(page, 'Sam').fill('49.96')
+  await expect(form(page).getByText('0.04% left')).toBeVisible()
+
+  await share(page, 'Sam').fill('50.0001')
+  await expect(form(page).getByText('0.0001% too much')).toBeVisible()
+})
+
 test('registers a cash wallet with no institution and one owner', async ({ page }) => {
   await page.goto('/')
 
   await form(page).getByRole('textbox', { name: 'Name' }).fill("Alex's cash wallet")
-  await owner(page, 'Alex').check()
+  await addOwner(page, 'Alex')
   await submit(page)
 
   await expect(accounts(page)).toHaveText([/^Alex's cash wallet\s*Alex 100%$/])
@@ -203,11 +286,11 @@ test('rejects an empty name and keeps the owners', async ({ page }) => {
   await page.goto('/')
 
   await form(page).getByRole('textbox', { name: 'Name' }).fill('   ')
-  await owner(page, 'Alex').check()
+  await addOwner(page, 'Alex')
   await submit(page)
 
   await expect(form(page).getByText('Enter a name.')).toBeVisible()
-  await expect(owner(page, 'Alex')).toBeChecked()
+  await expect(chosen(page, 'Alex')).toBeVisible()
   await expect(accounts(page)).toHaveCount(0)
 })
 
@@ -218,11 +301,11 @@ test('warns about a name that exists, and registers it anyway when asked', async
   await addSam(request)
   await page.goto('/')
   await form(page).getByRole('textbox', { name: 'Name' }).fill('Current account')
-  await owner(page, 'Alex').check()
+  await addOwner(page, 'Alex')
   await submit(page)
 
   await form(page).getByRole('textbox', { name: 'Name' }).fill(' current account')
-  await owner(page, 'Sam').check()
+  await addOwner(page, 'Sam')
   await submit(page)
 
   await expect(
@@ -242,41 +325,62 @@ test('warns about a name that exists, and registers it anyway when asked', async
 
 // --- Owners outside the household -------------------------------------------------
 
-test('registers an account owned by a counterparty', async ({ page, request }) => {
-  await create(request, '/api/counterparties', { name: 'Robin', party_kind: 'natural_person' })
+test('registers a loan account owned by a bank', async ({ page, request }) => {
   await addBank(request)
   await page.goto('/')
 
-  await form(page).getByRole('textbox', { name: 'Name' }).fill("Robin's rent account")
+  await form(page).getByRole('textbox', { name: 'Name' }).fill('Mortgage loan')
   await form(page).getByRole('radio', { name: 'Counterparty' }).check()
-  await expect(form(page).getByRole('group', { name: 'Owners' })).toHaveCount(0)
-  await form(page).getByRole('combobox', { name: 'Counterparty' }).selectOption({ label: 'Robin' })
-  await form(page).getByRole('button', { name: 'Add owner' }).click()
-  await institution(page).selectOption({ label: 'Example Bank' })
+  await addOwner(page, 'Example Bank')
+  await chooseInstitution(page, 'Example Bank')
   await submit(page)
 
-  await expect(accounts(page)).toHaveText([/^Robin's rent account\s*Example Bank\s*Robin 100%$/])
+  await expect(accounts(page)).toHaveText([/^Mortgage loan\s*Example Bank\s*Example Bank 100%$/])
 })
 
-test('removes a counterparty from the owners', async ({ page, request }) => {
-  await create(request, '/api/counterparties', { name: 'Robin', party_kind: 'natural_person' })
+test('offers counterparties, not members, as owners of a counterparty account', async ({
+  page,
+  request,
+}) => {
+  await addBank(request)
+  await create(request, '/api/counterparties', { name: 'ACME GmbH', party_kind: 'legal_entity' })
+  await page.goto('/')
+  await addOwner(page, 'Alex')
+
+  await form(page).getByRole('radio', { name: 'Counterparty' }).check()
+  await owners(page).click()
+
+  await expect(options(page)).toHaveText(['Example Bank', 'ACME GmbH', 'New counterparty…'])
+  await expect(chosen(page, 'Alex')).toHaveCount(0)
+})
+
+test('removes an owner', async ({ page, request }) => {
+  await addBank(request)
   await page.goto('/')
 
   await form(page).getByRole('radio', { name: 'Counterparty' }).check()
-  await form(page).getByRole('combobox', { name: 'Counterparty' }).selectOption({ label: 'Robin' })
-  await form(page).getByRole('button', { name: 'Add owner' }).click()
-  await form(page).getByRole('button', { name: 'Remove Robin' }).click()
+  await addOwner(page, 'Example Bank')
+  await chosen(page, 'Example Bank').click()
 
-  await expect(form(page).getByRole('button', { name: 'Remove Robin' })).toHaveCount(0)
+  await expect(chosen(page, 'Example Bank')).toHaveCount(0)
   await expect(form(page).getByText('100% left')).toBeVisible()
 })
 
-test('offers only institutions as the institution', async ({ page, request }) => {
+test('offers only institutions as the institution, and none to clear it', async ({
+  page,
+  request,
+}) => {
   await addBank(request)
   await create(request, '/api/counterparties', { name: 'ACME GmbH', party_kind: 'legal_entity' })
   await page.goto('/')
 
-  await expect(institution(page).locator('option')).toHaveText(['None', 'Example Bank'])
+  await institution(page).click()
+  await expect(options(page)).toHaveText(['Example Bank', 'New institution…'])
+
+  await chooseInstitution(page, 'Example Bank')
+  await expect(institution(page)).toHaveValue('Example Bank')
+  await form(page).getByRole('button', { name: 'Clear institution' }).click()
+  await expect(institution(page)).toHaveValue('')
 })
 
 // --- Creating parties from the pickers --------------------------------------------
@@ -284,19 +388,20 @@ test('offers only institutions as the institution', async ({ page, request }) =>
 test('registers a new institution from the picker and chooses it', async ({ page }) => {
   await page.goto('/')
   await form(page).getByRole('textbox', { name: 'Name' }).fill("Alex's current account")
-  await owner(page, 'Alex').check()
+  await addOwner(page, 'Alex')
 
-  await form(page).getByRole('button', { name: 'New institution' }).click()
+  await institution(page).fill('Example Bank')
+  await options(page).filter({ hasText: 'New institution…' }).click()
   const bank = dialog(page, 'New institution')
-  await bank.getByRole('textbox', { name: 'Name' }).fill('Example Bank')
+  await expect(bank.getByRole('textbox', { name: 'Name' })).toHaveValue('Example Bank')
   await bank.getByRole('button', { name: 'Register', exact: true }).click()
 
   await expect(bank).toBeHidden()
-  await expect(institution(page).locator('option:checked')).toHaveText('Example Bank')
+  await expect(institution(page)).toHaveValue('Example Bank')
   await expect(form(page).getByRole('textbox', { name: 'Name' })).toHaveValue(
     "Alex's current account",
   )
-  await expect(owner(page, 'Alex')).toBeChecked()
+  await expect(chosen(page, 'Alex')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Counterparties' }).getByRole('listitem')).toHaveText(
     [/^Example Bank\s*Institution$/],
   )
@@ -309,38 +414,42 @@ test('registers a new counterparty from the owner picker and makes it an owner',
   page,
 }) => {
   await page.goto('/')
-  await form(page).getByRole('textbox', { name: 'Name' }).fill("Robin's rent account")
+  await form(page).getByRole('textbox', { name: 'Name' }).fill('Mortgage loan')
   await form(page).getByRole('radio', { name: 'Counterparty' }).check()
 
-  await form(page).getByRole('button', { name: 'New counterparty' }).click()
-  const robin = dialog(page, 'New counterparty')
-  await robin.getByRole('textbox', { name: 'Name' }).fill('Robin')
-  await robin.getByRole('radio', { name: 'Natural person' }).check()
-  await robin.getByRole('button', { name: 'Register', exact: true }).click()
+  await owners(page).click()
+  await options(page).filter({ hasText: 'New counterparty…' }).click()
+  const bank = dialog(page, 'New counterparty')
+  await expect(bank.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+  await bank.getByRole('textbox', { name: 'Name' }).fill('Example Bank')
+  await bank.getByRole('radio', { name: 'Institution' }).check()
+  await bank.getByRole('button', { name: 'Register', exact: true }).click()
 
-  await expect(robin).toBeHidden()
-  await expect(form(page).getByRole('button', { name: 'Remove Robin' })).toBeVisible()
+  await expect(bank).toBeHidden()
+  await expect(chosen(page, 'Example Bank')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Counterparties' }).getByRole('listitem')).toHaveText(
-    [/^Robin\s*Natural person$/],
+    [/^Example Bank\s*Institution$/],
   )
 
   await submit(page)
-  await expect(accounts(page)).toHaveText([/^Robin's rent account\s*Robin 100%$/])
+  await expect(accounts(page)).toHaveText([/^Mortgage loan\s*Example Bank 100%$/])
 })
 
 test('adds a new member from the owner picker and makes them an owner', async ({ page }) => {
   await page.goto('/')
   await form(page).getByRole('textbox', { name: 'Name' }).fill('Joint current account')
-  await owner(page, 'Alex').check()
+  await addOwner(page, 'Alex')
 
-  await form(page).getByRole('button', { name: 'New member' }).click()
+  await owners(page).fill('Sam')
+  await expect(options(page)).toHaveText(['New member…'])
+  await options(page).first().click()
   const sam = dialog(page, 'New member')
-  await sam.getByRole('textbox', { name: 'Name' }).fill('Sam')
+  await expect(sam.getByRole('textbox', { name: 'Name' })).toHaveValue('Sam')
   await sam.getByRole('button', { name: 'Add', exact: true }).click()
 
   await expect(sam).toBeHidden()
-  await expect(owner(page, 'Sam')).toBeChecked()
-  await expect(owner(page, 'Alex')).toBeChecked()
+  await expect(chosen(page, 'Alex')).toBeVisible()
+  await expect(chosen(page, 'Sam')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Members' }).getByRole('listitem')).toHaveText([
     'Alex',
     'Sam',
@@ -354,9 +463,9 @@ test('warns in the dialog about a name that exists, as the forms do', async ({ p
   await addBank(request)
   await page.goto('/')
 
-  await form(page).getByRole('button', { name: 'New institution' }).click()
+  await institution(page).fill('example bank')
+  await options(page).filter({ hasText: 'New institution…' }).click()
   const bank = dialog(page, 'New institution')
-  await bank.getByRole('textbox', { name: 'Name' }).fill('example bank')
   await bank.getByRole('button', { name: 'Register', exact: true }).click()
 
   await expect(
@@ -368,11 +477,12 @@ test('cancelling a dialog keeps the account as entered', async ({ page, request 
   await addBank(request)
   await page.goto('/')
   await form(page).getByRole('textbox', { name: 'Name' }).fill("Alex's current account")
-  await owner(page, 'Alex').check()
-  await institution(page).selectOption({ label: 'Example Bank' })
+  await addOwner(page, 'Alex')
+  await chooseInstitution(page, 'Example Bank')
 
   for (const close of ['Cancel', 'Escape'] as const) {
-    await form(page).getByRole('button', { name: 'New institution' }).click()
+    await institution(page).click()
+    await options(page).filter({ hasText: 'New institution…' }).click()
     const bank = dialog(page, 'New institution')
     await bank.getByRole('textbox', { name: 'Name' }).fill('Another bank')
     if (close === 'Cancel') await bank.getByRole('button', { name: 'Cancel' }).click()
@@ -382,21 +492,22 @@ test('cancelling a dialog keeps the account as entered', async ({ page, request 
     await expect(form(page).getByRole('textbox', { name: 'Name' })).toHaveValue(
       "Alex's current account",
     )
-    await expect(owner(page, 'Alex')).toBeChecked()
-    await expect(institution(page).locator('option:checked')).toHaveText('Example Bank')
+    await expect(chosen(page, 'Alex')).toBeVisible()
+    await expect(institution(page)).toHaveValue('Example Bank')
   }
-  await expect(institution(page).locator('option')).toHaveText(['None', 'Example Bank'])
+  await institution(page).click()
+  await expect(options(page)).toHaveText(['Example Bank', 'New institution…'])
 })
 
-test('returns focus to the button that opened the dialog', async ({ page }) => {
+test('returns focus to the combobox that opened the dialog', async ({ page }) => {
   await page.goto('/')
-  const opener = form(page).getByRole('button', { name: 'New institution' })
 
-  await opener.click()
+  await institution(page).click()
+  await options(page).filter({ hasText: 'New institution…' }).click()
   await expect(dialog(page, 'New institution').getByRole('textbox', { name: 'Name' })).toBeFocused()
   await page.keyboard.press('Escape')
 
-  await expect(opener).toBeFocused()
+  await expect(institution(page)).toBeFocused()
 })
 
 // --- Layout -----------------------------------------------------------------------
@@ -416,7 +527,8 @@ test('fits a dialog in the window at phone width', async ({ page }) => {
   await page.goto('/')
 
   await form(page).getByRole('radio', { name: 'Counterparty' }).check()
-  await form(page).getByRole('button', { name: 'New counterparty' }).click()
+  await owners(page).click()
+  await options(page).filter({ hasText: 'New counterparty…' }).click()
   const box = await dialog(page, 'New counterparty').boundingBox()
 
   expect(box).not.toBeNull()

@@ -62,12 +62,25 @@ describe('equalShares', () => {
 })
 
 describe('percentText', () => {
-  it('shows a share as a percentage with at most one decimal', () => {
+  it('shows a share as a percentage with one decimal at most, as a rule', () => {
     expect(percentText(f(1, 2))).toBe('50%')
     expect(percentText(f(1, 3))).toBe('33.3%')
     expect(percentText(f(2, 3))).toBe('66.7%')
     expect(percentText(f(1, 8))).toBe('12.5%')
     expect(percentText(f(1, 1))).toBe('100%')
+  })
+
+  it('adds decimals, up to four, where one would hide that a share is not 0 or 100%', () => {
+    expect(percentText(f(1, 2500))).toBe('0.04%')
+    expect(percentText(f(1, 3000))).toBe('0.03%')
+    expect(percentText(f(1, 1_000_000))).toBe('0.0001%')
+    expect(percentText(f(2499, 2500))).toBe('99.96%')
+    expect(percentText(f(1999, 2000))).toBe('99.95%')
+  })
+
+  it('says a share is below or above what four decimals can show', () => {
+    expect(percentText(f(1, 10_000_000))).toBe('<0.0001%')
+    expect(percentText(f(9_999_999, 10_000_000))).toBe('>99.9999%')
   })
 })
 
@@ -102,5 +115,11 @@ describe('allocationText', () => {
     expect(allocationText({ kind: 'whole' })).toBe('100% allocated')
     expect(allocationText({ kind: 'short', by: f(1, 8) })).toBe('12.5% left')
     expect(allocationText({ kind: 'over', by: f(2, 25) })).toBe('8% too much')
+  })
+
+  it('names a remainder or an excess too small for one decimal', () => {
+    expect(allocationText(allocation([f(1, 2), f(1249, 2500)]))).toBe('0.04% left')
+    expect(allocationText(allocation([f(1, 2), f(500001, 1000000)]))).toBe('0.0001% too much')
+    expect(allocationText({ kind: 'short', by: f(1, 10_000_000) })).toBe('<0.0001% left')
   })
 })
