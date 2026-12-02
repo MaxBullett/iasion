@@ -72,8 +72,19 @@ function dialog(page: Page, name: string) {
   return page.getByRole('dialog', { name })
 }
 
-/** Registers and waits for the answer, which resets the form after a success. */
+/**
+ * Registers and waits for the answer, which resets the form after a success. The form
+ * asks when to start tracking the account, with no answer chosen (S-004); these tests
+ * are about registering, so "Register" starts tracking later, which leaves the account
+ * without a starting point. "Register anyway" keeps the answer already chosen.
+ */
 async function submit(page: Page, button = 'Register') {
+  if (button === 'Register') {
+    await form(page)
+      .getByRole('radiogroup', { name: 'Start tracking' })
+      .getByRole('radio', { name: 'Later' })
+      .check()
+  }
   const answered = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/accounts') && response.request().method() === 'POST',

@@ -189,10 +189,16 @@ export function accountsProblemHandler(baseUrl: string, body: Problem) {
  * Registering succeeds with the joint account, which has no opening balance yet;
  * `received` sees each request body.
  */
+/**
+ * Registering succeeds and answers the joint current account, with the opening balance
+ * of the starting point sent, if any (S-004). `received` sees each request body.
+ */
 export function registerAccountHandler(baseUrl: string, received?: (body: NewAccount) => void) {
   return http.post<never, NewAccount, Account>(`${baseUrl}/api/accounts`, async ({ request }) => {
-    received?.(await request.json())
-    return HttpResponse.json({ ...householdAccounts[0]!, opening_balance: null }, { status: 201 })
+    const body = await request.json()
+    received?.(body)
+    const opening_balance = body.opening_balance ? openingBalanceOf(body.opening_balance) : null
+    return HttpResponse.json({ ...householdAccounts[0]!, opening_balance }, { status: 201 })
   })
 }
 
@@ -214,6 +220,16 @@ function dayBefore(date: string): string {
   return day.toISOString().slice(0, 10)
 }
 
+/**
+ * The opening balance a starting point records: the balance at the end of the date for
+ * an existing account, EUR 0.00 at the end of the day before for a new one (ADR-0015).
+ */
+function openingBalanceOf(body: OpeningBalanceBody): NonNullable<Account['opening_balance']> {
+  return body.starting_point === 'existing_account'
+    ? { date: body.date, balance: body.balance }
+    : { date: dayBefore(body.opened_on), balance: { amount: '0.00', unit: 'EUR' as const } }
+}
+
 const openingBalancePath = (baseUrl: string) => `${baseUrl}/api/accounts/:id/opening-balance`
 
 /**
@@ -231,11 +247,10 @@ export function recordOpeningBalanceHandler(
       const body = await request.json()
       received?.(body, params.id)
       const account = householdAccounts.find(({ id }) => id === params.id) ?? householdAccounts[1]!
-      const opening_balance =
-        body.starting_point === 'existing_account'
-          ? { date: body.date, balance: body.balance }
-          : { date: dayBefore(body.opened_on), balance: { amount: '0.00', unit: 'EUR' as const } }
-      return HttpResponse.json({ ...account, opening_balance }, { status: 201 })
+      return HttpResponse.json(
+        { ...account, opening_balance: openingBalanceOf(body) },
+        { status: 201 },
+      )
     },
   )
 }

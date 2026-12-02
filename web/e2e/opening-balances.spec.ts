@@ -1,12 +1,14 @@
 // S-004: recording an account's starting point, its opening balance (ADR-0014,
-// ADR-0015, ADR-0030). An account without one shows that it has no starting point, not
-// zero, with a button to record one. The dialog records either an existing account's
-// balance at the end of a date, or a new account opened on a date, which starts at
-// EUR 0.00 at the end of the day before (ADR-0015). Amounts are EUR in whole cents
-// (ADR-0019); no date is after today in the household's time zone (ADR-0030). The
-// instance runs on the real clock, so the tests take today from the session. Each test
-// sets up its own household (ADR-0047), with its accounts registered through the API.
-import type { APIRequestContext, Page } from '@playwright/test'
+// ADR-0015, ADR-0030). The question is when to start tracking the account: from its
+// opening day, which records EUR 0.00 at the end of the day before (ADR-0015), or from
+// a balance at the end of a date. Registering an account asks it too, with "Later" as a
+// third answer; no answer is chosen in advance. An account without a starting point
+// shows that, not zero, with a button that asks the question in a dialog. Amounts are
+// EUR in whole cents (ADR-0019); no date is after today in the household's time zone
+// (ADR-0030). The instance runs on the real clock, so the tests take today from the
+// session. Each test sets up its own household (ADR-0047), with the joint current
+// account and Alex's cash wallet registered through the API, without a starting point.
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
 const joint = 'Joint current account'
@@ -81,20 +83,42 @@ function form(page: Page) {
   return dialog(page).getByRole('form', { name: 'Record starting point' })
 }
 
-function kind(page: Page, name: 'Existing account' | 'New account') {
-  return form(page).getByRole('radiogroup', { name: 'Account' }).getByRole('radio', { name })
+type Answer = 'From its opening day' | 'From a balance' | 'Later'
+
+/** The question "Start tracking" in `within`, the dialog's form unless given. */
+function startTracking(page: Page, within: Locator = form(page)) {
+  return within.getByRole('radiogroup', { name: 'Start tracking' })
 }
 
-function balance(page: Page) {
-  return form(page).getByRole('textbox', { name: 'Balance' })
+function answer(page: Page, name: Answer, within: Locator = form(page)) {
+  return startTracking(page, within).getByRole('radio', { name })
 }
 
-function atTheEndOf(page: Page) {
-  return form(page).getByRole('textbox', { name: 'At the end of' })
+function balance(page: Page, within: Locator = form(page)) {
+  return within.getByRole('textbox', { name: 'Balance' })
 }
 
-function openedOn(page: Page) {
-  return form(page).getByRole('textbox', { name: 'Opened on' })
+function atTheEndOf(page: Page, within: Locator = form(page)) {
+  return within.getByRole('textbox', { name: 'At the end of' })
+}
+
+function openedOn(page: Page, within: Locator = form(page)) {
+  return within.getByRole('textbox', { name: 'Opened on' })
+}
+
+/** What each answer means, shown once it is chosen. */
+const hints = {
+  'From its opening day': 'Starts at EUR 0.00. You add every transaction since it opened.',
+  'From a balance':
+    'Starts at its balance at the end of a day. Transactions before then are left out.',
+  Later: 'It shows no starting point until you record one.',
+} as const satisfies Record<Answer, string>
+
+/** Starts tracking from a balance: `amount` at the end of `date`. */
+async function fromABalance(page: Page, amount: string, date: string, within?: Locator) {
+  await answer(page, 'From a balance', within).check()
+  await balance(page, within).fill(amount)
+  await atTheEndOf(page, within).fill(date)
 }
 
 /** Records and waits for the answer. */
@@ -156,8 +180,7 @@ test("records an existing account's balance at the end of a date", async ({ page
   await page.goto('/')
 
   await recordButton(page, joint).click()
-  await balance(page).fill('2450.00')
-  await atTheEndOf(page).fill('2026-09-30')
+  await fromABalance(page, '2450.00', '2026-09-30')
   await submit(page)
 
   await expect(dialog(page)).toBeHidden()
@@ -166,8 +189,8 @@ test("records an existing account's balance at the end of a date", async ({ page
 })
 
 /**
- * S-004: "Given a new account opened on 2026-10-15, when I record its starting point as
- * "new account", then an opening balance of EUR 0.00 is recorded for the end of
+ * S-004: "Given a new account opened on 2026-10-15, when I start tracking it from its
+ * opening day, then an opening balance of EUR 0.00 is recorded for the end of
  * 2026-10-14 (ADR-0015)."
  */
 test('records a new account as EUR 0.00 at the end of the day before it opened', async ({
@@ -176,7 +199,7 @@ test('records a new account as EUR 0.00 at the end of the day before it opened',
   await page.goto('/')
 
   await recordButton(page, wallet).click()
-  await kind(page, 'New account').check()
+  await answer(page, 'From its opening day').check()
   await openedOn(page).fill('2026-10-15')
   await submit(page)
 
@@ -190,8 +213,7 @@ test('takes a balance typed with thousands separators', async ({ page }) => {
   await page.goto('/')
 
   await recordButton(page, joint).click()
-  await balance(page).fill('2,450.00')
-  await atTheEndOf(page).fill('2026-09-30')
+  await fromABalance(page, '2,450.00', '2026-09-30')
   await submit(page)
 
   await expect(dialog(page)).toBeHidden()
@@ -205,8 +227,7 @@ test('takes a balance typed with thousands separators', async ({ page }) => {
 test('keeps the opening balance after a reload', async ({ page }) => {
   await page.goto('/')
   await recordButton(page, joint).click()
-  await balance(page).fill('2450.00')
-  await atTheEndOf(page).fill('2026-09-30')
+  await fromABalance(page, '2450.00', '2026-09-30')
   await submit(page)
   await expect(dialog(page)).toBeHidden()
 
@@ -219,19 +240,62 @@ test('keeps the opening balance after a reload', async ({ page }) => {
 // --- The dialog --------------------------------------------------------------------
 
 /**
- * docs/design/patterns.md, Entering data: "Defaults: today's date". An existing account
- * is the default; its balance is an amount field (inputmode decimal, EUR suffix) and its
- * date is at most today (ADR-0030).
+ * The dialog asks when to start tracking, from its opening day or from a balance, and
+ * chooses neither: there is no reason to guess. "Later" is closing the dialog, so it
+ * is not an answer here. Until an answer is chosen, nothing else is asked.
  */
-test("starts with an existing account at today's date", async ({ page, request }) => {
-  const now = await today(request)
+test('asks when to start tracking, with no answer chosen', async ({ page }) => {
   await page.goto('/')
 
   await recordButton(page, joint).click()
 
   await expect(form(page)).toBeVisible()
-  await expect(kind(page, 'Existing account')).toBeChecked()
-  await expect(kind(page, 'New account')).not.toBeChecked()
+  await expect(startTracking(page).getByRole('radio')).toHaveText([
+    'From its opening day',
+    'From a balance',
+  ])
+  await expect(answer(page, 'From its opening day')).not.toBeChecked()
+  await expect(answer(page, 'From a balance')).not.toBeChecked()
+  await expect(balance(page)).toHaveCount(0)
+  await expect(atTheEndOf(page)).toHaveCount(0)
+  await expect(openedOn(page)).toHaveCount(0)
+  for (const hint of Object.values(hints)) {
+    await expect(form(page).getByText(hint)).toHaveCount(0)
+  }
+})
+
+/** S-004: "… with no answer chosen for me": the member answers before anything is sent. */
+test('asks for an answer before recording, without sending anything', async ({ page }) => {
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/opening-balance')) sent.push(request.url())
+  })
+  await page.goto('/')
+  await recordButton(page, joint).click()
+
+  await form(page).getByRole('button', { name: 'Record', exact: true }).click()
+
+  await expect(form(page).getByText('Choose when to start tracking.')).toBeVisible()
+  await expect(dialog(page)).toBeVisible()
+  expect(sent).toEqual([])
+})
+
+/**
+ * From a balance: an amount field (inputmode decimal, EUR suffix) and the date it
+ * holds at, today by default and at most today (docs/design/patterns.md, Entering data;
+ * ADR-0030). The hint says what the answer means.
+ */
+test("asks from a balance for the balance at the end of a date, today's by default", async ({
+  page,
+  request,
+}) => {
+  const now = await today(request)
+  await page.goto('/')
+  await recordButton(page, joint).click()
+
+  await answer(page, 'From a balance').check()
+
+  await expect(form(page).getByText(hints['From a balance'])).toBeVisible()
   await expect(balance(page)).toHaveValue('')
   await expect(balance(page)).toHaveAttribute('inputmode', 'decimal')
   await expect(form(page).getByText('EUR', { exact: true })).toBeVisible()
@@ -242,17 +306,21 @@ test("starts with an existing account at today's date", async ({ page, request }
 })
 
 /**
- * S-004: an existing account is recorded with its balance at the end of a date, a new
- * one with the date it opened (ADR-0015). The toggle switches between the two. "Opened
- * on" defaults to today and goes up to tomorrow: the day before is at most today.
+ * From its opening day: the day it opened, today by default and tomorrow at the
+ * latest, since the day before is at most today (ADR-0015, ADR-0030). Switching
+ * answers switches what is asked, and the hint with it.
  */
-test('switches between an existing and a new account', async ({ page, request }) => {
+test('asks from its opening day for the day it opened, and switches answers', async ({
+  page,
+  request,
+}) => {
   const now = await today(request)
   await page.goto('/')
   await recordButton(page, joint).click()
 
-  await kind(page, 'New account').check()
+  await answer(page, 'From its opening day').check()
 
+  await expect(form(page).getByText(hints['From its opening day'])).toBeVisible()
   await expect(openedOn(page)).toBeVisible()
   await expect(openedOn(page)).toHaveAttribute('type', 'date')
   await expect(openedOn(page)).toHaveValue(now)
@@ -260,8 +328,10 @@ test('switches between an existing and a new account', async ({ page, request })
   await expect(balance(page)).toHaveCount(0)
   await expect(atTheEndOf(page)).toHaveCount(0)
 
-  await kind(page, 'Existing account').check()
+  await answer(page, 'From a balance').check()
 
+  await expect(form(page).getByText(hints['From a balance'])).toBeVisible()
+  await expect(form(page).getByText(hints['From its opening day'])).toHaveCount(0)
   await expect(balance(page)).toBeVisible()
   await expect(atTheEndOf(page)).toBeVisible()
   await expect(openedOn(page)).toHaveCount(0)
@@ -275,8 +345,7 @@ test('rejects a balance that is not in whole cents at the balance field', async 
   await page.goto('/')
   await recordButton(page, joint).click()
 
-  await balance(page).fill('2450.005')
-  await atTheEndOf(page).fill('2026-09-30')
+  await fromABalance(page, '2450.005', '2026-09-30')
   await submit(page)
 
   await expect(
@@ -296,6 +365,7 @@ test('rejects a balance that is not an amount without sending it', async ({ page
   await page.goto('/')
   await recordButton(page, joint).click()
 
+  await answer(page, 'From a balance').check()
   await balance(page).fill('about 2k')
   await form(page).getByRole('button', { name: 'Record', exact: true }).click()
 
@@ -313,8 +383,7 @@ test('rejects a date after today at the date field', async ({ page, request }) =
   await page.goto('/')
   await recordButton(page, joint).click()
 
-  await balance(page).fill('2450.00')
-  await atTheEndOf(page).fill(later)
+  await fromABalance(page, '2450.00', later)
   await submit(page)
 
   await expect(form(page).getByText('Choose today or an earlier date.')).toBeVisible()
@@ -332,7 +401,7 @@ test('rejects an opening day after tomorrow at the opened-on field', async ({ pa
   await page.goto('/')
   await recordButton(page, joint).click()
 
-  await kind(page, 'New account').check()
+  await answer(page, 'From its opening day').check()
   await openedOn(page).fill(later)
   await submit(page)
 
@@ -347,8 +416,7 @@ test('cancelling the dialog records nothing', async ({ page }) => {
 
   for (const close of ['Cancel', 'Escape'] as const) {
     await recordButton(page, joint).click()
-    await balance(page).fill('2450.00')
-    await atTheEndOf(page).fill('2026-09-30')
+    await fromABalance(page, '2450.00', '2026-09-30')
     if (close === 'Cancel') await form(page).getByRole('button', { name: 'Cancel' }).click()
     else await page.keyboard.press('Escape')
 
@@ -361,19 +429,180 @@ test('cancelling the dialog records nothing', async ({ page }) => {
   await expectNoStartingPoint(page, joint)
 })
 
-/** docs/design/patterns.md, Entering data: a dialog that opens afresh starts from the defaults. */
+/** A dialog that opens afresh asks afresh: no answer chosen, nothing entered. */
 test('opens afresh after it was cancelled', async ({ page, request }) => {
   const now = await today(request)
   await page.goto('/')
   await recordButton(page, joint).click()
-  await kind(page, 'New account').check()
+  await fromABalance(page, '2450.00', '2026-09-30')
   await form(page).getByRole('button', { name: 'Cancel' }).click()
 
   await recordButton(page, wallet).click()
 
-  await expect(kind(page, 'Existing account')).toBeChecked()
+  await expect(answer(page, 'From a balance')).not.toBeChecked()
+  await expect(answer(page, 'From its opening day')).not.toBeChecked()
+  await answer(page, 'From a balance').check()
   await expect(balance(page)).toHaveValue('')
   await expect(atTheEndOf(page)).toHaveValue(now)
+})
+
+// --- Registering with a starting point ---------------------------------------------
+
+function registerForm(page: Page) {
+  return page.getByRole('form', { name: 'Register an account' })
+}
+
+/** Starts registering "Alex's current account", owned by Alex. */
+async function enterAlexsCurrentAccount(page: Page) {
+  await registerForm(page).getByRole('textbox', { name: 'Name' }).fill("Alex's current account")
+  await registerForm(page).getByRole('combobox', { name: 'Owners' }).fill('Al')
+  await page.getByRole('listbox').getByRole('option', { name: 'Alex', exact: true }).click()
+}
+
+/** Registers and waits for the answer. */
+async function register(page: Page) {
+  const answered = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/accounts') && response.request().method() === 'POST',
+  )
+  await registerForm(page).getByRole('button', { name: 'Register', exact: true }).click()
+  await answered
+}
+
+/**
+ * S-004: "Given I am registering an account, then I am asked when to start tracking
+ * it: from its opening day, from a balance, or later, with no answer chosen for me."
+ */
+test('asks when to start tracking while registering, with no answer chosen', async ({ page }) => {
+  await page.goto('/')
+  const within = registerForm(page)
+
+  await expect(startTracking(page, within).getByRole('radio')).toHaveText([
+    'From its opening day',
+    'From a balance',
+    'Later',
+  ])
+  for (const name of ['From its opening day', 'From a balance', 'Later'] as const) {
+    await expect(answer(page, name, within)).not.toBeChecked()
+  }
+  await expect(balance(page, within)).toHaveCount(0)
+  await expect(atTheEndOf(page, within)).toHaveCount(0)
+  await expect(openedOn(page, within)).toHaveCount(0)
+
+  await answer(page, 'Later', within).check()
+
+  await expect(within.getByText(hints.Later)).toBeVisible()
+  await expect(balance(page, within)).toHaveCount(0)
+  await expect(openedOn(page, within)).toHaveCount(0)
+})
+
+/** S-004: "… with no answer chosen for me": registering waits for an answer. */
+test('asks for an answer before registering, without sending anything', async ({ page }) => {
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/accounts') && request.method() === 'POST') {
+      sent.push(request.url())
+    }
+  })
+  await page.goto('/')
+  await enterAlexsCurrentAccount(page)
+
+  await registerForm(page).getByRole('button', { name: 'Register', exact: true }).click()
+
+  await expect(registerForm(page).getByText('Choose when to start tracking.')).toBeVisible()
+  await expect(registerForm(page).getByRole('textbox', { name: 'Name' })).toHaveValue(
+    "Alex's current account",
+  )
+  expect(sent).toEqual([])
+})
+
+/**
+ * S-004: "Given I register an account and start tracking it from a balance …, then the
+ * account and its opening balance are recorded together." The form then starts afresh,
+ * with no answer chosen.
+ */
+test('registers an account from a balance', async ({ page }) => {
+  await page.goto('/')
+  await enterAlexsCurrentAccount(page)
+
+  await fromABalance(page, '2,450.00', '2026-09-30', registerForm(page))
+  await register(page)
+
+  await expectOpeningBalance(
+    page,
+    "Alex's current account",
+    'Opening balance EUR 2,450.00 at the end of 30 Sep 2026',
+  )
+  await expect(answer(page, 'From a balance', registerForm(page))).not.toBeChecked()
+  await expect(balance(page, registerForm(page))).toHaveCount(0)
+
+  await page.reload()
+  await expectOpeningBalance(
+    page,
+    "Alex's current account",
+    'Opening balance EUR 2,450.00 at the end of 30 Sep 2026',
+  )
+})
+
+/** S-004: "… or from its opening day …": EUR 0.00 at the end of the day before. */
+test('registers an account from its opening day', async ({ page }) => {
+  await page.goto('/')
+  await enterAlexsCurrentAccount(page)
+
+  await answer(page, 'From its opening day', registerForm(page)).check()
+  await openedOn(page, registerForm(page)).fill('2026-10-15')
+  await register(page)
+
+  await expectOpeningBalance(
+    page,
+    "Alex's current account",
+    'Opening balance EUR 0.00 at the end of 14 Oct 2026',
+  )
+})
+
+/**
+ * S-004: "Given I register an account and choose to start tracking it later, then it
+ * is registered without an opening balance."
+ */
+test('registers an account to start later, without a starting point', async ({ page }) => {
+  await page.goto('/')
+  await enterAlexsCurrentAccount(page)
+
+  await answer(page, 'Later', registerForm(page)).check()
+  await register(page)
+
+  await expectNoStartingPoint(page, "Alex's current account")
+})
+
+/**
+ * S-004: "… when the opening balance is rejected, the account is not registered
+ * either." The refusal shows at the field, and everything entered is kept.
+ */
+test('registers nothing when the starting point is rejected, and keeps what was entered', async ({
+  page,
+  request,
+}) => {
+  const later = addDays(await today(request), 30)
+  await page.goto('/')
+  await enterAlexsCurrentAccount(page)
+  const within = registerForm(page)
+
+  await fromABalance(page, '2450.005', '2026-09-30', within)
+  await register(page)
+
+  await expect(within.getByText('Enter the balance in whole cents, like 2450.00.')).toBeVisible()
+  await expect(account(page, "Alex's current account")).toHaveCount(0)
+  await expect(within.getByRole('textbox', { name: 'Name' })).toHaveValue("Alex's current account")
+  await expect(answer(page, 'From a balance', within)).toBeChecked()
+  await expect(balance(page, within)).toHaveValue('2450.005')
+
+  await balance(page, within).fill('2450.00')
+  await atTheEndOf(page, within).fill(later)
+  await register(page)
+
+  await expect(within.getByText('Choose today or an earlier date.')).toBeVisible()
+  await expect(account(page, "Alex's current account")).toHaveCount(0)
+  await expect(atTheEndOf(page, within)).toHaveValue(later)
 })
 
 // --- Layout ------------------------------------------------------------------------
@@ -397,8 +626,7 @@ test('fits the accounts in the window at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/')
   await recordButton(page, joint).click()
-  await balance(page).fill('2450.00')
-  await atTheEndOf(page).fill('2026-09-30')
+  await fromABalance(page, '2450.00', '2026-09-30')
   await submit(page)
   await expect(dialog(page)).toBeHidden()
 

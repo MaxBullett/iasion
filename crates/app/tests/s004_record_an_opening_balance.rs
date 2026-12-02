@@ -6,6 +6,10 @@
 //! here, the accounts list and the derived position say "unknown", never zero. How in
 //! and out shows the opening party's flows is S-013's; here, they do not count.
 //!
+//! Registering an account can record its starting point in the same step: from a
+//! balance, from its opening day, or later (no opening balance). The rules of S-003
+//! for the account itself are in `s003_register_an_account.rs`.
+//!
 //! Today: the support clock says noon UTC on 2026-11-28 and the household's time zone
 //! is Asia/Tokyo, so today is 2026-11-28 (ADR-0030).
 
@@ -17,8 +21,8 @@ mod support;
 use iasion_app::{
     AccountId, AddMember, CounterpartyKind, FirstSetup, MemberId, Money, OpeningBalance,
     OpeningBalanceId, Owner, OwnershipShare, PartyId, PgApp, RecordOpeningBalance,
-    RecordOpeningBalanceError, RegisterAccount, RegisterCounterparty, RegisteredAccount,
-    StartingPoint, ValidTime,
+    RecordOpeningBalanceError, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    RegisteredAccount, StartingPoint, ValidTime,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -125,6 +129,7 @@ async fn register(
             owners,
             institution,
             despite_same_name: false,
+            starting_point: None,
         },
     )
     .await
@@ -1140,6 +1145,328 @@ async fn a_rejected_recording_writes_nothing(pool: PgPoolOptions, connect: PgCon
 
     assert_eq!(app.accounts().await.unwrap(), accounts);
     assert_no_opening_balance(&app, household.joint, "0.00").await;
+}
+
+// --- Starting point when registering ---------------------------------------------------
+
+/// "Alex's current account" at Example Bank, Alex alone, tracked from `starting_point`.
+fn alex_current(household: &Household, starting_point: Option<StartingPoint>) -> RegisterAccount {
+    RegisterAccount {
+        name: "Alex's current account".into(),
+        owners: vec![owner(household.alex.party(), 1, 1)],
+        institution: Some(household.bank),
+        despite_same_name: false,
+        starting_point,
+    }
+}
+
+/// "From a balance": its balance at the end of `date`.
+fn from_a_balance(date: Date, balance: &str) -> Option<StartingPoint> {
+    Some(StartingPoint::ExistingAccount {
+        date,
+        balance: balance.parse().unwrap(),
+    })
+}
+
+/// "From its opening day": opened on `opened_on`.
+fn from_its_opening_day(opened_on: Date) -> Option<StartingPoint> {
+    Some(StartingPoint::NewAccount { opened_on })
+}
+
+/// Given I register an account and start tracking it from a balance, then the account
+/// and its opening balance are recorded together: one command, by the acting member,
+/// at one recorded time (ADR-0015, ADR-0028). The opening balance is the one recording
+/// it later would give: the derived position at its date, against the opening party.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn an_account_registered_from_a_balance_has_that_opening_balance(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+
+    let id = app
+        .register_account(
+            household.sam,
+            alex_current(&household, from_a_balance(september_30(), "2450.00")),
+        )
+        .await
+        .unwrap();
+
+    let opening_balance = app.opening_balance(id).await.unwrap().unwrap();
+    assert_eq!(opening_balance.account, id);
+    assert_eq!(opening_balance.date, september_30());
+    assert_eq!(opening_balance.balance, eur("2450.00"));
+    assert_eq!(
+        app.derived_position(id, september_30()).await.unwrap(),
+        Some(eur("2450.00"))
+    );
+    assert_eq!(
+        app.derived_position(id, date(2026, 9, 29)).await.unwrap(),
+        None
+    );
+    let opening = opening_account(&app).await;
+    assert_eq!(
+        app.derived_position(opening, today()).await.unwrap(),
+        Some(eur("-2450.00"))
+    );
+    let accounts = app.accounts().await.unwrap();
+    let account = listed(&accounts, id);
+    assert_eq!(account.opening_balance.as_ref(), Some(&opening_balance));
+    assert_eq!(account.version.recorded_by, household.sam);
+    assert_eq!(opening_balance.version.recorded_by, household.sam);
+    assert_eq!(
+        opening_balance.version.recorded_at,
+        account.version.recorded_at
+    );
+}
+
+/// Given I register a new account opened on 2026-10-15 and start tracking it from its
+/// opening day, then it is registered with an opening balance of EUR 0.00 for the end
+/// of 2026-10-14 (ADR-0015, decision 2).
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn an_account_registered_from_its_opening_day_starts_at_zero_the_day_before(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+
+    let id = app
+        .register_account(
+            household.alex,
+            alex_current(&household, from_its_opening_day(date(2026, 10, 15))),
+        )
+        .await
+        .unwrap();
+
+    let opening_balance = app.opening_balance(id).await.unwrap().unwrap();
+    assert_eq!(opening_balance.date, date(2026, 10, 14));
+    assert_eq!(opening_balance.balance, eur("0.00"));
+    assert_eq!(
+        app.derived_position(id, date(2026, 10, 14)).await.unwrap(),
+        Some(eur("0.00"))
+    );
+    assert_eq!(
+        app.derived_position(id, date(2026, 10, 13)).await.unwrap(),
+        None
+    );
+}
+
+/// ADR-0030 with ADR-0015, decision 2, as when recording it later: an account
+/// registered today may have opened tomorrow, since its opening balance is dated today.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn an_account_registered_from_its_opening_day_may_open_tomorrow(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+
+    let id = app
+        .register_account(
+            household.alex,
+            alex_current(&household, from_its_opening_day(date(2026, 11, 29))),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        app.opening_balance(id).await.unwrap().unwrap().date,
+        today()
+    );
+}
+
+/// Given I register an account and choose to start tracking it later, then it is
+/// registered without an opening balance: no starting point, unknown, not zero. Its
+/// starting point can be recorded afterwards.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn an_account_registered_to_start_later_has_no_opening_balance(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+
+    let id = app
+        .register_account(household.alex, alex_current(&household, None))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        listed(&app.accounts().await.unwrap(), id).opening_balance,
+        None
+    );
+    assert_no_opening_balance(&app, id, "0.00").await;
+    app.record_opening_balance(household.alex, existing(id, september_30(), "2450.00"))
+        .await
+        .unwrap();
+    assert_eq!(
+        app.derived_position(id, september_30()).await.unwrap(),
+        Some(eur("2450.00"))
+    );
+}
+
+/// Given I register an account with a starting point that is rejected, then the
+/// account is not registered either: no account, no opening balance, no flow on the
+/// opening party's implicit account. The errors are those of recording it later.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn a_rejected_starting_point_registers_no_account(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let accounts = app.accounts().await.unwrap();
+
+    for (starting_point, expected) in [
+        (
+            from_a_balance(september_30(), "0.001"),
+            RegisterAccountError::NotWholeMinorUnits,
+        ),
+        (
+            from_a_balance(september_30(), "1000000000000000000"),
+            RegisterAccountError::AmountOutOfRange,
+        ),
+        (
+            from_a_balance(date(2026, 11, 29), "2450.00"),
+            RegisterAccountError::AfterToday { today: today() },
+        ),
+        (
+            from_its_opening_day(date(2026, 11, 30)),
+            RegisterAccountError::AfterToday { today: today() },
+        ),
+    ] {
+        let rejected = app
+            .register_account(household.alex, alex_current(&household, starting_point))
+            .await;
+        assert_eq!(rejected, Err(expected));
+    }
+
+    assert_eq!(app.accounts().await.unwrap(), accounts);
+    let opening = opening_account(&app).await;
+    assert_eq!(
+        app.derived_position(opening, today()).await.unwrap(),
+        Some(eur("0.00"))
+    );
+}
+
+/// The checks of registering with a starting point, in order: the name, the owners and
+/// their shares, the amount, the parties, the institution, the date; and only then the
+/// warning about a name that exists, which is the one a member may override
+/// (ADR-0055). An error comes before a warning, so confirming the warning never ends in
+/// an error the member could have fixed first.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn registering_with_a_starting_point_checks_in_order(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let alex = household.alex.party();
+    let unknown = PartyId::from_uuid(uuid::Uuid::from_u128(
+        0x019acb3e_0000_7000_8000_0000000000ff,
+    ));
+    let tomorrow = date(2026, 11, 29);
+    let with = |name: &str, owners: Vec<Owner>, institution, starting_point| RegisterAccount {
+        name: name.into(),
+        owners,
+        institution,
+        despite_same_name: false,
+        starting_point,
+    };
+
+    let cases = [
+        (
+            with(
+                "  ",
+                vec![owner(alex, 1, 1)],
+                None,
+                from_a_balance(september_30(), "0.001"),
+            ),
+            RegisterAccountError::EmptyName,
+        ),
+        (
+            with(
+                "Alex's current account",
+                vec![owner(alex, 1, 2), owner(alex, 1, 2)],
+                None,
+                from_a_balance(september_30(), "0.001"),
+            ),
+            RegisterAccountError::DuplicateOwner { party: alex },
+        ),
+        (
+            with(
+                "Alex's current account",
+                vec![owner(unknown, 1, 1)],
+                None,
+                from_a_balance(september_30(), "0.001"),
+            ),
+            RegisterAccountError::NotWholeMinorUnits,
+        ),
+        (
+            with(
+                "Alex's current account",
+                vec![owner(unknown, 1, 1)],
+                None,
+                from_a_balance(tomorrow, "2450.00"),
+            ),
+            RegisterAccountError::UnknownParty { party: unknown },
+        ),
+        (
+            with(
+                "Alex's current account",
+                vec![owner(alex, 1, 1)],
+                Some(alex),
+                from_a_balance(tomorrow, "2450.00"),
+            ),
+            RegisterAccountError::NotAnInstitution { party: alex },
+        ),
+        (
+            with(
+                "Joint current account",
+                vec![owner(alex, 1, 1)],
+                Some(household.bank),
+                from_a_balance(tomorrow, "2450.00"),
+            ),
+            RegisterAccountError::AfterToday { today: today() },
+        ),
+        (
+            with(
+                "Joint current account",
+                vec![owner(alex, 1, 1)],
+                Some(household.bank),
+                from_a_balance(september_30(), "2450.00"),
+            ),
+            RegisterAccountError::SameName {
+                accounts: vec![household.joint],
+            },
+        ),
+    ];
+    for (command, expected) in cases {
+        let rejected = app.register_account(household.alex, command).await;
+        assert_eq!(rejected, Err(expected));
+    }
+
+    let id = app
+        .register_account(
+            household.alex,
+            RegisterAccount {
+                despite_same_name: true,
+                ..with(
+                    "Joint current account",
+                    vec![owner(alex, 1, 1)],
+                    Some(household.bank),
+                    from_a_balance(september_30(), "2450.00"),
+                )
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        app.opening_balance(id).await.unwrap().unwrap().balance,
+        eur("2450.00")
+    );
 }
 
 // --- Concurrency ----------------------------------------------------------------------

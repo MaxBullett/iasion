@@ -272,6 +272,7 @@ impl FakeApp {
                 .collect(),
             institution,
             despite_same_name: false,
+            starting_point: None,
         };
         state.push_account(alex(), &register)
     }
@@ -437,6 +438,17 @@ impl FakeState {
             .unwrap()
             .opening_balance = Some(opening_balance);
         id
+    }
+}
+
+/// The date and balance of the opening balance a starting point gives. "New account,
+/// opened on D": 0.00 at the end of D-1 (ADR-0015).
+fn opening(starting_point: StartingPoint) -> (jiff::civil::Date, Money) {
+    match starting_point {
+        StartingPoint::ExistingAccount { date, balance } => (date, Money::eur(balance).unwrap()),
+        StartingPoint::NewAccount { opened_on } => {
+            (opened_on.yesterday().unwrap(), Money::zero(Unit::Eur))
+        }
     }
 }
 
@@ -607,7 +619,15 @@ impl Application for FakeApp {
         state.registered_accounts.push((acting, account.clone()));
         let result = match state.register_account_error.take() {
             Some(error) => Err(error),
-            None => Ok(state.push_account(acting, &account)),
+            None => {
+                let id = state.push_account(acting, &account);
+                // Registered with its starting point: the account shows it from the start.
+                if let Some(starting_point) = account.starting_point {
+                    let (date, balance) = opening(starting_point);
+                    state.push_opening_balance(acting, id, date, balance);
+                }
+                Ok(id)
+            }
         };
         Box::pin(async move { result })
     }
@@ -643,15 +663,7 @@ impl Application for FakeApp {
                     opening_balance: existing.id,
                 }),
                 Some(_) => {
-                    // "New account, opened on D": 0.00 at the end of D-1 (ADR-0015).
-                    let (date, balance) = match command.starting_point {
-                        StartingPoint::ExistingAccount { date, balance } => {
-                            (date, Money::eur(balance).unwrap())
-                        }
-                        StartingPoint::NewAccount { opened_on } => {
-                            (opened_on.yesterday().unwrap(), Money::zero(Unit::Eur))
-                        }
-                    };
+                    let (date, balance) = opening(command.starting_point);
                     Ok(state.push_opening_balance(acting, command.account, date, balance))
                 }
             },

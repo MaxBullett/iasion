@@ -4,7 +4,7 @@
 // the answers into what the accounts section shows.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
-import { createApiClient } from '../api/client'
+import { createApiClient, type Problem } from '../api/client'
 import {
   accountsHandler,
   accountsProblemHandler,
@@ -49,6 +49,7 @@ const joint: RegisterAccountForm = {
   split: 'equal',
   institution: exampleBank.id,
   despiteSameName: false,
+  startTracking: 'later',
 }
 
 async function sent(form: RegisterAccountForm): Promise<unknown[]> {
@@ -130,6 +131,7 @@ describe('registerAccount', () => {
         ],
         institution: exampleBank.id,
         despite_same_name: false,
+        opening_balance: null,
       },
     ])
   })
@@ -298,6 +300,145 @@ describe('registerAccount', () => {
     server.use(registerAccountUnreachableHandler(baseUrl))
 
     expect(await registerAccount(client, joint)).toEqual({ kind: 'unreachable' })
+  })
+})
+
+describe('registerAccount with a starting point', () => {
+  const bodySent = async (startTracking: RegisterAccountForm['startTracking']) =>
+    ((await sent({ ...joint, startTracking }))[0] as { opening_balance?: unknown } | undefined)
+      ?.opening_balance
+
+  /**
+   * S-004: "Given I register an account and start tracking it from a balance …, then the
+   * account and its opening balance are recorded together." One request: the starting
+   * point goes with the account, in the shape of recording it later.
+   */
+  it('sends a balance at the end of a date with the account', async () => {
+    expect(
+      await bodySent({ startingPoint: 'existing', date: '2026-09-30', balance: '2,450.00' }),
+    ).toEqual({
+      starting_point: 'existing_account',
+      date: '2026-09-30',
+      balance: { amount: '2450.00', unit: 'EUR' },
+    })
+  })
+
+  /** S-004: "… start tracking it from its opening day …" */
+  it('sends the opening day with the account', async () => {
+    expect(await bodySent({ startingPoint: 'new', openedOn: '2026-10-15' })).toEqual({
+      starting_point: 'new_account',
+      opened_on: '2026-10-15',
+    })
+  })
+
+  /** S-004: "… choose to start tracking it later, then it is registered without an opening balance." */
+  it('sends no opening balance to start later', async () => {
+    expect(await bodySent('later')).toBeNull()
+  })
+
+  /** S-004: "… with no answer chosen for me." The member must answer; nothing is sent until then. */
+  it('asks when to start tracking without asking the API when nothing is chosen', async () => {
+    expect(await sent({ ...joint, startTracking: null })).toEqual([])
+    expect(await registerAccount(client, { ...joint, startTracking: null })).toEqual({
+      kind: 'invalid',
+      field: 'startTracking',
+      message: 'Choose when to start tracking.',
+    })
+  })
+
+  it('asks for the owners before asking when to start tracking', async () => {
+    expect(await registerAccount(client, { ...joint, owners: [], startTracking: null })).toEqual({
+      kind: 'invalid',
+      field: 'owners',
+      message: 'Choose at least one owner.',
+    })
+  })
+
+  it('asks for a balance it can read without asking the API', async () => {
+    const unreadable: RegisterAccountForm = {
+      ...joint,
+      startTracking: { startingPoint: 'existing', date: '2026-09-30', balance: '12,50' },
+    }
+
+    expect(await sent(unreadable)).toEqual([])
+    expect(await registerAccount(client, unreadable)).toEqual({
+      kind: 'invalid',
+      field: 'balance',
+      message: 'Enter the balance as an amount, like 2450.00.',
+    })
+  })
+
+  /** S-004 criterion 1, entered while registering: the account comes back with it. */
+  it('returns the registered account with its opening balance', async () => {
+    server.use(registerAccountHandler(baseUrl))
+
+    const result = await registerAccount(client, {
+      ...joint,
+      startTracking: { startingPoint: 'existing', date: '2026-09-30', balance: '2450.00' },
+    })
+
+    if (result.kind !== 'registered') throw new Error('not registered')
+    expect(result.account.openingBalance).toEqual({ date: '2026-09-30', amount: '2450.00' })
+  })
+
+  /**
+   * S-004: "… when the opening balance is rejected, the account is not registered
+   * either." Its refusals point at the field the member entered, as when recording it
+   * later.
+   */
+  it('points a rejected starting point at its field', async () => {
+    const fromBalance: RegisterAccountForm = {
+      ...joint,
+      startTracking: { startingPoint: 'existing', date: '2026-11-30', balance: '0.001' },
+    }
+    const fromOpeningDay: RegisterAccountForm = {
+      ...joint,
+      startTracking: { startingPoint: 'new', openedOn: '2026-12-01' },
+    }
+    const cases: [Problem, RegisterAccountForm, unknown][] = [
+      [
+        {
+          type: '/problems/not-whole-minor-units',
+          title: 'The amount is not in whole cents',
+          status: 422,
+        },
+        fromBalance,
+        {
+          kind: 'invalid',
+          field: 'balance',
+          message: 'Enter the balance in whole cents, like 2450.00.',
+        },
+      ],
+      [
+        { type: '/problems/amount-out-of-range', title: 'The amount is too large', status: 422 },
+        fromBalance,
+        { kind: 'invalid', field: 'balance', message: 'The balance is too large.' },
+      ],
+      [
+        {
+          type: '/problems/after-today',
+          title: 'The date is after today',
+          status: 422,
+          today: '2026-11-29',
+        },
+        fromBalance,
+        { kind: 'invalid', field: 'date', message: 'Choose today or an earlier date.' },
+      ],
+      [
+        {
+          type: '/problems/after-today',
+          title: 'The date is after today',
+          status: 422,
+          today: '2026-11-29',
+        },
+        fromOpeningDay,
+        { kind: 'invalid', field: 'openedOn', message: 'Choose tomorrow or an earlier date.' },
+      ],
+    ]
+    for (const [problem, form, expected] of cases) {
+      server.use(registerAccountProblemHandler(baseUrl, problem))
+      expect(await registerAccount(client, form), problem.type).toEqual(expected)
+    }
   })
 })
 

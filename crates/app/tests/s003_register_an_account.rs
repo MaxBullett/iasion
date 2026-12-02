@@ -87,6 +87,7 @@ fn account(name: &str, owners: Vec<Owner>, institution: Option<PartyId>) -> Regi
         owners,
         institution,
         despite_same_name: false,
+        starting_point: None,
     }
 }
 

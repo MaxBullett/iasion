@@ -1,5 +1,6 @@
-//! The route of S-004: `POST /api/accounts/{id}/opening-balance`, and the opening
-//! balance in the accounts `GET /api/accounts` shows (ADR-0036, decision 17: routes,
+//! The route of S-004: `POST /api/accounts/{id}/opening-balance`; the opening balance
+//! an account is registered with, `POST /api/accounts` with `opening_balance`; and the
+//! opening balance in the accounts `GET /api/accounts` shows (ADR-0036, decision 17: routes,
 //! status codes and problem types). The domain rules behind them are covered by
 //! `crates/app/tests/s004_record_an_opening_balance.rs`; here the application layer is
 //! a fake.
@@ -14,7 +15,8 @@ use http::{Method, Request, StatusCode, header};
 use iasion_api::access::TOKEN_HEADER;
 use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
-    AccountId, CounterpartyKind, MemberId, Money, PartyId, RecordOpeningBalanceError, StartingPoint,
+    AccountId, CounterpartyKind, MemberId, Money, PartyId, RecordOpeningBalanceError,
+    RegisterAccountError, StartingPoint,
 };
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -24,6 +26,17 @@ fn record(email: &str, account: &str, body: Value) -> Request<Body> {
     Request::builder()
         .method(Method::POST)
         .uri(format!("/api/accounts/{account}/opening-balance"))
+        .header(TOKEN_HEADER, token(email))
+        .header(header::ORIGIN, PUBLIC_ORIGIN)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn register(email: &str, body: Value) -> Request<Body> {
+    Request::builder()
+        .method(Method::POST)
+        .uri("/api/accounts")
         .header(TOKEN_HEADER, token(email))
         .header(header::ORIGIN, PUBLIC_ORIGIN)
         .header(header::CONTENT_TYPE, "application/json")
@@ -439,6 +452,193 @@ async fn a_malformed_starting_point_is_rejected() {
     assert!(api.app.recorded_opening_balances().is_empty());
 }
 
+// --- POST /api/accounts with an opening balance ----------------------------------
+
+/// The reference household without accounts: Alex (the setup email) and Sam, and
+/// Example Bank.
+fn household_without_accounts() -> FakeApp {
+    let app = FakeApp::with_household();
+    app.add_existing_member("Sam");
+    app.add_existing_counterparty("Example Bank", CounterpartyKind::Institution);
+    app
+}
+
+/// The joint current account at Example Bank, half each, registered with
+/// `opening_balance` as its starting point.
+fn joint_from(opening_balance: Value) -> Value {
+    json!({
+        "name": "Joint current account",
+        "owners": [
+            { "party": ALEX_ID, "share": share(1, 2) },
+            { "party": member_id(1), "share": share(1, 2) },
+        ],
+        "institution": counterparty_id(0),
+        "opening_balance": opening_balance,
+    })
+}
+
+/// S-004: "Given I register an account and start tracking it from a balance …, then the
+/// account and its opening balance are recorded together." The registration carries
+/// the starting point, in the shape of `POST /api/accounts/{id}/opening-balance`, and
+/// answers 201 with the account showing its opening balance.
+#[tokio::test]
+async fn registers_an_account_from_a_balance() {
+    let api = TestApi::start_with_app(household_without_accounts()).await;
+
+    let reply = api
+        .send(register(SETUP_EMAIL, joint_from(existing_account())))
+        .await;
+
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    assert_eq!(
+        reply.json(),
+        joint_shown(opening_balance_shown("2026-09-30", "2450.00"))
+    );
+    let registered = api.app.registered_accounts();
+    assert_eq!(registered.len(), 1);
+    match &registered[0].1.starting_point {
+        Some(StartingPoint::ExistingAccount { date: at, balance }) => {
+            assert_eq!(*at, date(2026, 9, 30));
+            assert_eq!(Money::eur(*balance).unwrap(), eur("2450.00"));
+        }
+        other => panic!("expected a balance, got {other:?}"),
+    }
+    // One command: nothing is recorded separately.
+    assert!(api.app.recorded_opening_balances().is_empty());
+}
+
+/// S-004: "… start tracking it from its opening day …": the registration passes on the
+/// day it opened, and the account shows EUR 0.00 at the end of the day before.
+#[tokio::test]
+async fn registers_an_account_from_its_opening_day() {
+    let api = TestApi::start_with_app(household_without_accounts()).await;
+
+    let reply = api
+        .send(register(SETUP_EMAIL, joint_from(new_account())))
+        .await;
+
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    assert_eq!(
+        reply.json(),
+        joint_shown(opening_balance_shown("2026-10-14", "0.00"))
+    );
+    match &api.app.registered_accounts()[0].1.starting_point {
+        Some(StartingPoint::NewAccount { opened_on }) => {
+            assert_eq!(*opened_on, date(2026, 10, 15));
+        }
+        other => panic!("expected an opening day, got {other:?}"),
+    }
+}
+
+/// S-004: "Given I register an account and choose to start tracking it later, then it
+/// is registered without an opening balance." Later is a missing or `null`
+/// `opening_balance`, as for the clients of S-003.
+#[tokio::test]
+async fn registers_an_account_to_start_later() {
+    for opening_balance in [None, Some(Value::Null)] {
+        let api = TestApi::start_with_app(household_without_accounts()).await;
+        let mut body = joint_from(Value::Null);
+        match opening_balance {
+            None => {
+                body.as_object_mut().unwrap().remove("opening_balance");
+            }
+            Some(value) => body["opening_balance"] = value,
+        }
+
+        let reply = api.send(register(SETUP_EMAIL, body)).await;
+
+        assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+        assert_eq!(reply.json(), joint_shown(Value::Null));
+        assert_eq!(api.app.registered_accounts()[0].1.starting_point, None);
+    }
+}
+
+/// A starting point that is not one is rejected before the app sees it, as when
+/// recording it later: nothing is registered.
+#[tokio::test]
+async fn registering_with_a_malformed_opening_balance_is_rejected() {
+    let api = TestApi::start_with_app(household_without_accounts()).await;
+
+    for opening_balance in [
+        json!({}),
+        json!("later"),
+        json!({ "starting_point": "later" }),
+        json!({ "starting_point": "existing_account", "date": "2026-09-30" }),
+        json!({ "starting_point": "existing_account", "date": "30.09.2026", "balance": { "amount": "2450.00", "unit": "EUR" } }),
+        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": 2450, "unit": "EUR" } }),
+        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": "2,450.00", "unit": "EUR" } }),
+        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": "2450.00", "unit": "USD" } }),
+        json!({ "starting_point": "new_account" }),
+        json!({ "starting_point": "new_account", "opened_on": "tomorrow" }),
+    ] {
+        let reply = api
+            .send(register(SETUP_EMAIL, joint_from(opening_balance.clone())))
+            .await;
+        reply.assert_problem(StatusCode::BAD_REQUEST, problem::INVALID_BODY);
+        assert!(
+            api.app.registered_accounts().is_empty(),
+            "{opening_balance}"
+        );
+    }
+}
+
+/// An amount too large to be read at all is out of range, as when recording it later
+/// (ADR-0033, decision 11), and nothing is registered.
+#[tokio::test]
+async fn registering_with_an_amount_too_large_to_read_is_out_of_range() {
+    let api = TestApi::start_with_app(household_without_accounts()).await;
+    let mut opening_balance = existing_account();
+    opening_balance["balance"]["amount"] = json!("100000000000000000000000000000000");
+
+    let reply = api
+        .send(register(SETUP_EMAIL, joint_from(opening_balance)))
+        .await;
+
+    reply.assert_problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        problem::AMOUNT_OUT_OF_RANGE,
+    );
+    assert!(api.app.registered_accounts().is_empty());
+}
+
+/// S-004: "… when the opening balance is rejected, the account is not registered
+/// either." The errors of the starting point are those of recording it later, with the
+/// same problem types (ADR-0036, decision 9).
+#[tokio::test]
+async fn a_rejected_starting_point_is_the_problem_of_recording_it() {
+    for (error, problem_type) in [
+        (
+            RegisterAccountError::AfterToday {
+                today: date(2026, 11, 29),
+            },
+            problem::AFTER_TODAY,
+        ),
+        (
+            RegisterAccountError::NotWholeMinorUnits,
+            problem::NOT_WHOLE_MINOR_UNITS,
+        ),
+        (
+            RegisterAccountError::AmountOutOfRange,
+            problem::AMOUNT_OUT_OF_RANGE,
+        ),
+    ] {
+        let app = household_without_accounts();
+        app.fail_register_account(error);
+        let api = TestApi::start_with_app(app).await;
+
+        let reply = api
+            .send(register(SETUP_EMAIL, joint_from(existing_account())))
+            .await;
+
+        reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem_type);
+        if problem_type == problem::AFTER_TODAY {
+            assert_eq!(reply.json()["today"], "2026-11-29");
+        }
+        let listed = api.send(list(SETUP_EMAIL)).await;
+        assert_eq!(listed.json(), json!([]), "{problem_type}");
+    }
+}
+
 // --- GET /api/accounts ------------------------------------------------------------
 
 /// S-004: "Given an account without an opening balance, when I view the accounts, then
@@ -527,6 +727,11 @@ async fn the_route_and_its_problem_types_are_described() {
     assert!(
         description["paths"]["/api/accounts/{id}/opening-balance"]["post"].is_object(),
         "no POST /api/accounts/{{id}}/opening-balance"
+    );
+    let new_account = &description["components"]["schemas"]["NewAccount"];
+    assert!(
+        new_account["properties"]["opening_balance"].is_object(),
+        "{new_account}"
     );
     let account = &description["components"]["schemas"]["Account"];
     assert!(
