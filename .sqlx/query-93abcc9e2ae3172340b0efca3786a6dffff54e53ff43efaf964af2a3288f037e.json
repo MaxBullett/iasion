@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.flows (transaction_id, version, flow_id, account_id, amount, unit)\n         SELECT $1, 1, flow_id, account_id, amount, unit\n         FROM UNNEST($2::uuid[], $3::uuid[], $4::numeric[], $5::text[])\n             AS f (flow_id, account_id, amount, unit)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "NumericArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "93abcc9e2ae3172340b0efca3786a6dffff54e53ff43efaf964af2a3288f037e"
+}

@@ -9,7 +9,9 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 iasion-app.workspace = true
+jiff.workspace = true
 jsonwebtoken.workspace = true
+rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tower.workspace = true
@@ -19,7 +21,6 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 
 [dev-dependencies]
-jiff.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 rsa.workspace = true

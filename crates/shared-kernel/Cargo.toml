@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 caseless.workspace = true
 jiff.workspace = true
+rust_decimal.workspace = true
 uuid.workspace = true
 
 [lints]

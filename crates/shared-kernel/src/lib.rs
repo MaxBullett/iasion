@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 /// A party's ID, a UUIDv7 made in `app` (ADR-0049, decision 1).
@@ -105,6 +106,176 @@ impl AccountId {
 impl fmt::Display for AccountId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+/// An account's ID as text, the form `Display` writes (ADR-0049, decision 1).
+impl std::str::FromStr for AccountId {
+    type Err = InvalidId;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Uuid::try_parse(text).map(Self).map_err(|_| InvalidId)
+    }
+}
+
+/// The ID of a fact of the Ledger: a UUIDv7 made in `app`, written and read as text
+/// (ADR-0049, decision 1).
+macro_rules! fact_id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(Uuid);
+
+        impl $name {
+            pub fn from_uuid(uuid: Uuid) -> Self {
+                Self(uuid)
+            }
+
+            pub fn as_uuid(&self) -> Uuid {
+                self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = InvalidId;
+
+            fn from_str(text: &str) -> Result<Self, Self::Err> {
+                Uuid::try_parse(text).map(Self).map_err(|_| InvalidId)
+            }
+        }
+    };
+}
+
+fact_id!(
+    /// An opening balance's ID: one fact with its own versions (ADR-0015).
+    OpeningBalanceId
+);
+fact_id!(
+    /// A transaction's ID, stable across its versions (ADR-0010).
+    TransactionId
+);
+fact_id!(
+    /// A checkpoint's ID (ADR-0007).
+    CheckpointId
+);
+fact_id!(
+    /// A flow's ID, stable within its transaction across versions (ADR-0016).
+    FlowId
+);
+
+/// What is counted (glossary: Unit). R1 counts EUR only (`docs/releases/r1.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Unit {
+    Eur,
+}
+
+impl Unit {
+    /// The ISO 4217 code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Eur => "EUR",
+        }
+    }
+
+    /// The decimals of its minor unit: 2 for EUR, counted in cents (glossary: Minor unit,
+    /// ADR-0019).
+    pub fn minor_unit_decimals(&self) -> u32 {
+        match self {
+            Self::Eur => 2,
+        }
+    }
+}
+
+/// An exact amount of a unit (`docs/conventions.md`: Money is decimal + currency). In
+/// whole minor units, and below 10^18 in magnitude, so that it fits the `NUMERIC(28, 10)`
+/// it is stored as and sums of many stay within `Decimal` (ADR-0019, ADR-0033, decision
+/// 11). Its amount is stated in the unit's minor-unit scale: EUR 2450 is EUR 2450.00.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Money {
+    amount: Decimal,
+    unit: Unit,
+}
+
+/// Why an amount is no `Money`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoneyError {
+    /// Not a whole number of the unit's minor units, e.g. EUR 0.001 (ADR-0019, ADR-0033,
+    /// decision 11). Trailing zeros do not count: EUR 2450.000 is whole cents.
+    NotWholeMinorUnits,
+    /// 10^18 or more in magnitude.
+    OutOfRange,
+}
+
+impl Money {
+    /// `amount` of `unit`, if it is in whole minor units and below 10^18 in magnitude.
+    pub fn new(amount: Decimal, unit: Unit) -> Result<Self, MoneyError> {
+        if amount.abs() >= Decimal::from(1_000_000_000_000_000_000_i64) {
+            return Err(MoneyError::OutOfRange);
+        }
+        let decimals = unit.minor_unit_decimals();
+        if amount.normalize().scale() > decimals {
+            return Err(MoneyError::NotWholeMinorUnits);
+        }
+        let mut amount = amount;
+        amount.rescale(decimals);
+        // `-0.00` is `0.00`.
+        if amount.is_zero() {
+            amount.set_sign_positive(true);
+        }
+        Ok(Self { amount, unit })
+    }
+
+    /// `amount` in EUR.
+    pub fn eur(amount: Decimal) -> Result<Self, MoneyError> {
+        Self::new(amount, Unit::Eur)
+    }
+
+    /// Nothing of `unit`.
+    pub fn zero(unit: Unit) -> Self {
+        let mut amount = Decimal::ZERO;
+        amount.rescale(unit.minor_unit_decimals());
+        Self { amount, unit }
+    }
+
+    /// The amount, with the unit's minor-unit decimals: `2450.00`.
+    pub fn amount(&self) -> Decimal {
+        self.amount
+    }
+
+    pub fn unit(&self) -> Unit {
+        self.unit
+    }
+
+    /// The exact total of the amounts of `unit` among `amounts`; amounts of other units
+    /// are left out, never converted (`docs/conventions.md`). A total is a figure, not a
+    /// recorded amount, so the bound of 10^18 does not apply to it. It saturates at the
+    /// limit of `Decimal`, about 7.9 × 10^28, which no household reaches.
+    pub fn total<'a>(unit: Unit, amounts: impl IntoIterator<Item = &'a Money>) -> Self {
+        let mut total = Self::zero(unit);
+        for money in amounts.into_iter().filter(|money| money.unit == unit) {
+            total.amount = total.amount.saturating_add(money.amount);
+        }
+        if total.amount.is_zero() {
+            total.amount.set_sign_positive(true);
+        }
+        total
+    }
+
+    /// The same amount with the opposite sign. Zero stays zero.
+    pub fn negated(&self) -> Self {
+        if self.amount.is_zero() {
+            return *self;
+        }
+        Self {
+            amount: -self.amount,
+            unit: self.unit,
+        }
     }
 }
 

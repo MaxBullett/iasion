@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.transaction_versions\n             (transaction_id, version, recorded_by, valid_first, valid_last)\n         VALUES ($1, 1, $2, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0e968a22feaa0c4e8d20b288c2f8f455835cee9d8ba38be58f15408f325d490"
+}

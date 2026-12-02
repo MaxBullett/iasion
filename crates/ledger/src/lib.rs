@@ -4,7 +4,11 @@
 #[cfg(feature = "postgres")]
 pub mod pg;
 
-use iasion_shared_kernel::{AccountId, PartyId, Version};
+use iasion_shared_kernel::{
+    AccountId, CheckpointId, FlowId, Money, OpeningBalanceId, PartyId, TransactionId, Unit, Version,
+};
+use jiff::civil::Date;
+use rust_decimal::Decimal;
 
 /// A party's share of an account, an exact fraction, reduced, with a positive
 /// denominator (ADR-0019, ADR-0033, decision 12).
@@ -156,6 +160,123 @@ where
         (a, b) = (b, a % b);
     }
     a
+}
+
+/// A transaction's valid time: a civil date. Intervals for aggregate flows come with
+/// S-006 (ADR-0009, ADR-0014).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValidTime {
+    Date(Date),
+}
+
+/// A signed change to the position of one account (ADR-0013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flow {
+    pub id: FlowId,
+    pub account: AccountId,
+    pub amount: Money,
+}
+
+/// A transaction as currently known: flows that net to zero per unit (ADR-0013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transaction {
+    pub id: TransactionId,
+    pub valid_time: ValidTime,
+    pub flows: Vec<Flow>,
+    pub version: Version,
+}
+
+/// A position observed at the end of a date (ADR-0007, ADR-0014).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub id: CheckpointId,
+    pub account: AccountId,
+    pub date: Date,
+    pub balance: Money,
+    pub version: Version,
+}
+
+/// An account's positions at the end of `date`, taken as given: one fact whose parts,
+/// a checkpoint and a transaction against the opening party, are written together
+/// (ADR-0011, ADR-0015).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpeningBalance {
+    pub id: OpeningBalanceId,
+    pub account: AccountId,
+    pub date: Date,
+    pub balance: Money,
+    pub checkpoint: CheckpointId,
+    pub transaction: TransactionId,
+    pub version: Version,
+}
+
+/// Why flows are no transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlowsError {
+    /// The flows of `unit` sum to `sum`, not to zero (ADR-0013).
+    DoNotNetToZero { unit: Unit, sum: Decimal },
+}
+
+/// The Transaction's invariant: its flows net to zero per unit (ADR-0013).
+pub fn check_flows(flows: &[(AccountId, Money)]) -> Result<(), FlowsError> {
+    let mut units: Vec<Unit> = Vec::new();
+    for (_, money) in flows {
+        if !units.contains(&money.unit()) {
+            units.push(money.unit());
+        }
+    }
+    for unit in units {
+        let sum = Money::total(unit, flows.iter().map(|(_, money)| money)).amount();
+        if !sum.is_zero() {
+            return Err(FlowsError::DoNotNetToZero { unit, sum });
+        }
+    }
+    Ok(())
+}
+
+/// The flows of an opening balance: the balance on the account, its opposite on the
+/// opening party's implicit account (ADR-0011, ADR-0013).
+pub fn opening_flows(
+    account: AccountId,
+    opening_account: AccountId,
+    balance: Money,
+) -> [(AccountId, Money); 2] {
+    [(account, balance), (opening_account, balance.negated())]
+}
+
+/// Whose account a flow is on, as far as in and out goes (ADR-0011, ADR-0013, ADR-0056).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowAccount {
+    /// A household account: every registered account.
+    Household,
+    /// The implicit account of a party outside the boundary that is not a system party.
+    Counterparty,
+    /// The implicit account of a system party, such as the opening party.
+    SystemParty,
+}
+
+/// For each flow of a transaction, in the order given, whether it counts in in and out:
+/// a flow on a counterparty's account in a transaction that also has a flow on a
+/// household account (glossary: In, out). Flows on a system party's account never count
+/// (ADR-0011).
+pub fn counts_in_in_and_out(flows: &[FlowAccount]) -> Vec<bool> {
+    let touches_household = flows.contains(&FlowAccount::Household);
+    flows
+        .iter()
+        .map(|flow| touches_household && *flow == FlowAccount::Counterparty)
+        .collect()
+}
+
+/// The derived position in `unit` as of the end of `as_of`: the sum of the flows dated
+/// on or before it (ADR-0011, ADR-0014).
+pub fn derived_position(flows: &[(Date, Money)], as_of: Date, unit: Unit) -> Money {
+    Money::total(
+        unit,
+        flows
+            .iter()
+            .filter(|(date, _)| *date <= as_of)
+            .map(|(_, money)| money),
+    )
 }
 
 #[cfg(test)]

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT current.valid_last AS \"valid_last!: jiff_sqlx::Date\", f.amount, f.unit\n           FROM ledger.transactions t\n           JOIN LATERAL (\n               SELECT version, voids, valid_last\n               FROM ledger.transaction_versions v\n               WHERE v.transaction_id = t.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.flows f\n             ON f.transaction_id = t.id AND f.version = current.version\n           WHERE f.account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "valid_last!: jiff_sqlx::Date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger.transaction_versions",
+            "name": "valid_last"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "amount",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "ledger.flows",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger.flows",
+            "name": "unit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5b634508252885f13ac1f64f83733c24a33009eeacf2099005f6cc1136810f99"
+}

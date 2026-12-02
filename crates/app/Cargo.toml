@@ -12,6 +12,7 @@ iasion-household = { workspace = true, features = ["postgres"] }
 iasion-ledger = { workspace = true, features = ["postgres"] }
 iasion-shared-kernel.workspace = true
 jiff.workspace = true
+rust_decimal.workspace = true
 sqlx.workspace = true
 tracing.workspace = true
 uuid.workspace = true

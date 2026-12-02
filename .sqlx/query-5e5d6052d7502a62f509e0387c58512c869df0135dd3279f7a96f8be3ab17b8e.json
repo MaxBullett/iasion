@@ -1,0 +1,134 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.id, o.account_id, o.checkpoint_id, o.transaction_id,\n                  current.version AS \"version!\",\n                  current.recorded_at AS \"recorded_at!: jiff_sqlx::Timestamp\",\n                  current.recorded_by AS \"recorded_by!\",\n                  c.date AS \"date!: jiff_sqlx::Date\", c.balance AS \"balance!\", c.unit AS \"unit!\"\n           FROM ledger.opening_balances o\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids\n               FROM ledger.opening_balance_versions v\n               WHERE v.opening_balance_id = o.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN LATERAL (\n               SELECT date, balance, unit\n               FROM ledger.checkpoint_versions v\n               WHERE v.checkpoint_id = o.checkpoint_id\n               ORDER BY v.version DESC LIMIT 1\n           ) c ON true\n           ORDER BY o.account_id, o.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balances",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balances",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "checkpoint_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balances",
+            "name": "checkpoint_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "transaction_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balances",
+            "name": "transaction_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "version!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recorded_at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "recorded_by!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "recorded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "date!: jiff_sqlx::Date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger.checkpoint_versions",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "balance!",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "ledger.checkpoint_versions",
+            "name": "balance"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "unit!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger.checkpoint_versions",
+            "name": "unit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5e5d6052d7502a62f509e0387c58512c869df0135dd3279f7a96f8be3ab17b8e"
+}

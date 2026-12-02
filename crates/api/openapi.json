@@ -117,6 +117,95 @@
         }
       }
     },
+    "/api/accounts/{id}/opening-balance": {
+      "post": {
+        "summary": "Records the account's opening balance, recorded by the signed-in member (S-004,\nADR-0028): its balance at the end of a date, or 0.00 at the end of the day before a\nnew account opened (ADR-0015). Answers with the account.",
+        "operationId": "record_opening_balance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOpeningBalance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The account with its opening balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an opening balance, e.g. a date that is not `YYYY-MM-DD` or an amount that is not a decimal string (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No account has this ID (`not-found`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has an opening balance (`opening-balance-exists`, naming it in `opening_balance`), or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An implicit account (`implicit-account`); a date after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/counterparties": {
       "get": {
         "summary": "The counterparties, in the order they were registered.",
@@ -468,7 +557,8 @@
           "name",
           "owners",
           "institution",
-          "units"
+          "units",
+          "opening_balance"
         ],
         "properties": {
           "id": {
@@ -487,6 +577,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "opening_balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountOpeningBalance",
+                "description": "`null` for an account without a starting point: unknown, not zero (S-004)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "owners": {
             "type": "array",
@@ -516,6 +617,23 @@
           },
           "party": {
             "type": "string"
+          }
+        }
+      },
+      "AccountOpeningBalance": {
+        "type": "object",
+        "description": "An account's positions at the end of `date`, taken as given (S-004, ADR-0014).",
+        "required": [
+          "date",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -638,6 +756,26 @@
           }
         }
       },
+      "Money": {
+        "type": "object",
+        "description": "An exact amount of a unit (`docs/conventions.md`). The amount is a decimal string,\nnever a JSON number (ADR-0036, decision 12); answers state it with the unit's minor\nunits: `\"2450.00\"`.",
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "examples": [
+              "2450.00",
+              "-120.50"
+            ]
+          },
+          "unit": {
+            "$ref": "#/components/schemas/UnitCode"
+          }
+        }
+      },
       "NewAccount": {
         "type": "object",
         "description": "Registering an account (S-003).",
@@ -709,6 +847,55 @@
           }
         }
       },
+      "NewOpeningBalance": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The account's balance at the end of `date`.",
+            "required": [
+              "date",
+              "balance",
+              "starting_point"
+            ],
+            "properties": {
+              "balance": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "starting_point": {
+                "type": "string",
+                "enum": [
+                  "existing_account"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A new account, opened on `opened_on`: 0.00 at the end of the day before.",
+            "required": [
+              "opened_on",
+              "starting_point"
+            ],
+            "properties": {
+              "opened_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "starting_point": {
+                "type": "string",
+                "enum": [
+                  "new_account"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Recording an opening balance (S-004): one of the two options of the entry form\n(ADR-0015, decision 2)."
+      },
       "NewOwner": {
         "type": "object",
         "required": [
@@ -756,6 +943,13 @@
             },
             "description": "`same-name` for an account: the accounts that have the name (ADR-0055)."
           },
+          "opening_balance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`opening-balance-exists` only: the opening balance the account has."
+          },
           "parties": {
             "type": [
               "array",
@@ -787,6 +981,14 @@
             "type": "string",
             "description": "A short summary, the same for every occurrence of the type."
           },
+          "today": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`after-today` only: today in the household's time zone, `YYYY-MM-DD`."
+          },
           "type": {
             "$ref": "#/components/schemas/ProblemType"
           }
@@ -813,6 +1015,11 @@
           "/problems/shares-too-precise",
           "/problems/not-an-institution",
           "/problems/owner-not-a-member",
+          "/problems/implicit-account",
+          "/problems/opening-balance-exists",
+          "/problems/after-today",
+          "/problems/not-whole-minor-units",
+          "/problems/amount-out-of-range",
           "/problems/unknown-party",
           "/problems/duplicate-owner"
         ]
@@ -929,6 +1136,13 @@
             "minimum": 0
           }
         }
+      },
+      "UnitCode": {
+        "type": "string",
+        "description": "The units of R1: EUR only.",
+        "enum": [
+          "EUR"
+        ]
       }
     },
     "securitySchemes": {
