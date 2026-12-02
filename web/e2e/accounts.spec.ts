@@ -23,6 +23,10 @@ function form(page: Page) {
   return page.getByRole('form', { name: 'Register an account' })
 }
 
+/**
+ * The accounts as listed. A newly registered account has no opening balance, so each row
+ * ends with "No starting point" and the button that records one (S-004).
+ */
 function accounts(page: Page) {
   return page.getByRole('list', { name: 'Accounts' }).getByRole('listitem')
 }
@@ -179,7 +183,7 @@ test('registers a joint current account at a bank, half each', async ({ page, re
   await registerJoint(page)
 
   await expect(accounts(page)).toHaveText([
-    /^Joint current account\s*Example Bank\s*Alex 50% · Sam 50%$/,
+    /^Joint current account\s*Example Bank\s*Alex 50% · Sam 50%\s*No starting point\s*Record starting point\s*$/,
   ])
   await expect(form(page).getByRole('textbox', { name: 'Name' })).toHaveValue('')
   await expect(form(page).getByRole('button', { name: /^Remove / })).toHaveCount(0)
@@ -211,7 +215,9 @@ test('registers custom shares of a third and two thirds', async ({ page, request
   await expect(form(page).getByText('100% allocated')).toBeVisible()
   await submit(page)
 
-  await expect(accounts(page)).toHaveText([/^Joint savings\s*Alex 33\.3% · Sam 66\.7%$/])
+  await expect(accounts(page)).toHaveText([
+    /^Joint savings\s*Alex 33\.3% · Sam 66\.7%\s*No starting point\s*Record starting point\s*$/,
+  ])
 })
 
 test('shows what is left, and names the sum when the shares do not add up', async ({
@@ -257,7 +263,9 @@ test('registers a cash wallet with no institution and one owner', async ({ page 
   await addOwner(page, 'Alex')
   await submit(page)
 
-  await expect(accounts(page)).toHaveText([/^Alex's cash wallet\s*Alex 100%$/])
+  await expect(accounts(page)).toHaveText([
+    /^Alex's cash wallet\s*Alex 100%\s*No starting point\s*Record starting point\s*$/,
+  ])
 })
 
 test('keeps the accounts after a reload', async ({ page, request }) => {
@@ -269,7 +277,7 @@ test('keeps the accounts after a reload', async ({ page, request }) => {
   await page.reload()
 
   await expect(accounts(page)).toHaveText([
-    /^Joint current account\s*Example Bank\s*Alex 50% · Sam 50%$/,
+    /^Joint current account\s*Example Bank\s*Alex 50% · Sam 50%\s*No starting point\s*Record starting point\s*$/,
   ])
 })
 
@@ -319,8 +327,8 @@ test('warns about a name that exists, and registers it anyway when asked', async
   await submit(page, 'Register anyway')
 
   await expect(accounts(page)).toHaveText([
-    /^Current account\s*Alex 100%$/,
-    /^current account\s*Sam 100%$/,
+    /^Current account\s*Alex 100%\s*No starting point\s*Record starting point\s*$/,
+    /^current account\s*Sam 100%\s*No starting point\s*Record starting point\s*$/,
   ])
 })
 
@@ -339,7 +347,9 @@ test('registers a mortgage held at a bank, owned by both members', async ({ page
   await chooseInstitution(page, 'Example Bank')
   await submit(page)
 
-  await expect(accounts(page)).toHaveText([/^Mortgage\s*Example Bank\s*Alex 50% · Sam 50%$/])
+  await expect(accounts(page)).toHaveText([
+    /^Mortgage\s*Example Bank\s*Alex 50% · Sam 50%\s*No starting point\s*Record starting point\s*$/,
+  ])
 })
 
 // ADR-0056: the owner picker offers members only, never counterparties.
@@ -409,7 +419,9 @@ test('registers a new institution from the picker and chooses it', async ({ page
   )
 
   await submit(page)
-  await expect(accounts(page)).toHaveText([/^Alex's current account\s*Example Bank\s*Alex 100%$/])
+  await expect(accounts(page)).toHaveText([
+    /^Alex's current account\s*Example Bank\s*Alex 100%\s*No starting point\s*Record starting point\s*$/,
+  ])
 })
 
 test('adds a new member from the owner picker and makes them an owner', async ({ page }) => {
@@ -433,7 +445,9 @@ test('adds a new member from the owner picker and makes them an owner', async ({
   ])
 
   await submit(page)
-  await expect(accounts(page)).toHaveText([/^Joint current account\s*Alex 50% · Sam 50%$/])
+  await expect(accounts(page)).toHaveText([
+    /^Joint current account\s*Alex 50% · Sam 50%\s*No starting point\s*Record starting point\s*$/,
+  ])
 })
 
 test('warns in the dialog about a name that exists, as the forms do', async ({ page, request }) => {

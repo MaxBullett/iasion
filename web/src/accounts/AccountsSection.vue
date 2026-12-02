@@ -5,7 +5,9 @@
 // ownership split shows how far they are from the whole. The last option of each
 // combobox creates a member or an institution, in a dialog that starts with what was
 // typed and leaves the account as entered (docs/design/components.md, Dialog).
-// A name an account has already is a warning the member can override (ADR-0055).
+// A name an account has already is a warning the member can override (ADR-0055). Each
+// account shows its opening balance, or that it has no starting point, not zero, with a
+// button that records one in the "Starting point" dialog (S-004, ADR-0015).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
@@ -18,11 +20,23 @@ import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiOwnershipSplit from '../ui/UiOwnershipSplit.vue'
+import UiPill from '../ui/UiPill.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
-import { loadAccounts, ownersText, registerAccount, type AccountRow } from './accounts'
+import {
+  loadAccounts,
+  openingBalanceText,
+  ownersText,
+  registerAccount,
+  type AccountRow,
+} from './accounts'
+import OpeningBalanceForm from './OpeningBalanceForm.vue'
 import { allocation, allocationText, equalShares, parseShare, shareValue } from './shares'
 
-const props = defineProps<{ client: ApiClient }>()
+const props = defineProps<{
+  client: ApiClient
+  /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
+  today: string
+}>()
 
 type Split = 'equal' | 'custom'
 type Message =
@@ -48,6 +62,9 @@ const nameField = ref<InstanceType<typeof UiField> | null>(null)
 
 const memberDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 const institutionDialog = ref<InstanceType<typeof UiDialog> | null>(null)
+const startingPointDialog = ref<InstanceType<typeof UiDialog> | null>(null)
+/** The account whose starting point the dialog records. */
+const startingPointOf = ref<AccountRow | null>(null)
 
 const splitOptions = [
   { value: 'equal', label: 'Split equally' },
@@ -181,6 +198,17 @@ function memberAdded(member: MemberRef) {
   memberDialog.value?.close()
 }
 
+/** Opens the "Starting point" dialog for `account`; `button` gets focus back. */
+function recordStartingPoint(account: AccountRow, button: EventTarget | null) {
+  startingPointOf.value = account
+  void startingPointDialog.value?.show(button as HTMLElement | null)
+}
+
+function startingPointRecorded(account: AccountRow) {
+  accounts.value = (accounts.value ?? []).map((row) => (row.id === account.id ? account : row))
+  startingPointDialog.value?.close()
+}
+
 function institutionAdded(counterparty: CounterpartyRow) {
   directory.counterpartyRegistered(counterparty)
   institution.value = counterparty.id
@@ -213,6 +241,18 @@ onMounted(() => {
           <span class="name">{{ account.name }}</span>
           <span v-if="account.institution" class="detail">{{ account.institution }}</span>
           <span class="detail">{{ ownersText(account) }}</span>
+          <span v-if="account.openingBalance" class="detail">
+            {{ openingBalanceText(account) }}
+          </span>
+          <span v-else class="starting-point">
+            <UiPill level="info">No starting point</UiPill>
+            <UiButton
+              :aria-label="`Record starting point for ${account.name}`"
+              @click="recordStartingPoint(account, $event.currentTarget)"
+            >
+              Record starting point
+            </UiButton>
+          </span>
         </li>
       </ul>
     </template>
@@ -301,6 +341,17 @@ onMounted(() => {
         />
       </template>
     </UiDialog>
+    <UiDialog id="starting-point" ref="startingPointDialog" title="Starting point">
+      <OpeningBalanceForm
+        v-if="startingPointOf"
+        id="starting-point-form"
+        :client="client"
+        :account-id="startingPointOf.id"
+        :today="today"
+        @recorded="startingPointRecorded"
+        @cancel="startingPointDialog?.close()"
+      />
+    </UiDialog>
     <UiDialog id="new-institution" ref="institutionDialog" title="New institution">
       <template #default="{ titleId }">
         <CounterpartyForm
@@ -354,6 +405,13 @@ onMounted(() => {
   line-height: var(--label-line);
   font-weight: var(--label-weight);
   font-variant-numeric: tabular-nums;
+}
+
+.starting-point {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
 .form {

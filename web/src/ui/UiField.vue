@@ -2,7 +2,8 @@
 // A field (docs/design/components.md, Field): one value, its label above and at most one
 // message below, at one of the three validation levels the backend decides
 // (docs/design/patterns.md, Validation). Attributes such as type, autocomplete and list
-// go to the input.
+// go to the input. An amount field names its unit once, as a suffix, and right-aligns
+// its figures (docs/design/patterns.md, Entering data).
 import { ref } from 'vue'
 import UiValidationIcon from './UiValidationIcon.vue'
 
@@ -17,6 +18,8 @@ const props = defineProps<{
   id: string
   label: string
   message?: FieldMessage | null
+  /** The unit of an amount, shown after the input: "EUR". */
+  suffix?: string
 }>()
 
 const value = defineModel<string>({ required: true })
@@ -32,15 +35,19 @@ defineExpose({
   <div class="field" :class="message?.level">
     <label class="label" :for="id">
       <span class="label-text">{{ label }}</span>
-      <input
-        :id="id"
-        ref="input"
-        v-model="value"
-        class="input"
-        v-bind="$attrs"
-        :aria-invalid="message?.level === 'error'"
-        :aria-describedby="message ? messageId : undefined"
-      />
+      <span class="control">
+        <input
+          :id="id"
+          ref="input"
+          v-model="value"
+          class="input"
+          :class="{ amount: suffix }"
+          v-bind="$attrs"
+          :aria-invalid="message?.level === 'error'"
+          :aria-describedby="message ? messageId : undefined"
+        />
+        <span v-if="suffix" class="suffix">{{ suffix }}</span>
+      </span>
     </label>
     <p v-if="message" :id="messageId" class="message" role="alert">
       <UiValidationIcon :level="message.level" />
@@ -75,6 +82,26 @@ defineExpose({
   color: var(--ink);
   font-weight: var(--label-weight);
   font-variant-numeric: tabular-nums;
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.amount {
+  text-align: end;
+}
+
+.suffix {
+  color: var(--ink-2);
+  font-weight: var(--label-weight);
 }
 
 .error .input {

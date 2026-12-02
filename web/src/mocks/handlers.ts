@@ -10,6 +10,7 @@ import type {
   NewAccount,
   NewCounterparty,
   NewMember,
+  NewOpeningBalance,
   Problem,
   Session,
 } from '../api/client'
@@ -203,17 +204,8 @@ export function registerAccountUnreachableHandler(baseUrl: string) {
   return http.post(`${baseUrl}/api/accounts`, () => HttpResponse.error())
 }
 
-/**
- * The body of `POST /api/accounts/{id}/opening-balance` (S-004, ADR-0015, ADR-0036
- * decisions 6 and 12). Written by hand until the generated types have the route.
- */
-type OpeningBalanceBody =
-  | {
-      starting_point: 'existing_account'
-      date: string
-      balance: { amount: string; unit: 'EUR' }
-    }
-  | { starting_point: 'new_account'; opened_on: string }
+/** The body of `POST /api/accounts/{id}/opening-balance` (S-004, ADR-0015). */
+type OpeningBalanceBody = NewOpeningBalance
 
 /** The day before a date given as YYYY-MM-DD, in the calendar alone. */
 function dayBefore(date: string): string {

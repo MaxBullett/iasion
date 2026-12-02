@@ -16,7 +16,8 @@ is built with the first story that needs it, following its section here.
 | Dialog | `UiDialog` |
 | Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
-| Pill, Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
+| Pill | `UiPill` |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
