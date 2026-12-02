@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use jiff::civil::Date;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use iasion_access::{normalize_email, pg as access};
 use iasion_household::pg as household;
@@ -153,6 +153,9 @@ pub struct RegisterAccount {
     pub institution: Option<PartyId>,
     /// Proceed although a registered account with the same name exists (ADR-0055).
     pub despite_same_name: bool,
+    /// When to start tracking it: its opening balance, recorded with it as one command
+    /// (S-004, ADR-0015), or `None` to record it later.
+    pub starting_point: Option<StartingPoint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,6 +191,15 @@ pub enum RegisterAccountError {
     DuplicateOwner {
         party: PartyId,
     },
+    /// The starting point's opening balance would be dated after `today`, as when
+    /// recording it later (S-004, ADR-0030).
+    AfterToday {
+        today: Date,
+    },
+    /// The starting point's balance is not in whole cents (ADR-0019).
+    NotWholeMinorUnits,
+    /// The starting point's balance is 10^18 or more in magnitude.
+    AmountOutOfRange,
     Unavailable,
 }
 
@@ -561,7 +573,11 @@ impl PgApp {
     /// named once with shares summing to exactly 1 (ADR-0019), and all members
     /// (ADR-0023, ADR-0056), which leaves out system parties (ADR-0055). Its institution
     /// is of kind institution (ADR-0027). A name that a current registered account has
-    /// already is a warning unless `despite_same_name` (ADR-0029, ADR-0055).
+    /// already is a warning unless `despite_same_name` (ADR-0029, ADR-0055). With a
+    /// starting point, its opening balance is recorded in the same command, under the
+    /// rules of recording it later (S-004): both or neither. Errors come before the
+    /// warning, so confirming the warning never ends in an error that could have been
+    /// fixed first.
     pub async fn register_account(
         &self,
         acting: MemberId,
@@ -575,16 +591,24 @@ impl PgApp {
                 RegisterAccountError::SharesDoNotSumToOne { sum }
             }
         })?;
+        let opening = account
+            .starting_point
+            .map(opening_of)
+            .transpose()
+            .map_err(|error| match error {
+                MoneyError::NotWholeMinorUnits => RegisterAccountError::NotWholeMinorUnits,
+                MoneyError::OutOfRange => RegisterAccountError::AmountOutOfRange,
+            })?;
         let mut transaction = self.pool.begin().await.map_err(account_unavailable)?;
         household::lock_household(&mut transaction)
             .await
             .map_err(account_unavailable)?;
-        if !household::household_exists(&mut transaction)
+        let Some(household) = household::household(&mut transaction)
             .await
             .map_err(account_unavailable)?
-        {
+        else {
             return Err(RegisterAccountError::Unavailable);
-        }
+        };
         let parties = household::current_parties(&mut transaction)
             .await
             .map_err(account_unavailable)?;
@@ -604,6 +628,16 @@ impl PgApp {
         {
             return Err(RegisterAccountError::NotAnInstitution { party: institution });
         }
+        let opening = match opening {
+            None => None,
+            Some((date, balance)) => {
+                let today = self.today_in(&household.time_zone);
+                match date.filter(|date| *date <= today) {
+                    Some(date) => Some((date, balance)),
+                    None => return Err(RegisterAccountError::AfterToday { today }),
+                }
+            }
+        };
         if !account.despite_same_name {
             let accounts: Vec<AccountId> = ledger::registered_accounts(&mut transaction)
                 .await
@@ -634,6 +668,19 @@ impl PgApp {
         )
         .await
         .map_err(account_unavailable)?;
+        if let Some((date, balance)) = opening {
+            write_opening_balance(
+                &mut transaction,
+                acting,
+                household.opening_party,
+                id,
+                date,
+                balance,
+            )
+            .await
+            .map_err(account_unavailable)?
+            .ok_or(RegisterAccountError::Unavailable)?;
+        }
         transaction.commit().await.map_err(account_unavailable)?;
         Ok(id)
     }
@@ -703,18 +750,10 @@ impl PgApp {
         else {
             return Err(RecordOpeningBalanceError::Unavailable);
         };
-        let (date, balance) = match command.starting_point {
-            StartingPoint::ExistingAccount { date, balance } => {
-                let balance = Money::eur(balance).map_err(|error| match error {
-                    MoneyError::NotWholeMinorUnits => RecordOpeningBalanceError::NotWholeMinorUnits,
-                    MoneyError::OutOfRange => RecordOpeningBalanceError::AmountOutOfRange,
-                })?;
-                (Some(date), balance)
-            }
-            StartingPoint::NewAccount { opened_on } => {
-                (opened_on.yesterday().ok(), Money::zero(Unit::Eur))
-            }
-        };
+        let (date, balance) = opening_of(command.starting_point).map_err(|error| match error {
+            MoneyError::NotWholeMinorUnits => RecordOpeningBalanceError::NotWholeMinorUnits,
+            MoneyError::OutOfRange => RecordOpeningBalanceError::AmountOutOfRange,
+        })?;
         ledger::lock_account(&mut transaction, command.account)
             .await
             .map_err(opening_unavailable)?;
@@ -729,8 +768,6 @@ impl PgApp {
             Some(ledger::AccountKind::Registered) => {}
         }
         let today = self.today_in(&household.time_zone);
-        // The day before the first civil date has no date: it is not after today either,
-        // but no opening balance can be dated on it.
         let Some(date) = date.filter(|date| *date <= today) else {
             return Err(RecordOpeningBalanceError::AfterToday { today });
         };
@@ -742,41 +779,17 @@ impl PgApp {
                 opening_balance: existing.id,
             });
         }
-        let opening_account = ledger::implicit_accounts(&mut transaction, household.opening_party)
-            .await
-            .map_err(opening_unavailable)?
-            .first()
-            .map(|account| account.id)
-            .ok_or(RecordOpeningBalanceError::Unavailable)?;
-        let [on_account, on_opening] =
-            iasion_ledger::opening_flows(command.account, opening_account, balance);
-        let id = OpeningBalanceId::from_uuid(Uuid::now_v7());
-        ledger::record_opening_balance(
+        let id = write_opening_balance(
             &mut transaction,
-            ledger::NewOpeningBalance {
-                id,
-                account: command.account,
-                date,
-                balance,
-                checkpoint: CheckpointId::from_uuid(Uuid::now_v7()),
-                transaction: TransactionId::from_uuid(Uuid::now_v7()),
-                flows: [
-                    (
-                        FlowId::from_uuid(Uuid::now_v7()),
-                        on_account.0,
-                        on_account.1,
-                    ),
-                    (
-                        FlowId::from_uuid(Uuid::now_v7()),
-                        on_opening.0,
-                        on_opening.1,
-                    ),
-                ],
-                recorded_by: acting,
-            },
+            acting,
+            household.opening_party,
+            command.account,
+            date,
+            balance,
         )
         .await
-        .map_err(opening_unavailable)?;
+        .map_err(opening_unavailable)?
+        .ok_or(RecordOpeningBalanceError::Unavailable)?;
         transaction.commit().await.map_err(opening_unavailable)?;
         Ok(id)
     }
@@ -993,6 +1006,68 @@ fn add_unavailable(error: sqlx::Error) -> AddMemberError {
 fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
     unavailable(error);
     RegisterCounterpartyError::Unavailable
+}
+
+/// The date and balance of the opening balance a starting point gives (ADR-0015,
+/// decision 2): the balance at the end of the date, or 0.00 at the end of the day before
+/// a new account opened. The date is `None` for an account opened on the first civil
+/// date: no day before it can be dated, so it is never today or earlier either.
+fn opening_of(starting_point: StartingPoint) -> Result<(Option<Date>, Money), MoneyError> {
+    match starting_point {
+        StartingPoint::ExistingAccount { date, balance } => Ok((Some(date), Money::eur(balance)?)),
+        StartingPoint::NewAccount { opened_on } => {
+            Ok((opened_on.yesterday().ok(), Money::zero(Unit::Eur)))
+        }
+    }
+}
+
+/// Writes `account`'s opening balance: a checkpoint, and a transaction of two flows
+/// against the opening party's implicit account, as one fact (ADR-0011, ADR-0015). The
+/// rules are checked before. `None` if the opening party has no implicit account, which
+/// first setup always creates.
+async fn write_opening_balance(
+    connection: &mut PgConnection,
+    acting: MemberId,
+    opening_party: PartyId,
+    account: AccountId,
+    date: Date,
+    balance: Money,
+) -> sqlx::Result<Option<OpeningBalanceId>> {
+    let Some(opening_account) = ledger::implicit_accounts(connection, opening_party)
+        .await?
+        .first()
+        .map(|account| account.id)
+    else {
+        return Ok(None);
+    };
+    let [on_account, on_opening] = iasion_ledger::opening_flows(account, opening_account, balance);
+    let id = OpeningBalanceId::from_uuid(Uuid::now_v7());
+    ledger::record_opening_balance(
+        connection,
+        ledger::NewOpeningBalance {
+            id,
+            account,
+            date,
+            balance,
+            checkpoint: CheckpointId::from_uuid(Uuid::now_v7()),
+            transaction: TransactionId::from_uuid(Uuid::now_v7()),
+            flows: [
+                (
+                    FlowId::from_uuid(Uuid::now_v7()),
+                    on_account.0,
+                    on_account.1,
+                ),
+                (
+                    FlowId::from_uuid(Uuid::now_v7()),
+                    on_opening.0,
+                    on_opening.1,
+                ),
+            ],
+            recorded_by: acting,
+        },
+    )
+    .await?;
+    Ok(Some(id))
 }
 
 fn account_unavailable(error: sqlx::Error) -> RegisterAccountError {

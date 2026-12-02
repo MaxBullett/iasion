@@ -20,7 +20,9 @@ export interface paths {
         /**
          * Registers an account, recorded by the signed-in member (S-003, ADR-0028). A name
          *     that a registered account has already is a conflict unless `despite_same_name`
-         *     (ADR-0055).
+         *     (ADR-0055). With `opening_balance`, its starting point is recorded with it, under the
+         *     rules of `POST /api/accounts/{id}/opening-balance`; if that is rejected, nothing is
+         *     registered (S-004).
          */
         post: operations["register_account"];
         delete?: never;
@@ -220,6 +222,7 @@ export interface components {
             institution?: string | null;
             /** @description As entered; stored trimmed, and rejected if empty. */
             name: string;
+            opening_balance?: components["schemas"]["NewOpeningBalance"] | null;
             /** @description Members only, each once; the shares sum to exactly 1 (ADR-0056). */
             owners: components["schemas"]["NewOwner"][];
         };
@@ -428,7 +431,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`) */
+            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`); for the opening balance, a date after today (`after-today`, naming `today`), an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;

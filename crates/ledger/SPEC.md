@@ -54,6 +54,14 @@ balance, its checkpoint and its transaction are first versions with one recorded
 and the acting member (ADR-0028, ADR-0033, decision 10). Its date and balance are its
 checkpoint's; nothing stores them twice.
 
+Registering an account may carry its starting point; the account and its opening
+balance are then written in one transaction, both or neither, with one recorded time
+(S-004). The checks run in this order: those of S-003 on the name and the owners, the
+balance, those on the parties and the institution, the date, and last the warning about
+a name that exists, so that confirming the warning never ends in an error that could
+have been fixed first. A new account needs no lock of its own: nobody else knows its ID
+until the transaction commits.
+
 A transaction's valid time is stored as a closed interval of dates, one date when both
 ends are the same; a flow counts from the last day (ADR-0009, ADR-0014). The derived
 position of a registered account is unknown (`None`) on a date it is not tracked: without

@@ -1,5 +1,6 @@
 //! The accounts (S-003): `GET` and `POST /api/accounts`; their opening balances
-//! (S-004): `POST /api/accounts/{id}/opening-balance`. The rules are the application
+//! (S-004): with the account in `POST /api/accounts`, or later in
+//! `POST /api/accounts/{id}/opening-balance`. The rules are the application
 //! layer's; this maps its answers to responses and its errors to problem types
 //! (ADR-0036, decision 9).
 
@@ -88,7 +89,7 @@ pub(crate) enum NewOpeningBalance {
     },
 }
 
-/// The answer when the amount is not even a decimal `Decimal` can hold.
+/// Why a body is not a command: malformed, or an amount not even a `Decimal` can hold.
 enum AmountError {
     Malformed,
     OutOfRange,
@@ -186,6 +187,10 @@ pub(crate) struct NewAccount {
     /// Register it although an account with the same name exists (ADR-0055).
     #[serde(default)]
     despite_same_name: bool,
+    /// When to start tracking it (S-004): its opening balance, recorded with it or not
+    /// at all. `null` (or missing) to record it later.
+    #[serde(default)]
+    opening_balance: Option<NewOpeningBalance>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -223,8 +228,8 @@ impl From<RegisteredAccount> for Account {
 }
 
 impl NewAccount {
-    /// The command, or `None` if a party ID or a share is not one.
-    fn command(self) -> Option<RegisterAccount> {
+    /// The command; `Malformed` if a party ID, a share, a date or an amount is not one.
+    fn command(self) -> Result<RegisterAccount, AmountError> {
         let owners = self
             .owners
             .into_iter()
@@ -234,16 +239,22 @@ impl NewAccount {
                     share: OwnershipShare::new(owner.share.numerator, owner.share.denominator)?,
                 })
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Vec<_>>>()
+            .ok_or(AmountError::Malformed)?;
         let institution = match self.institution {
-            Some(id) => Some(id.parse::<PartyId>().ok()?),
+            Some(id) => Some(id.parse::<PartyId>().map_err(|_| AmountError::Malformed)?),
             None => None,
         };
-        Some(RegisterAccount {
+        let starting_point = self
+            .opening_balance
+            .map(NewOpeningBalance::starting_point)
+            .transpose()?;
+        Ok(RegisterAccount {
             name: self.name,
             owners,
             institution,
             despite_same_name: self.despite_same_name,
+            starting_point,
         })
     }
 }
@@ -278,7 +289,9 @@ pub(crate) async fn list_accounts(
 
 /// Registers an account, recorded by the signed-in member (S-003, ADR-0028). A name
 /// that a registered account has already is a conflict unless `despite_same_name`
-/// (ADR-0055).
+/// (ADR-0055). With `opening_balance`, its starting point is recorded with it, under the
+/// rules of `POST /api/accounts/{id}/opening-balance`; if that is rejected, nothing is
+/// registered (S-004).
 #[utoipa::path(
     post,
     path = "/api/accounts",
@@ -297,7 +310,10 @@ pub(crate) async fn list_accounts(
                 (`shares-too-precise`); and, naming the party in `parties`, an \
                 institution not of kind institution (`not-an-institution`), an owner \
                 that is not a member (`owner-not-a-member`), no such party \
-                (`unknown-party`) or an owner named twice (`duplicate-owner`)"),
+                (`unknown-party`) or an owner named twice (`duplicate-owner`); for the \
+                opening balance, a date after today (`after-today`, naming `today`), an \
+                amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more \
+                (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -310,8 +326,10 @@ pub(crate) async fn register_account(
     let Some(acting) = acting_member(&caller) else {
         return first_setup_pending();
     };
-    let Some(register) = body.ok().and_then(|Json(body)| body.command()) else {
-        return invalid_body();
+    let register = match body.map(|Json(body)| body.command()) {
+        Ok(Ok(register)) => register,
+        Ok(Err(AmountError::OutOfRange)) => return amount_out_of_range(),
+        Ok(Err(AmountError::Malformed)) | Err(_) => return invalid_body(),
     };
     let id = match state.app.register_account(acting, register).await {
         Ok(id) => id,
@@ -359,6 +377,9 @@ fn register_problem(error: RegisterAccountError) -> Response {
             "A party is an owner more than once",
             party.to_string(),
         ),
+        RegisterAccountError::AfterToday { today } => problem::after_today(today.to_string()),
+        RegisterAccountError::NotWholeMinorUnits => not_whole_minor_units(),
+        RegisterAccountError::AmountOutOfRange => amount_out_of_range(),
         RegisterAccountError::Unavailable => crate::database_unavailable(),
     }
 }
@@ -432,14 +453,18 @@ fn opening_balance_problem(error: RecordOpeningBalanceError) -> Response {
             problem::opening_balance_exists(opening_balance.to_string())
         }
         RecordOpeningBalanceError::AfterToday { today } => problem::after_today(today.to_string()),
-        RecordOpeningBalanceError::NotWholeMinorUnits => problem::response(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            ProblemType::NotWholeMinorUnits,
-            "The amount is not in whole cents",
-        ),
+        RecordOpeningBalanceError::NotWholeMinorUnits => not_whole_minor_units(),
         RecordOpeningBalanceError::AmountOutOfRange => amount_out_of_range(),
         RecordOpeningBalanceError::Unavailable => crate::database_unavailable(),
     }
+}
+
+fn not_whole_minor_units() -> Response {
+    problem::response(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ProblemType::NotWholeMinorUnits,
+        "The amount is not in whole cents",
+    )
 }
 
 fn amount_out_of_range() -> Response {
