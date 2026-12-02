@@ -236,4 +236,129 @@ mod tests {
         assert_eq!(tokyo.date_at(late), jiff::civil::date(2026, 11, 29));
         assert_eq!(new_york.date_at(late), jiff::civil::date(2026, 11, 28));
     }
+
+    // S-004: Record an opening balance. Money is decimal + unit (docs/conventions.md),
+    // EUR in whole cents (ADR-0019, ADR-0033 decision 11), magnitude below 10^18 (the
+    // NUMERIC(28, 10) it is stored as).
+
+    use rust_decimal::Decimal;
+
+    fn decimal(text: &str) -> Decimal {
+        text.parse().unwrap()
+    }
+
+    fn eur(text: &str) -> Result<Money, MoneyError> {
+        Money::eur(decimal(text))
+    }
+
+    /// R1 counts in EUR only, in cents (glossary: Unit, Minor unit; ADR-0019).
+    #[test]
+    fn eur_is_counted_in_cents() {
+        assert_eq!(Unit::Eur.code(), "EUR");
+        assert_eq!(Unit::Eur.minor_unit_decimals(), 2);
+    }
+
+    /// S-004: "an opening balance of EUR 2,450.00". Money keeps its amount and unit, and
+    /// `Money::eur` is `Money::new` in EUR.
+    #[test]
+    fn money_keeps_its_amount_and_unit() {
+        let money = eur("2450.00").unwrap();
+        assert_eq!(money.amount(), decimal("2450.00"));
+        assert_eq!(money.unit(), Unit::Eur);
+        assert_eq!(Money::new(decimal("2450.00"), Unit::Eur), Ok(money));
+    }
+
+    /// Equality compares value and unit, not how the amount was written: EUR 2450 is
+    /// EUR 2450.00, and its amount is stated in the unit's minor-unit scale.
+    #[test]
+    fn money_is_equal_by_value_and_its_amount_has_two_decimals() {
+        assert_eq!(eur("2450").unwrap(), eur("2450.00").unwrap());
+        assert_eq!(eur("2450").unwrap().amount().to_string(), "2450.00");
+        assert_eq!(eur("-120.5").unwrap().amount().to_string(), "-120.50");
+        assert_eq!(eur("0").unwrap().amount().to_string(), "0.00");
+    }
+
+    /// Whole minor units are a matter of value, not of how many decimals are written
+    /// (ADR-0019): EUR 2450.000 is EUR 2450.00.
+    #[test]
+    fn trailing_zeros_beyond_the_cents_are_whole_cents() {
+        assert_eq!(eur("2450.000").unwrap(), eur("2450.00").unwrap());
+        assert_eq!(eur("-0.1000").unwrap().amount().to_string(), "-0.10");
+    }
+
+    /// ADR-0019, ADR-0033 decision 11: an amount in EUR is in whole cents; EUR 0.001 is
+    /// rejected.
+    #[test]
+    fn an_amount_not_in_whole_cents_is_rejected() {
+        for text in ["0.001", "2450.005", "-0.001", "-120.505"] {
+            assert_eq!(eur(text), Err(MoneyError::NotWholeMinorUnits), "{text}");
+        }
+    }
+
+    /// S-004: "Given a new account opened on 2026-10-15 ... an opening balance of EUR 0.00"
+    /// (ADR-0015). Zero is an amount, the same as `Money::zero`.
+    #[test]
+    fn zero_is_an_amount() {
+        assert_eq!(eur("0.00").unwrap(), Money::zero(Unit::Eur));
+        assert_eq!(Money::zero(Unit::Eur).amount(), Decimal::ZERO);
+        assert_eq!(Money::zero(Unit::Eur).unit(), Unit::Eur);
+    }
+
+    /// ADR-0030: a balance may be negative (an overdrawn account, a loan).
+    #[test]
+    fn a_negative_amount_is_allowed() {
+        let money = eur("-120.50").unwrap();
+        assert_eq!(money.amount(), decimal("-120.50"));
+    }
+
+    /// An amount whose absolute value is 10^18 or more is out of range, of either sign;
+    /// the largest one in whole cents below it is not.
+    #[test]
+    fn an_amount_of_ten_to_the_eighteen_or_more_is_out_of_range() {
+        for text in [
+            "1000000000000000000",
+            "-1000000000000000000",
+            "1000000000000000000.00",
+            "12345678901234567890",
+        ] {
+            assert_eq!(eur(text), Err(MoneyError::OutOfRange), "{text}");
+        }
+        assert_eq!(Money::eur(Decimal::MAX), Err(MoneyError::OutOfRange));
+        assert_eq!(Money::eur(Decimal::MIN), Err(MoneyError::OutOfRange));
+        for text in ["999999999999999999.99", "-999999999999999999.99"] {
+            assert_eq!(eur(text).unwrap().amount(), decimal(text), "{text}");
+        }
+    }
+
+    /// S-004: "EUR +2,450.00 on the account and EUR -2,450.00 on the opening party's
+    /// implicit account". Negating keeps the unit; zero negated is zero.
+    #[test]
+    fn negating_money_flips_its_sign_and_keeps_its_unit() {
+        assert_eq!(eur("2450.00").unwrap().negated(), eur("-2450.00").unwrap());
+        assert_eq!(eur("-120.50").unwrap().negated(), eur("120.50").unwrap());
+        assert_eq!(Money::zero(Unit::Eur).negated(), Money::zero(Unit::Eur));
+        assert_eq!(eur("2450.00").unwrap().negated().unit(), Unit::Eur);
+    }
+
+    /// The IDs of the facts S-004 records are UUIDs (ADR-0049, decision 1), written and
+    /// read back as text like the others.
+    macro_rules! id_round_trips {
+        ($name:ident, $id:ty) => {
+            #[test]
+            fn $name() {
+                let uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_0004);
+                let id = <$id>::from_uuid(uuid);
+                assert_eq!(id.as_uuid(), uuid);
+                assert_eq!(id.to_string(), uuid.to_string());
+                assert_eq!(id.to_string().parse::<$id>(), Ok(id));
+                assert_eq!("not an id".parse::<$id>(), Err(InvalidId));
+                assert_eq!("".parse::<$id>(), Err(InvalidId));
+            }
+        };
+    }
+
+    id_round_trips!(an_opening_balance_id_round_trips_as_text, OpeningBalanceId);
+    id_round_trips!(a_transaction_id_round_trips_as_text, TransactionId);
+    id_round_trips!(a_checkpoint_id_round_trips_as_text, CheckpointId);
+    id_round_trips!(a_flow_id_round_trips_as_text, FlowId);
 }

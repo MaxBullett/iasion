@@ -69,6 +69,7 @@ fn joint_shown(id: String) -> Value {
         ],
         "institution": { "party": counterparty_id(0), "name": "Example Bank" },
         "units": ["EUR"],
+        "opening_balance": null,
     })
 }
 
@@ -76,7 +77,8 @@ fn joint_shown(id: String) -> Value {
 
 /// S-003: the registered accounts, in the order the app gives them, each with its
 /// owners and their shares, its institution and its units. Given any account in R1,
-/// its units are EUR only (ADR-0055, decision 4).
+/// its units are EUR only (ADR-0055, decision 4). S-004: an account without an opening
+/// balance shows `opening_balance` as `null`.
 #[tokio::test]
 async fn lists_the_accounts_with_owners_institution_and_units() {
     let (app, sam, bank) = household();
@@ -102,6 +104,7 @@ async fn lists_the_accounts_with_owners_institution_and_units() {
                 "owners": [{ "party": ALEX_ID, "name": "Alex", "share": share(1, 1) }],
                 "institution": null,
                 "units": ["EUR"],
+                "opening_balance": null,
             },
         ])
     );

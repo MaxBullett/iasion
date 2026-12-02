@@ -18,6 +18,8 @@ uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
+# Account IDs in the unit tests, which run without the `postgres` feature.
+uuid.workspace = true
 
 [lints]
 workspace = true

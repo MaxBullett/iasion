@@ -283,3 +283,326 @@ mod tests {
         }
     }
 }
+
+/// S-004: Record an opening balance. The transaction's invariant, the flows of an opening
+/// balance, which flows count in in and out, and the derived position, next to the code
+/// (ADR-0034, decision 13).
+#[cfg(test)]
+mod flow_tests {
+    use super::*;
+    use iasion_shared_kernel::{Money, Unit};
+    use jiff::civil::{Date, date};
+    use rust_decimal::Decimal;
+    use uuid::Uuid;
+
+    fn eur(text: &str) -> Money {
+        Money::eur(text.parse().unwrap()).unwrap()
+    }
+
+    fn decimal(text: &str) -> Decimal {
+        text.parse().unwrap()
+    }
+
+    fn account(n: u128) -> AccountId {
+        AccountId::from_uuid(Uuid::from_u128(n))
+    }
+
+    /// The joint current account, a household account (`fixtures/README.md`).
+    fn joint() -> AccountId {
+        account(1)
+    }
+
+    /// The opening party's implicit account (ADR-0011, ADR-0013).
+    fn opening() -> AccountId {
+        account(2)
+    }
+
+    /// Corner Grocer's implicit account.
+    fn grocer() -> AccountId {
+        account(3)
+    }
+
+    fn sum(amounts: impl IntoIterator<Item = Money>) -> Decimal {
+        amounts
+            .into_iter()
+            .fold(Decimal::ZERO, |total, money| total + money.amount())
+    }
+
+    /// ADR-0013: a transaction's flows net to zero per unit.
+    #[test]
+    fn flows_that_net_to_zero_are_accepted() {
+        assert_eq!(
+            check_flows(&[(joint(), eur("2450.00")), (opening(), eur("-2450.00"))]),
+            Ok(())
+        );
+        assert_eq!(
+            check_flows(&[
+                (joint(), eur("-54.20")),
+                (grocer(), eur("34.20")),
+                (grocer(), eur("20.00")),
+            ]),
+            Ok(())
+        );
+        assert_eq!(
+            check_flows(&[(joint(), eur("0.00")), (opening(), eur("0.00"))]),
+            Ok(())
+        );
+    }
+
+    /// ADR-0013: flows that do not net to zero are rejected, naming the unit and the
+    /// actual sum.
+    #[test]
+    fn flows_that_do_not_net_to_zero_are_rejected_naming_the_sum() {
+        assert_eq!(
+            check_flows(&[(joint(), eur("2450.00")), (opening(), eur("-2400.00"))]),
+            Err(FlowsError::DoNotNetToZero {
+                unit: Unit::Eur,
+                sum: decimal("50.00"),
+            })
+        );
+        assert_eq!(
+            check_flows(&[(joint(), eur("-54.20"))]),
+            Err(FlowsError::DoNotNetToZero {
+                unit: Unit::Eur,
+                sum: decimal("-54.20"),
+            })
+        );
+    }
+
+    /// S-004: "Given an opening balance of EUR 2,450.00, then it is stored as ... a
+    /// transaction with two flows, EUR +2,450.00 on the account and EUR -2,450.00 on the
+    /// opening party's implicit account" (ADR-0011, ADR-0013).
+    #[test]
+    fn an_opening_balance_has_the_balance_on_the_account_and_its_opposite_on_the_opening_party() {
+        let flows = opening_flows(joint(), opening(), eur("2450.00"));
+        assert_eq!(
+            flows,
+            [(joint(), eur("2450.00")), (opening(), eur("-2450.00"))]
+        );
+        assert_eq!(check_flows(&flows), Ok(()));
+    }
+
+    /// S-004: "Given a new account opened on 2026-10-15, ... an opening balance of
+    /// EUR 0.00 is recorded" (ADR-0015): still two flows, netting to zero.
+    #[test]
+    fn an_opening_balance_of_zero_has_two_zero_flows() {
+        let flows = opening_flows(joint(), opening(), Money::zero(Unit::Eur));
+        assert_eq!(
+            flows,
+            [
+                (joint(), Money::zero(Unit::Eur)),
+                (opening(), Money::zero(Unit::Eur))
+            ]
+        );
+        assert_eq!(check_flows(&flows), Ok(()));
+    }
+
+    /// ADR-0030: a negative opening balance (an overdrawn account) is the balance on the
+    /// account, its opposite on the opening party's.
+    #[test]
+    fn a_negative_opening_balance_is_the_balance_on_the_account() {
+        let flows = opening_flows(joint(), opening(), eur("-120.50"));
+        assert_eq!(
+            flows,
+            [(joint(), eur("-120.50")), (opening(), eur("120.50"))]
+        );
+        assert_eq!(check_flows(&flows), Ok(()));
+    }
+
+    /// S-004: "Given an opening balance, then neither of its flows counts as in or out:
+    /// the opposite flow is on a system party's account" (ADR-0011).
+    #[test]
+    fn neither_flow_of_an_opening_balance_counts_in_in_and_out() {
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::SystemParty]),
+            vec![false, false]
+        );
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::SystemParty, FlowAccount::Household]),
+            vec![false, false]
+        );
+    }
+
+    /// Glossary "In, out": a flow on a counterparty's account counts in a transaction
+    /// that has a flow on a household account; the household's own flow does not. The
+    /// answer is in the order given.
+    #[test]
+    fn a_purchase_counts_the_counterpartys_flow() {
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::Counterparty]),
+            vec![false, true]
+        );
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Counterparty, FlowAccount::Household]),
+            vec![true, false]
+        );
+        assert_eq!(
+            counts_in_in_and_out(&[
+                FlowAccount::Household,
+                FlowAccount::Counterparty,
+                FlowAccount::Counterparty,
+            ]),
+            vec![false, true, true]
+        );
+    }
+
+    /// ADR-0013: a transfer between household accounts adds nothing to in and out.
+    #[test]
+    fn a_transfer_counts_no_flow() {
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::Household]),
+            vec![false, false]
+        );
+    }
+
+    /// ADR-0013: a transaction with no flow on a household account appears in no in and
+    /// out.
+    #[test]
+    fn a_transaction_between_counterparties_only_counts_no_flow() {
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Counterparty, FlowAccount::Counterparty]),
+            vec![false, false]
+        );
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Counterparty, FlowAccount::SystemParty]),
+            vec![false, false]
+        );
+    }
+
+    /// Glossary "System party", "Opening party": flows on a system party's account never
+    /// count as in or out, whatever else the transaction holds.
+    #[test]
+    fn a_flow_on_a_system_partys_account_never_counts() {
+        assert_eq!(
+            counts_in_in_and_out(&[
+                FlowAccount::Household,
+                FlowAccount::Counterparty,
+                FlowAccount::SystemParty,
+            ]),
+            vec![false, true, false]
+        );
+        assert_eq!(counts_in_in_and_out(&[]), Vec::<bool>::new());
+    }
+
+    /// S-004: "when I record an opening balance of EUR 2,450.00 for the end of
+    /// 2026-09-30, then the derived position at 2026-09-30 is EUR 2,450.00". End of day
+    /// (ADR-0014): a flow dated on the as-of date counts.
+    #[test]
+    fn a_flow_on_the_as_of_date_counts() {
+        let flows = [(date(2026, 9, 30), eur("2450.00"))];
+        assert_eq!(
+            derived_position(&flows, date(2026, 9, 30), Unit::Eur),
+            eur("2450.00")
+        );
+    }
+
+    /// ADR-0014: the derived position is the sum of the flows with a valid date on or
+    /// before the as-of date; one dated the day after does not count yet.
+    #[test]
+    fn a_flow_after_the_as_of_date_does_not_count() {
+        let flows = [
+            (date(2026, 9, 30), eur("2450.00")),
+            (date(2026, 10, 1), eur("-54.20")),
+        ];
+        assert_eq!(
+            derived_position(&flows, date(2026, 9, 30), Unit::Eur),
+            eur("2450.00")
+        );
+        assert_eq!(
+            derived_position(&flows, date(2026, 10, 1), Unit::Eur),
+            eur("2395.80")
+        );
+        assert_eq!(
+            derived_position(&flows, date(2026, 9, 29), Unit::Eur),
+            Money::zero(Unit::Eur)
+        );
+    }
+
+    /// No flows sum to zero in the unit given. Whether an account is tracked at all is
+    /// not this function's to say (ADR-0007, ADR-0020).
+    #[test]
+    fn no_flows_are_zero_in_the_unit_given() {
+        assert_eq!(
+            derived_position(&[], date(2026, 9, 30), Unit::Eur),
+            Money::zero(Unit::Eur)
+        );
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Whole cents, at most EUR 10^10 either way, so that sums of a few stay far in
+        /// range.
+        fn any_money() -> impl Strategy<Value = Money> {
+            (-1_000_000_000_000i64..=1_000_000_000_000i64)
+                .prop_map(|cents| Money::eur(Decimal::new(cents, 2)).unwrap())
+        }
+
+        fn any_account() -> impl Strategy<Value = AccountId> {
+            (1..=4u128).prop_map(account)
+        }
+
+        fn any_flows(max: usize) -> impl Strategy<Value = Vec<(AccountId, Money)>> {
+            proptest::collection::vec((any_account(), any_money()), 1..=max)
+        }
+
+        /// A day in October 2026.
+        fn any_date() -> impl Strategy<Value = Date> {
+            (1..=31i8).prop_map(|day| date(2026, 10, day))
+        }
+
+        proptest! {
+            /// ADR-0013: every set of flows that nets to zero is accepted: any flows,
+            /// balanced by one more.
+            #[test]
+            fn flows_netting_to_zero_are_accepted(
+                mut flows in any_flows(6),
+                balancing in any_account(),
+            ) {
+                let total = sum(flows.iter().map(|(_, money)| *money));
+                flows.push((balancing, Money::eur(-total).unwrap()));
+                prop_assert_eq!(check_flows(&flows), Ok(()));
+            }
+
+            /// ADR-0013: every other set is rejected, naming its actual sum.
+            #[test]
+            fn flows_not_netting_to_zero_are_rejected_naming_the_sum(flows in any_flows(7)) {
+                let total = sum(flows.iter().map(|(_, money)| *money));
+                prop_assume!(!total.is_zero());
+                prop_assert_eq!(
+                    check_flows(&flows),
+                    Err(FlowsError::DoNotNetToZero { unit: Unit::Eur, sum: total })
+                );
+            }
+
+            /// S-004, ADR-0011, ADR-0013: an opening balance's flows always net to zero,
+            /// the balance first on the account, its opposite on the opening party's.
+            #[test]
+            fn opening_flows_always_net_to_zero(balance in any_money()) {
+                let flows = opening_flows(joint(), opening(), balance);
+                prop_assert_eq!(check_flows(&flows), Ok(()));
+                prop_assert_eq!(flows[0], (joint(), balance));
+                prop_assert_eq!(flows[1], (opening(), balance.negated()));
+            }
+
+            /// S-004: "the derived position equals the sum of flows"; ADR-0014: those
+            /// with a valid date on or before the as-of date.
+            #[test]
+            fn the_derived_position_is_the_sum_of_flows_on_or_before_the_as_of_date(
+                flows in proptest::collection::vec((any_date(), any_money()), 0..=8),
+                as_of in any_date(),
+            ) {
+                let expected = sum(
+                    flows
+                        .iter()
+                        .filter(|(day, _)| *day <= as_of)
+                        .map(|(_, money)| *money),
+                );
+                let position = derived_position(&flows, as_of, Unit::Eur);
+                prop_assert_eq!(position, Money::eur(expected).unwrap());
+                prop_assert_eq!(position.unit(), Unit::Eur);
+            }
+        }
+    }
+}
