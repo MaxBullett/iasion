@@ -106,6 +106,15 @@ function openedOn(page: Page, within: Locator = form(page)) {
   return within.getByRole('textbox', { name: 'Opened on' })
 }
 
+/** "Start tracking" offers exactly `names`, in this order. A radio is named by its label. */
+async function expectAnswers(page: Page, names: Answer[], within?: Locator) {
+  const radios = startTracking(page, within).getByRole('radio')
+  await expect(radios).toHaveCount(names.length)
+  for (const [index, name] of names.entries()) {
+    await expect(radios.nth(index)).toHaveAccessibleName(name)
+  }
+}
+
 /** What each answer means, shown once it is chosen. */
 const hints = {
   'From its opening day': 'Starts at EUR 0.00. You add every transaction since it opened.',
@@ -250,10 +259,7 @@ test('asks when to start tracking, with no answer chosen', async ({ page }) => {
   await recordButton(page, joint).click()
 
   await expect(form(page)).toBeVisible()
-  await expect(startTracking(page).getByRole('radio')).toHaveText([
-    'From its opening day',
-    'From a balance',
-  ])
+  await expectAnswers(page, ['From its opening day', 'From a balance'])
   await expect(answer(page, 'From its opening day')).not.toBeChecked()
   await expect(answer(page, 'From a balance')).not.toBeChecked()
   await expect(balance(page)).toHaveCount(0)
@@ -477,11 +483,7 @@ test('asks when to start tracking while registering, with no answer chosen', asy
   await page.goto('/')
   const within = registerForm(page)
 
-  await expect(startTracking(page, within).getByRole('radio')).toHaveText([
-    'From its opening day',
-    'From a balance',
-    'Later',
-  ])
+  await expectAnswers(page, ['From its opening day', 'From a balance', 'Later'], within)
   for (const name of ['From its opening day', 'From a balance', 'Later'] as const) {
     await expect(answer(page, name, within)).not.toBeChecked()
   }

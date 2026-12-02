@@ -5,9 +5,11 @@
 // ownership split shows how far they are from the whole. The last option of each
 // combobox creates a member or an institution, in a dialog that starts with what was
 // typed and leaves the account as entered (docs/design/components.md, Dialog).
-// A name an account has already is a warning the member can override (ADR-0055). Each
-// account shows its opening balance, or that it has no starting point, not zero, with a
-// button that records one in the "Starting point" dialog (S-004, ADR-0015).
+// A name an account has already is a warning the member can override (ADR-0055). The
+// form asks when to start tracking the account, with no answer chosen, and records its
+// starting point with it (S-004, ADR-0015). Each account shows its opening balance, or
+// that it has no starting point, not zero, with a button that records one in the
+// "Starting point" dialog.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
@@ -27,9 +29,13 @@ import {
   openingBalanceText,
   ownersText,
   registerAccount,
+  startTracking,
   type AccountRow,
+  type StartingPointField,
+  type StartTrackingEntry,
 } from './accounts'
 import OpeningBalanceForm from './OpeningBalanceForm.vue'
+import StartTracking from './StartTracking.vue'
 import { allocation, allocationText, equalShares, parseShare, shareValue } from './shares'
 
 const props = defineProps<{
@@ -39,9 +45,10 @@ const props = defineProps<{
 }>()
 
 type Split = 'equal' | 'custom'
+type StartTrackingField = 'startTracking' | StartingPointField
 type Message =
   | { kind: 'same-name'; text: string }
-  | { kind: 'invalid'; field: 'name' | 'owners' | 'shares'; text: string }
+  | { kind: 'invalid'; field: 'name' | 'owners' | 'shares' | StartTrackingField; text: string }
   | { kind: 'failed'; text: string }
 
 const directory = usePartyDirectory()
@@ -54,6 +61,7 @@ const ownerValues = ref<string[]>([])
 const split = ref<Split>('equal')
 const shares = reactive<Record<string, string>>({})
 const institution = ref<string | null>(null)
+const start = reactive<StartTrackingEntry>(freshStart())
 const message = ref<Message | null>(null)
 /** What was typed in the picker that opened a dialog: the new party's name to start with. */
 const newName = ref('')
@@ -65,6 +73,8 @@ const institutionDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 const startingPointDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 /** The account whose starting point the dialog records. */
 const startingPointOf = ref<AccountRow | null>(null)
+/** Counts the dialog's openings, so that each starts afresh. */
+const startingPointOpenings = ref(0)
 
 const splitOptions = [
   { value: 'equal', label: 'Split equally' },
@@ -110,6 +120,25 @@ const splitParts = computed(() =>
   enteredShares.value.map((entry) => ({ key: entry.party, value: shareValue(entry.share) })),
 )
 
+/** No answer, nothing entered, dates today. */
+function freshStart(): StartTrackingEntry {
+  return { answer: null, balance: '', date: props.today, openedOn: props.today }
+}
+
+/** What was said about "Start tracking" or one of its fields. */
+const startTrackingMessage = computed(() => {
+  const current = message.value
+  if (current?.kind !== 'invalid') return null
+  switch (current.field) {
+    case 'startTracking':
+    case 'balance':
+    case 'date':
+    case 'openedOn':
+      return { field: current.field, text: current.text }
+  }
+  return null
+})
+
 function fieldMessage(field: 'name' | 'owners' | 'shares'): FieldMessage | null {
   const current = message.value
   if (field === 'name' && current?.kind === 'same-name') {
@@ -142,6 +171,7 @@ async function submit(despiteSameName: boolean) {
     split: split.value,
     institution: institution.value,
     despiteSameName,
+    startTracking: startTracking(start),
   })
   busy.value = false
   switch (result.kind) {
@@ -171,6 +201,7 @@ function reset() {
   split.value = 'equal'
   for (const party of Object.keys(shares)) delete shares[party]
   institution.value = null
+  Object.assign(start, freshStart())
 }
 
 /** Opens the dialog that adds a member as an owner, starting with what was typed. */
@@ -201,6 +232,7 @@ function memberAdded(member: MemberRef) {
 /** Opens the "Starting point" dialog for `account`; `button` gets focus back. */
 function recordStartingPoint(account: AccountRow, button: EventTarget | null) {
   startingPointOf.value = account
+  startingPointOpenings.value += 1
   void startingPointDialog.value?.show(button as HTMLElement | null)
 }
 
@@ -217,7 +249,7 @@ function institutionAdded(counterparty: CounterpartyRow) {
 
 // Changing the account clears what was said about it: it may no longer hold.
 watch(
-  [name, ownerValues, split, shares, institution],
+  [name, ownerValues, split, shares, institution, start],
   () => {
     message.value = null
   },
@@ -259,6 +291,7 @@ onMounted(() => {
     <form
       class="form"
       aria-labelledby="register-account-heading"
+      novalidate
       @submit.prevent="submit(message?.kind === 'same-name')"
     >
       <h3 id="register-account-heading">Register an account</h3>
@@ -314,6 +347,16 @@ onMounted(() => {
         create-label="New institution…"
         @create="createInstitution"
       />
+      <StartTracking
+        id="register-account"
+        v-model:answer="start.answer"
+        v-model:balance="start.balance"
+        v-model:date="start.date"
+        v-model:opened-on="start.openedOn"
+        :today="today"
+        later
+        :message="startTrackingMessage"
+      />
       <UiErrorBox v-if="message?.kind === 'failed'">{{ message.text }}</UiErrorBox>
       <div class="actions">
         <template v-if="message?.kind === 'same-name'">
@@ -345,6 +388,7 @@ onMounted(() => {
       <OpeningBalanceForm
         v-if="startingPointOf"
         id="starting-point-form"
+        :key="startingPointOpenings"
         :client="client"
         :account-id="startingPointOf.id"
         :today="today"

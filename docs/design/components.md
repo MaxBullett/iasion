@@ -275,11 +275,15 @@ Use:
   size. The chosen option inverts: `ink` fill with `bg` text.
 - Rejected (nothing chosen): a 2px `error` outline around the row, or a 2px `error`
   border on each option when stacked, and the field's message below.
+- Help text, in `ink-2` at label size below the options, only where an option's label
+  leaves a real question about what choosing it means: "From a balance" says that
+  earlier transactions are left out. It follows the chosen option and comes before the
+  message.
 
 Provide:
 
 - A visible label, and a container with `role="radiogroup"` labelled by it, with
-  `aria-invalid` and `aria-describedby` for the message as on a field.
+  `aria-invalid` and `aria-describedby` for the help text and the message.
 - Real radio inputs with one shared `name`, each covering its option invisibly, so that
   arrow keys move the choice and a click anywhere on the option chooses it.
 
