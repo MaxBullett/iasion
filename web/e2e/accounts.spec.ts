@@ -1,8 +1,9 @@
 // S-003: registering accounts, with their owners, shares and institution, and creating
-// members, counterparties and institutions from the pickers (ADR-0019, ADR-0023,
-// ADR-0027, ADR-0055). Owners are all members or all counterparties, so the form asks
-// whose account it is first. Owners and the institution are chosen in comboboxes, whose
-// last option creates a new party. Each test sets up its own household (ADR-0047).
+// members and institutions from the pickers (ADR-0019, ADR-0023, ADR-0027, ADR-0055,
+// ADR-0056). A registered account is owned by members only (ADR-0056), so the form does
+// not ask whose account it is: the owner picker offers members only. Owners and the
+// institution are chosen in comboboxes, whose last option creates a new member or a new
+// institution. Each test sets up its own household (ADR-0047).
 import type { APIRequestContext, Page } from '@playwright/test'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
@@ -106,16 +107,16 @@ test('says that there are no accounts yet', async ({ page }) => {
   await expect(accounts(page)).toHaveCount(0)
 })
 
-test('starts with a household account, no owner chosen, split equally, at no institution', async ({
+test('starts with no owner chosen, split equally, at no institution, and does not ask whose account', async ({
   page,
   request,
 }) => {
   await addSam(request)
   await page.goto('/')
-  const whose = form(page).getByRole('radiogroup', { name: 'Whose account?' })
 
-  await expect(whose.getByRole('radio', { name: 'Household' })).toBeChecked()
-  await expect(whose.getByRole('radio', { name: 'Counterparty' })).not.toBeChecked()
+  // ADR-0056: every registered account is a household account.
+  await expect(form(page).getByRole('radiogroup', { name: 'Whose account?' })).toHaveCount(0)
+  await expect(form(page).getByRole('radio', { name: 'Counterparty' })).toHaveCount(0)
   await expect(owners(page)).toHaveValue('')
   await expect(form(page).getByRole('button', { name: /^Remove / })).toHaveCount(0)
   await expect(
@@ -323,46 +324,47 @@ test('warns about a name that exists, and registers it anyway when asked', async
   ])
 })
 
-// --- Owners outside the household -------------------------------------------------
+// --- Owners are members, the institution is an institution -----------------------
 
-test('registers a loan account owned by a bank', async ({ page, request }) => {
+// ADR-0056: a mortgage is a household account owned by the borrowing members, held at
+// the bank as its institution.
+test('registers a mortgage held at a bank, owned by both members', async ({ page, request }) => {
+  await addSam(request)
   await addBank(request)
   await page.goto('/')
 
-  await form(page).getByRole('textbox', { name: 'Name' }).fill('Mortgage loan')
-  await form(page).getByRole('radio', { name: 'Counterparty' }).check()
-  await addOwner(page, 'Example Bank')
+  await form(page).getByRole('textbox', { name: 'Name' }).fill('Mortgage')
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
   await chooseInstitution(page, 'Example Bank')
   await submit(page)
 
-  await expect(accounts(page)).toHaveText([/^Mortgage loan\s*Example Bank\s*Example Bank 100%$/])
+  await expect(accounts(page)).toHaveText([/^Mortgage\s*Example Bank\s*Alex 50% · Sam 50%$/])
 })
 
-test('offers counterparties, not members, as owners of a counterparty account', async ({
-  page,
-  request,
-}) => {
+// ADR-0056: the owner picker offers members only, never counterparties.
+test('offers members only as owners, never counterparties', async ({ page, request }) => {
   await addBank(request)
   await create(request, '/api/counterparties', { name: 'ACME GmbH', party_kind: 'legal_entity' })
+  await addSam(request)
   await page.goto('/')
-  await addOwner(page, 'Alex')
 
-  await form(page).getByRole('radio', { name: 'Counterparty' }).check()
   await owners(page).click()
+  await expect(options(page)).toHaveText(['Alex', 'Sam', 'New member…'])
 
-  await expect(options(page)).toHaveText(['Example Bank', 'ACME GmbH', 'New counterparty…'])
-  await expect(chosen(page, 'Alex')).toHaveCount(0)
+  await owners(page).fill('Example')
+  await expect(options(page)).toHaveText(['New member…'])
+  await owners(page).fill('ACME')
+  await expect(options(page)).toHaveText(['New member…'])
 })
 
-test('removes an owner', async ({ page, request }) => {
-  await addBank(request)
+test('removes an owner', async ({ page }) => {
   await page.goto('/')
 
-  await form(page).getByRole('radio', { name: 'Counterparty' }).check()
-  await addOwner(page, 'Example Bank')
-  await chosen(page, 'Example Bank').click()
+  await addOwner(page, 'Alex')
+  await chosen(page, 'Alex').click()
 
-  await expect(chosen(page, 'Example Bank')).toHaveCount(0)
+  await expect(chosen(page, 'Alex')).toHaveCount(0)
   await expect(form(page).getByText('100% left')).toBeVisible()
 })
 
@@ -408,31 +410,6 @@ test('registers a new institution from the picker and chooses it', async ({ page
 
   await submit(page)
   await expect(accounts(page)).toHaveText([/^Alex's current account\s*Example Bank\s*Alex 100%$/])
-})
-
-test('registers a new counterparty from the owner picker and makes it an owner', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await form(page).getByRole('textbox', { name: 'Name' }).fill('Mortgage loan')
-  await form(page).getByRole('radio', { name: 'Counterparty' }).check()
-
-  await owners(page).click()
-  await options(page).filter({ hasText: 'New counterparty…' }).click()
-  const bank = dialog(page, 'New counterparty')
-  await expect(bank.getByRole('textbox', { name: 'Name' })).toHaveValue('')
-  await bank.getByRole('textbox', { name: 'Name' }).fill('Example Bank')
-  await bank.getByRole('radio', { name: 'Institution' }).check()
-  await bank.getByRole('button', { name: 'Register', exact: true }).click()
-
-  await expect(bank).toBeHidden()
-  await expect(chosen(page, 'Example Bank')).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Counterparties' }).getByRole('listitem')).toHaveText(
-    [/^Example Bank\s*Institution$/],
-  )
-
-  await submit(page)
-  await expect(accounts(page)).toHaveText([/^Mortgage loan\s*Example Bank 100%$/])
 })
 
 test('adds a new member from the owner picker and makes them an owner', async ({ page }) => {
@@ -526,10 +503,9 @@ test('fits a dialog in the window at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/')
 
-  await form(page).getByRole('radio', { name: 'Counterparty' }).check()
   await owners(page).click()
-  await options(page).filter({ hasText: 'New counterparty…' }).click()
-  const box = await dialog(page, 'New counterparty').boundingBox()
+  await options(page).filter({ hasText: 'New member…' }).click()
+  const box = await dialog(page, 'New member').boundingBox()
 
   expect(box).not.toBeNull()
   expect(box!.x).toBeGreaterThanOrEqual(0)

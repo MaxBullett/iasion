@@ -22,7 +22,7 @@ elsewhere.
 | ACME GmbH | legal entity | Employer |
 | Corner Grocer | legal entity | Merchant |
 | Grocery merchants | aggregate | For aggregate flows |
-| Example Bank | institution | Holds the bank accounts |
+| Example Bank | institution | Holds the bank accounts and the mortgage |
 | Tax office | public body | |
 | Robin | natural person | Landlord; a counterparty, not a member |
 
@@ -33,5 +33,6 @@ elsewhere.
 | Sam's current account | Example Bank | Sam 100% |
 | Alex's cash wallet | none | Alex 100% |
 | Sam's cash wallet | none | Sam 100% |
+| Mortgage | Example Bank | Alex 50%, Sam 50% |
 
 All amounts used with the reference household are synthetic.

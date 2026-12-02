@@ -102,9 +102,9 @@ A container that holds positions. Owned by one or more parties with ownership sh
   non-void opening balance, and a household account takes no flow or checkpoint
   without one. A correction of it is rejected if it would invalidate a recorded flow
   or checkpoint ([ADR-0015](adr/0015-life-of-an-opening-balance.md)).
-- *(ADR-0007)* Each account has **coverage** intervals, each marked
-  complete, partial or unknown. Accounts have independent opening balances and
-  coverage; there is no household-wide cutoff date.
+- *(ADR-0007)* Each registered account has **coverage** intervals, each marked
+  complete, partial or unknown. Registered accounts have independent opening balances
+  and coverage; there is no household-wide cutoff date.
 
 ## Unit
 

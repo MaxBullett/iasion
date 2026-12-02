@@ -1,11 +1,10 @@
 <script setup lang="ts">
-// The accounts, and registering one (S-003). The owners of an account are all members
-// or all outside the household (ADR-0023), so the form asks whose account it is first,
-// and the owners combobox offers members or counterparties to match. Shares split
+// The accounts, and registering one (S-003). A registered account is owned by members
+// only (ADR-0023, ADR-0056), so the owners combobox offers members. Shares split
 // equally unless the member enters them, as a percentage or a fraction (ADR-0019); the
 // ownership split shows how far they are from the whole. The last option of each
-// combobox creates a member, counterparty or institution, in a dialog that starts with
-// what was typed and leaves the account as entered (docs/design/components.md, Dialog).
+// combobox creates a member or an institution, in a dialog that starts with what was
+// typed and leaves the account as entered (docs/design/components.md, Dialog).
 // A name an account has already is a warning the member can override (ADR-0055).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
@@ -25,7 +24,6 @@ import { allocation, allocationText, equalShares, parseShare, shareValue } from 
 
 const props = defineProps<{ client: ApiClient }>()
 
-type Whose = 'household' | 'counterparty'
 type Split = 'equal' | 'custom'
 type Message =
   | { kind: 'same-name'; text: string }
@@ -37,9 +35,8 @@ const accounts = ref<AccountRow[] | null>(null)
 const loadError = ref<string | null>(null)
 
 const name = ref('')
-const whose = ref<Whose>('household')
-const memberOwners = ref<string[]>([])
-const counterpartyOwners = ref<string[]>([])
+/** The chosen owners, members all, in the order they were chosen. */
+const ownerValues = ref<string[]>([])
 const split = ref<Split>('equal')
 const shares = reactive<Record<string, string>>({})
 const institution = ref<string | null>(null)
@@ -50,13 +47,7 @@ const busy = ref(false)
 const nameField = ref<InstanceType<typeof UiField> | null>(null)
 
 const memberDialog = ref<InstanceType<typeof UiDialog> | null>(null)
-const counterpartyDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 const institutionDialog = ref<InstanceType<typeof UiDialog> | null>(null)
-
-const whoseOptions = [
-  { value: 'household', label: 'Household' },
-  { value: 'counterparty', label: 'Counterparty' },
-] as const satisfies readonly { value: Whose; label: string }[]
 
 const splitOptions = [
   { value: 'equal', label: 'Split equally' },
@@ -66,14 +57,9 @@ const splitOptions = [
 const members = computed(() => directory.members.value ?? [])
 const counterparties = computed(() => directory.counterparties.value ?? [])
 
-/** The parties that can own an account of this kind. */
+/** The parties that can own an account: the members (ADR-0056). */
 const ownerOptions = computed(() =>
-  whose.value === 'household'
-    ? members.value.map((member) => ({ value: member.id, label: member.name }))
-    : counterparties.value.map((counterparty) => ({
-        value: counterparty.id,
-        label: counterparty.name,
-      })),
+  members.value.map((member) => ({ value: member.id, label: member.name })),
 )
 
 const institutionOptions = computed(() =>
@@ -81,15 +67,6 @@ const institutionOptions = computed(() =>
     .filter((counterparty) => counterparty.kind === 'institution')
     .map((counterparty) => ({ value: counterparty.id, label: counterparty.name })),
 )
-
-/** The chosen owners of this kind of account, in the order they were chosen. */
-const ownerValues = computed<string[]>({
-  get: () => (whose.value === 'household' ? memberOwners.value : counterpartyOwners.value),
-  set: (values) => {
-    if (whose.value === 'household') memberOwners.value = values
-    else counterpartyOwners.value = values
-  },
-})
 
 const owners = computed(() =>
   ownerValues.value.map((party) => ({
@@ -170,21 +147,19 @@ async function submit(despiteSameName: boolean) {
   }
 }
 
-/** Starts the next account afresh; whose account it is stays. */
+/** Starts the next account afresh. */
 function reset() {
   name.value = ''
-  memberOwners.value = []
-  counterpartyOwners.value = []
+  ownerValues.value = []
   split.value = 'equal'
   for (const party of Object.keys(shares)) delete shares[party]
   institution.value = null
 }
 
-/** Opens the dialog that creates an owner of this kind, starting with what was typed. */
+/** Opens the dialog that adds a member as an owner, starting with what was typed. */
 function createOwner(text: string, field: HTMLElement) {
   newName.value = text
-  const dialog = whose.value === 'household' ? memberDialog : counterpartyDialog
-  void dialog.value?.show(field)
+  void memberDialog.value?.show(field)
 }
 
 function createInstitution(text: string, field: HTMLElement) {
@@ -202,14 +177,8 @@ function cancelSameName() {
 
 function memberAdded(member: MemberRef) {
   directory.memberAdded(member)
-  memberOwners.value = [...memberOwners.value, member.id]
+  ownerValues.value = [...ownerValues.value, member.id]
   memberDialog.value?.close()
-}
-
-function counterpartyAdded(counterparty: CounterpartyRow) {
-  directory.counterpartyRegistered(counterparty)
-  counterpartyOwners.value = [...counterpartyOwners.value, counterparty.id]
-  counterpartyDialog.value?.close()
 }
 
 function institutionAdded(counterparty: CounterpartyRow) {
@@ -220,7 +189,7 @@ function institutionAdded(counterparty: CounterpartyRow) {
 
 // Changing the account clears what was said about it: it may no longer hold.
 watch(
-  [name, whose, memberOwners, counterpartyOwners, split, shares, institution],
+  [name, ownerValues, split, shares, institution],
   () => {
     message.value = null
   },
@@ -262,20 +231,13 @@ onMounted(() => {
         autocomplete="off"
         :message="fieldMessage('name')"
       />
-      <UiToggleGroup
-        id="register-account-whose"
-        v-model="whose"
-        label="Whose account?"
-        :options="whoseOptions"
-      />
       <UiCombobox
         id="register-account-owners"
-        :key="whose"
         v-model="ownerValues"
         label="Owners"
         multiple
         :options="ownerOptions"
-        :create-label="whose === 'household' ? 'New member…' : 'New counterparty…'"
+        create-label="New member…"
         :message="fieldMessage('owners')"
         @create="createOwner"
       />
@@ -336,19 +298,6 @@ onMounted(() => {
           cancellable
           @added="memberAdded"
           @cancel="memberDialog?.close()"
-        />
-      </template>
-    </UiDialog>
-    <UiDialog id="new-counterparty" ref="counterpartyDialog" title="New counterparty">
-      <template #default="{ titleId }">
-        <CounterpartyForm
-          id="new-counterparty-form"
-          :client="client"
-          :labelledby="titleId"
-          :initial-name="newName"
-          cancellable
-          @registered="counterpartyAdded"
-          @cancel="counterpartyDialog?.close()"
         />
       </template>
     </UiDialog>

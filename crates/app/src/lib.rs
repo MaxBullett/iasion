@@ -163,14 +163,14 @@ pub enum RegisterAccountError {
     },
     /// A share or the sum of the shares is too precise to store or state.
     SharesTooPrecise,
-    /// Members and parties outside the boundary among the owners (ADR-0023).
-    MixedOwners,
     /// The institution is not a party of kind institution (ADR-0027).
     NotAnInstitution {
         party: PartyId,
     },
-    /// A system party among the owners (ADR-0055).
-    SystemPartyOwner {
+    /// An owner that is not a member, the first in the order given; an unknown party
+    /// before it is `UnknownParty` instead. A registered account is owned by members
+    /// only, so no system party owns one either (ADR-0055, ADR-0056).
+    OwnerNotAMember {
         party: PartyId,
     },
     /// An owner or the institution is no current party of the household.
@@ -508,8 +508,8 @@ impl PgApp {
     }
 
     /// Registers an account, recorded by `acting` (S-003, ADR-0028). Its owners are each
-    /// named once with shares summing to exactly 1 (ADR-0019), all members or all
-    /// outside the boundary (ADR-0023), and no system party (ADR-0055). Its institution
+    /// named once with shares summing to exactly 1 (ADR-0019), and all members
+    /// (ADR-0023, ADR-0056), which leaves out system parties (ADR-0055). Its institution
     /// is of kind institution (ADR-0027). A name that a current registered account has
     /// already is a warning unless `despite_same_name` (ADR-0029, ADR-0055).
     pub async fn register_account(
@@ -544,18 +544,10 @@ impl PgApp {
                 .find(|party| party.id == id)
                 .ok_or(RegisterAccountError::UnknownParty { party: id })
         };
-        let mut owners = Vec::with_capacity(account.owners.len());
         for owner in &account.owners {
-            let party = find(owner.party)?;
-            if party.kind == PartyKind::System {
-                return Err(RegisterAccountError::SystemPartyOwner { party: party.id });
+            if !find(owner.party)?.inside_boundary {
+                return Err(RegisterAccountError::OwnerNotAMember { party: owner.party });
             }
-            owners.push(party);
-        }
-        if owners.iter().any(|party| party.inside_boundary)
-            && owners.iter().any(|party| !party.inside_boundary)
-        {
-            return Err(RegisterAccountError::MixedOwners);
         }
         if let Some(institution) = account.institution
             && find(institution)?.kind != PartyKind::Institution

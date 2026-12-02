@@ -3,7 +3,8 @@
 //!
 //! Each test names the acceptance criterion it covers. Criteria that come from an ADR
 //! name it as well. Registering a party from a picker is the frontend's: it uses the
-//! commands of S-001 and S-002, covered there.
+//! commands of S-001 and S-002, covered there. So is the owner picker offering members
+//! only (ADR-0056); here, an owner that is not a member is rejected.
 
 // clippy.toml allows unwrap in test functions only; the helpers here are test code too.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -213,45 +214,24 @@ async fn an_account_without_owners_is_rejected_as_a_sum_of_zero(
     assert!(app.accounts().await.unwrap().is_empty());
 }
 
-/// Shares whose exact sum does not fit 128 bits are rejected as too precise, rather
-/// than with a sum that is not the actual one. Entered as percentages or as 1/n, as the
+/// Shares too precise to store are rejected as too precise, rather than with a sum
+/// that is not the actual one: here, denominators that do not fit the signed 64 bits
+/// they are stored in (ADR-0033, decision 12). Entered as percentages or as 1/n, as the
 /// app offers them, they never are.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn shares_too_precise_to_sum_are_rejected(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn shares_too_precise_to_store_are_rejected(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
-    let robin = counterparty(
-        &app,
-        household.alex,
-        "Robin",
-        CounterpartyKind::NaturalPerson,
-    )
-    .await;
-    let acme = counterparty(
-        &app,
-        household.alex,
-        "ACME GmbH",
-        CounterpartyKind::LegalEntity,
-    )
-    .await;
-    let grocer = counterparty(
-        &app,
-        household.alex,
-        "Corner Grocer",
-        CounterpartyKind::LegalEntity,
-    )
-    .await;
     let big = u64::MAX;
 
     let rejected = app
         .register_account(
             household.alex,
             account(
-                "Three-way account",
+                "Joint savings",
                 vec![
-                    owner(robin, 1, big),
-                    owner(acme, 1, big - 1),
-                    owner(grocer, 1, big - 2),
+                    owner(household.alex.party(), 1, big),
+                    owner(household.sam.party(), 1, big - 1),
                 ],
                 None,
             ),
@@ -321,9 +301,10 @@ async fn a_cash_wallet_has_no_institution_and_one_owner(
     );
 }
 
-/// Given member Alex and party "ACME GmbH", when I register an account owned by both,
-/// then it is rejected with a typed error: the owners of an account are either all
-/// members or all outside the boundary (ADR-0023).
+/// Given member Alex and party "ACME GmbH", when I register an account with ACME GmbH
+/// among its owners, alone or together with Alex, then it is rejected with a typed
+/// error: a registered account is owned by members only (ADR-0023, ADR-0056). Together
+/// with Alex.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_member_and_a_party_outside_cannot_own_one_account(
     pool: PgPoolOptions,
@@ -350,42 +331,191 @@ async fn a_member_and_a_party_outside_cannot_own_one_account(
         )
         .await;
 
-    assert_eq!(rejected, Err(RegisterAccountError::MixedOwners));
+    assert_eq!(
+        rejected,
+        Err(RegisterAccountError::OwnerNotAMember { party: acme })
+    );
     assert!(app.accounts().await.unwrap().is_empty());
 }
 
-/// Parties outside the boundary may own a registered account together (ADR-0013,
-/// ADR-0023), e.g. Robin's account the rent goes to. It is not a household account.
+/// Given member Alex and party "ACME GmbH", when I register an account with ACME GmbH
+/// among its owners, alone or together with Alex, then it is rejected with a typed
+/// error: a registered account is owned by members only (ADR-0023, ADR-0056). Alone,
+/// and likewise Example Bank alone: a party outside the boundary has its implicit
+/// account and no other (ADR-0056, decision 2).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn parties_outside_the_boundary_may_own_an_account(
+async fn a_party_outside_the_boundary_cannot_own_an_account_alone(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
-    let robin = counterparty(
+    let acme = counterparty(
         &app,
         household.alex,
-        "Robin",
-        CounterpartyKind::NaturalPerson,
+        "ACME GmbH",
+        CounterpartyKind::LegalEntity,
     )
     .await;
 
-    app.register_account(
+    for party in [acme, household.bank] {
+        let rejected = app
+            .register_account(
+                household.alex,
+                account("Business account", vec![owner(party, 1, 1)], None),
+            )
+            .await;
+
+        assert_eq!(
+            rejected,
+            Err(RegisterAccountError::OwnerNotAMember { party })
+        );
+    }
+    assert!(app.accounts().await.unwrap().is_empty());
+}
+
+/// The error names the first owner, in the order given, that is not a member
+/// (ADR-0056).
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn the_first_owner_that_is_not_a_member_is_named(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let acme = counterparty(
+        &app,
         household.alex,
-        account(
-            "Robin's rent account",
-            vec![owner(robin, 1, 1)],
-            Some(household.bank),
-        ),
+        "ACME GmbH",
+        CounterpartyKind::LegalEntity,
     )
-    .await
-    .unwrap();
+    .await;
+
+    let rejected = app
+        .register_account(
+            household.alex,
+            account(
+                "Business account",
+                vec![
+                    owner(household.alex.party(), 1, 3),
+                    owner(acme, 1, 3),
+                    owner(household.bank, 1, 3),
+                ],
+                None,
+            ),
+        )
+        .await;
+
+    assert_eq!(
+        rejected,
+        Err(RegisterAccountError::OwnerNotAMember { party: acme })
+    );
+    assert!(app.accounts().await.unwrap().is_empty());
+}
+
+/// Each owner is checked in the order given: first that it is a party of the
+/// household, then that it is a member (ADR-0056). So an unknown owner before one that
+/// is not a member is named as unknown, and the other way round.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn owners_are_checked_in_the_order_given(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let acme = counterparty(
+        &app,
+        household.alex,
+        "ACME GmbH",
+        CounterpartyKind::LegalEntity,
+    )
+    .await;
+    // A UUIDv7 that no party of the household has.
+    let unknown = PartyId::from_uuid(uuid::Uuid::from_u128(
+        0x019acb3e_0000_7000_8000_0000000000ff,
+    ));
+
+    let unknown_first = app
+        .register_account(
+            household.alex,
+            account(
+                "Business account",
+                vec![owner(unknown, 1, 2), owner(acme, 1, 2)],
+                None,
+            ),
+        )
+        .await;
+    let acme_first = app
+        .register_account(
+            household.alex,
+            account(
+                "Business account",
+                vec![owner(acme, 1, 2), owner(unknown, 1, 2)],
+                None,
+            ),
+        )
+        .await;
+
+    assert_eq!(
+        unknown_first,
+        Err(RegisterAccountError::UnknownParty { party: unknown })
+    );
+    assert_eq!(
+        acme_first,
+        Err(RegisterAccountError::OwnerNotAMember { party: acme })
+    );
+    assert!(app.accounts().await.unwrap().is_empty());
+}
+
+/// Given members Alex and Sam, when I register a mortgage held at Example Bank, owned by
+/// both, then it is a household account like any other (ADR-0056). Its debt is a
+/// negative position, S-004.
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn a_mortgage_at_a_bank_is_owned_by_the_members(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+
+    let id = app
+        .register_account(
+            household.alex,
+            account(
+                "Mortgage",
+                vec![
+                    owner(household.alex.party(), 1, 2),
+                    owner(household.sam.party(), 1, 2),
+                ],
+                Some(household.bank),
+            ),
+        )
+        .await
+        .unwrap();
 
     let accounts = app.accounts().await.unwrap();
-    assert_eq!(accounts.len(), 1);
-    assert_eq!(accounts[0].owners[0].party, robin);
-    assert_eq!(accounts[0].owners[0].name, "Robin");
+    assert_eq!(ids(&accounts), vec![id]);
+    let mortgage = &accounts[0];
+    assert_eq!(mortgage.name, "Mortgage");
+    assert_eq!(
+        mortgage.owners,
+        vec![
+            AccountOwner {
+                party: household.alex.party(),
+                name: "Alex".into(),
+                share: share(1, 2),
+            },
+            AccountOwner {
+                party: household.sam.party(),
+                name: "Sam".into(),
+                share: share(1, 2),
+            },
+        ]
+    );
+    assert_eq!(
+        mortgage.institution,
+        Some(AccountInstitution {
+            party: household.bank,
+            name: "Example Bank".into(),
+        })
+    );
 }
 
 /// Given party "ACME GmbH" of kind legal entity, when I register an account with ACME
@@ -451,7 +581,8 @@ async fn a_member_is_not_an_institution(pool: PgPoolOptions, connect: PgConnectO
 
 /// Given the household's opening party, when I register an account with it among the
 /// owners, then it is rejected with a typed error: a system party owns no account but
-/// its implicit account (ADR-0055).
+/// its implicit account (ADR-0055). It is outside the boundary, so the error is the
+/// same as for any owner that is not a member (ADR-0056).
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_system_party_cannot_own_a_registered_account(
     pool: PgPoolOptions,
@@ -470,7 +601,7 @@ async fn a_system_party_cannot_own_a_registered_account(
 
     assert_eq!(
         rejected,
-        Err(RegisterAccountError::SystemPartyOwner { party: opening })
+        Err(RegisterAccountError::OwnerNotAMember { party: opening })
     );
     assert!(app.accounts().await.unwrap().is_empty());
 }

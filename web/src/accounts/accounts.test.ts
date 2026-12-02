@@ -1,6 +1,6 @@
 // Loading and registering accounts against a mocked API (S-003, ADR-0019, ADR-0023,
-// ADR-0027, ADR-0055). The rules are the backend's; this only turns the form into a
-// request and the answers into what the accounts section shows.
+// ADR-0027, ADR-0055, ADR-0056). The rules are the backend's; this only turns the form
+// into a request and the answers into what the accounts section shows.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
 import { createApiClient } from '../api/client'
@@ -266,8 +266,8 @@ describe('registerAccount', () => {
   it('passes on any other refusal with its title', async () => {
     server.use(
       registerAccountProblemHandler(baseUrl, {
-        type: '/problems/mixed-owners',
-        title: 'The owners of an account are all members or all outside the household',
+        type: '/problems/owner-not-a-member',
+        title: 'Only members own an account',
         status: 422,
       }),
     )
@@ -275,7 +275,7 @@ describe('registerAccount', () => {
     expect(await registerAccount(client, joint)).toEqual({
       kind: 'refused',
       status: 422,
-      title: 'The owners of an account are all members or all outside the household',
+      title: 'Only members own an account',
     })
   })
 

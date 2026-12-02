@@ -64,7 +64,7 @@ pub(crate) struct Share {
 pub(crate) struct NewAccount {
     /// As entered; stored trimmed, and rejected if empty.
     name: String,
-    /// Each party once; the shares sum to exactly 1.
+    /// Members only, each once; the shares sum to exactly 1 (ADR-0056).
     owners: Vec<NewOwner>,
     /// A party of kind institution, or `null` (or missing) for none.
     #[serde(default)]
@@ -180,11 +180,10 @@ pub(crate) async fn list_accounts(
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "An empty name (`empty-name`); shares that do not sum to 1 \
                 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise \
-                (`shares-too-precise`); members and others among the owners \
-                (`mixed-owners`); and, naming the party in `parties`, an institution not \
-                of kind institution (`not-an-institution`), a system party among the \
-                owners (`system-party-owner`), no such party (`unknown-party`) or an \
-                owner named twice (`duplicate-owner`)"),
+                (`shares-too-precise`); and, naming the party in `parties`, an \
+                institution not of kind institution (`not-an-institution`), an owner \
+                that is not a member (`owner-not-a-member`), no such party \
+                (`unknown-party`) or an owner named twice (`duplicate-owner`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -226,18 +225,14 @@ fn register_problem(error: RegisterAccountError) -> Response {
             ProblemType::SharesTooPrecise,
             "The ownership shares are too precise to store",
         ),
-        RegisterAccountError::MixedOwners => unprocessable(
-            ProblemType::MixedOwners,
-            "The owners of an account are all members or all outside the household",
-        ),
         RegisterAccountError::NotAnInstitution { party } => problem::about_party(
             ProblemType::NotAnInstitution,
             "The institution is not a party of kind institution",
             party.to_string(),
         ),
-        RegisterAccountError::SystemPartyOwner { party } => problem::about_party(
-            ProblemType::SystemPartyOwner,
-            "A system party owns no account but its implicit account",
+        RegisterAccountError::OwnerNotAMember { party } => problem::about_party(
+            ProblemType::OwnerNotAMember,
+            "Only members own an account",
             party.to_string(),
         ),
         RegisterAccountError::UnknownParty { party } => problem::about_party(

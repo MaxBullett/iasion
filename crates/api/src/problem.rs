@@ -57,15 +57,14 @@ pub const SHARES_DO_NOT_SUM_TO_ONE: &str = "/problems/shares-do-not-sum-to-one";
 /// state.
 pub const SHARES_TOO_PRECISE: &str = "/problems/shares-too-precise";
 
-/// 422: members and parties outside the household own one account (ADR-0023).
-pub const MIXED_OWNERS: &str = "/problems/mixed-owners";
-
 /// 422: an account's institution is not of kind institution (ADR-0027). Names it in
 /// `parties`.
 pub const NOT_AN_INSTITUTION: &str = "/problems/not-an-institution";
 
-/// 422: a system party among an account's owners (ADR-0055). Names it in `parties`.
-pub const SYSTEM_PARTY_OWNER: &str = "/problems/system-party-owner";
+/// 422: a party that is not a member among an account's owners (ADR-0056). Names the
+/// first one, in the order given, in `parties`; an unknown party before it is
+/// `unknown-party` instead.
+pub const OWNER_NOT_A_MEMBER: &str = "/problems/owner-not-a-member";
 
 /// 422: no current party of the household has this ID. Names it in `parties`.
 pub const UNKNOWN_PARTY: &str = "/problems/unknown-party";
@@ -137,12 +136,10 @@ pub enum ProblemType {
     SharesDoNotSumToOne,
     #[serde(rename = "/problems/shares-too-precise")]
     SharesTooPrecise,
-    #[serde(rename = "/problems/mixed-owners")]
-    MixedOwners,
     #[serde(rename = "/problems/not-an-institution")]
     NotAnInstitution,
-    #[serde(rename = "/problems/system-party-owner")]
-    SystemPartyOwner,
+    #[serde(rename = "/problems/owner-not-a-member")]
+    OwnerNotAMember,
     #[serde(rename = "/problems/unknown-party")]
     UnknownParty,
     #[serde(rename = "/problems/duplicate-owner")]
@@ -151,7 +148,7 @@ pub enum ProblemType {
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 20] = [
+    pub const ALL: [ProblemType; 19] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -167,9 +164,8 @@ impl ProblemType {
         Self::UnknownTimeZone,
         Self::SharesDoNotSumToOne,
         Self::SharesTooPrecise,
-        Self::MixedOwners,
         Self::NotAnInstitution,
-        Self::SystemPartyOwner,
+        Self::OwnerNotAMember,
         Self::UnknownParty,
         Self::DuplicateOwner,
     ];
@@ -192,9 +188,8 @@ impl ProblemType {
             Self::UnknownTimeZone => UNKNOWN_TIME_ZONE,
             Self::SharesDoNotSumToOne => SHARES_DO_NOT_SUM_TO_ONE,
             Self::SharesTooPrecise => SHARES_TOO_PRECISE,
-            Self::MixedOwners => MIXED_OWNERS,
             Self::NotAnInstitution => NOT_AN_INSTITUTION,
-            Self::SystemPartyOwner => SYSTEM_PARTY_OWNER,
+            Self::OwnerNotAMember => OWNER_NOT_A_MEMBER,
             Self::UnknownParty => UNKNOWN_PARTY,
             Self::DuplicateOwner => DUPLICATE_OWNER,
         }
