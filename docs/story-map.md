@@ -191,13 +191,14 @@ Acceptance criteria:
 - Given a new account opened on 2026-10-15, when I record its starting point as "new
   account", then an opening balance of EUR 0.00 is recorded for the end of 2026-10-14
   (ADR-0015).
-- Given an account without an opening balance, when I view the balance sheet, then the
-  account is shown as having no starting point, not as zero.
+- Given an account without an opening balance, when I view the accounts, then it is
+  shown as having no starting point, not as zero, with a way to record one.
 - Given an opening balance of EUR 2,450.00, then it is stored as a checkpoint and a
   transaction with two flows, EUR +2,450.00 on the account and EUR -2,450.00 on the
   opening party's implicit account, and the derived position equals the sum of flows.
-- Given an opening balance, when I view in and out for its period, then it does not
-  appear as income.
+- Given an opening balance, then neither of its flows counts as in or out: the
+  opposite flow is on a system party's account (ADR-0011). How in and out shows it is
+  S-013's.
 - Given a household is created, then exactly one opening party exists for it, with one
   implicit account.
 
@@ -451,6 +452,8 @@ Acceptance criteria:
 - Given an as-of date before an account's opening balance, then that account is shown
   as unknown, not as zero, and net worth is the total of the other accounts, flagged
   partial and naming that account as not tracked (ADR-0021).
+- Given an account without an opening balance, then it is shown as having no starting
+  point, not as zero, and net worth is flagged partial, naming it (S-004, ADR-0021).
 - Given an as-of date on or after the first day and before the last day of an
   aggregate flow's interval, then the affected account and the totals it feeds into
   are marked approximate.
