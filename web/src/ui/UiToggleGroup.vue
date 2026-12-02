@@ -5,7 +5,8 @@
 // option, invisible, so a click anywhere on the option is a click on it. Like a field,
 // its label sits above and at most one message below (docs/design/patterns.md,
 // Validation), after the help text, if the chosen option needs one (docs/design/
-// components.md, Field). Joined segments in a row; stacked when its container is narrow.
+// components.md, Field). Joined segments of one width in a row; stacked when its
+// container is narrow.
 import { computed } from 'vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
@@ -78,15 +79,16 @@ const describedBy = computed(
   font-weight: var(--body-strong-weight);
 }
 
-/* Joined segments in a row; stacked, apart, in a narrow container. */
+/* Joined segments of one width in a row; stacked, apart, in a narrow container. */
 .options {
-  display: flex;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
 }
 
 .option {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   min-block-size: var(--control-lg);
@@ -122,7 +124,7 @@ const describedBy = computed(
 
 @container (width < 34rem) {
   .options {
-    flex-direction: column;
+    grid-auto-flow: row;
     gap: var(--space-2);
   }
 

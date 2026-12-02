@@ -270,8 +270,9 @@ Use:
   grows, or more than five options: a combobox.
 - Nothing chosen at first unless one value is right nearly every time: a default
   nobody looks at stays wrong unnoticed.
-- Joined segments in one row where they fit, `control-lg` tall, text at label size;
-  in a container narrower than 34rem the options stack full width, apart, at body
+- Joined segments of equal width, filling the row, where they fit; `control-lg` tall,
+  text at label size; in a container narrower than 34rem the options stack full width,
+  apart, at body
   size. The chosen option inverts: `ink` fill with `bg` text.
 - Rejected (nothing chosen): a 2px `error` outline around the row, or a 2px `error`
   border on each option when stacked, and the field's message below.

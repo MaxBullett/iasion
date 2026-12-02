@@ -609,6 +609,27 @@ test('registers nothing when the starting point is rejected, and keeps what was 
 
 // --- Layout ------------------------------------------------------------------------
 
+/**
+ * docs/design/components.md, Toggle group: the options are segments of equal width, in
+ * a row or stacked, whatever their labels. Each radio covers its option. Before, each
+ * was as wide as its label, about 96px apart here.
+ */
+test('gives every answer of "Start tracking" the same width', async ({ page }) => {
+  await page.goto('/')
+  const radios = startTracking(page, registerForm(page)).getByRole('radio')
+  await expect(radios).toHaveCount(3)
+
+  const widths: number[] = []
+  for (const radio of await radios.all()) {
+    const box = await radio.boundingBox()
+    expect(box).not.toBeNull()
+    widths.push(box!.width)
+  }
+
+  // Joined segments share their borders by overlapping 1px, plus rounding.
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(2)
+})
+
 /** ADR-0008, docs/design/README.md: layouts work from 360px wide up. */
 test('fits the dialog in the window at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
