@@ -64,6 +64,8 @@ Three levels, decided by the backend and shown where the input is:
 
 ## Entering data
 
+- Ask only what applies: a question whose answer is already settled is not shown,
+  e.g. the ownership shares of an account with one owner. It appears once it matters.
 - Defaults: today's date, the account used last, the sign that fits the kind of flow.
 - Amount fields right-align, use tabular figures and the number pad on phone
   (`inputmode="decimal"`), and show the currency as a suffix.
