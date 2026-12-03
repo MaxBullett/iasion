@@ -141,6 +141,8 @@ Acceptance criteria:
   (ADR-0019).
 - Given member Alex, when I register a cash wallet with no institution and Alex as sole
   owner, then the account exists.
+- Given an account with one owner, then I am not asked for shares: the sole owner owns
+  the whole account. Given two or more, I am asked, split equally unless I enter them.
 - Given member Alex and party "ACME GmbH", when I register an account with ACME GmbH
   among its owners, alone or together with Alex, then it is rejected with a typed
   error: a registered account is owned by members only (ADR-0023, ADR-0056).

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // The accounts, and registering one (S-003). A registered account is owned by members
-// only (ADR-0023, ADR-0056), so the owners combobox offers members. Shares split
-// equally unless the member enters them, as a percentage or a fraction (ADR-0019); the
-// ownership split shows how far they are from the whole. The last option of each
+// only (ADR-0023, ADR-0056), so the owners combobox offers members. With two or more
+// owners the form asks for shares, split equally unless the member enters them, as a
+// percentage or a fraction (ADR-0019), and the ownership split shows how far they are
+// from the whole; a sole owner owns the whole account, so nothing is asked
+// (docs/design/patterns.md, Entering data). The last option of each
 // combobox creates a member or an institution, in a dialog that starts with what was
 // typed and leaves the account as entered (docs/design/components.md, Dialog).
 // A name an account has already is a warning the member can override (ADR-0055). The
@@ -314,31 +316,33 @@ onMounted(() => {
         :message="fieldMessage('owners')"
         @create="createOwner"
       />
-      <UiToggleGroup
-        id="register-account-split"
-        v-model="split"
-        label="Shares"
-        :options="splitOptions"
-      />
-      <div v-if="split === 'custom' && owners.length > 0" class="shares">
-        <UiField
-          v-for="owner in owners"
-          :id="`register-account-share-${owner.party}`"
-          :key="owner.party"
-          :model-value="shares[owner.party] ?? ''"
-          :label="`Share of ${owner.name}`"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          @update:model-value="shares[owner.party] = $event"
+      <template v-if="owners.length > 1">
+        <UiToggleGroup
+          id="register-account-split"
+          v-model="split"
+          label="Shares"
+          :options="splitOptions"
         />
-      </div>
-      <UiOwnershipSplit
-        :parts="splitParts"
-        :status="allocated.kind"
-        :text="allocationText(allocated)"
-        :message="fieldMessage('shares')"
-      />
+        <div v-if="split === 'custom'" class="shares">
+          <UiField
+            v-for="owner in owners"
+            :id="`register-account-share-${owner.party}`"
+            :key="owner.party"
+            :model-value="shares[owner.party] ?? ''"
+            :label="`Share of ${owner.name}`"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            @update:model-value="shares[owner.party] = $event"
+          />
+        </div>
+        <UiOwnershipSplit
+          :parts="splitParts"
+          :status="allocated.kind"
+          :text="allocationText(allocated)"
+          :message="fieldMessage('shares')"
+        />
+      </template>
       <UiCombobox
         id="register-account-institution"
         v-model="institution"

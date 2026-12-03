@@ -68,6 +68,20 @@ function share(page: Page, name: string) {
   return form(page).getByRole('textbox', { name: `Share of ${name}` })
 }
 
+function sharesQuestion(page: Page) {
+  return form(page).getByRole('radiogroup', { name: 'Shares' })
+}
+
+/**
+ * The form does not ask for shares: with no owner or one, there is nothing to split
+ * (docs/design/patterns.md, Entering data: ask only what applies).
+ */
+async function expectNoShares(page: Page) {
+  await expect(sharesQuestion(page)).toHaveCount(0)
+  await expect(form(page).getByRole('textbox', { name: /^Share of / })).toHaveCount(0)
+  await expect(form(page).getByText(/% (allocated|left|too much)$/)).toHaveCount(0)
+}
+
 function dialog(page: Page, name: string) {
   return page.getByRole('dialog', { name })
 }
@@ -122,7 +136,7 @@ test('says that there are no accounts yet', async ({ page }) => {
   await expect(accounts(page)).toHaveCount(0)
 })
 
-test('starts with no owner chosen, split equally, at no institution, and does not ask whose account', async ({
+test('starts with no owner chosen, at no institution, and asks neither whose account nor for shares', async ({
   page,
   request,
 }) => {
@@ -134,11 +148,7 @@ test('starts with no owner chosen, split equally, at no institution, and does no
   await expect(form(page).getByRole('radio', { name: 'Counterparty' })).toHaveCount(0)
   await expect(owners(page)).toHaveValue('')
   await expect(form(page).getByRole('button', { name: /^Remove / })).toHaveCount(0)
-  await expect(
-    form(page).getByRole('radiogroup', { name: 'Shares' }).getByRole('radio', {
-      name: 'Split equally',
-    }),
-  ).toBeChecked()
+  await expectNoShares(page)
   await expect(institution(page)).toHaveValue('')
 })
 
@@ -201,16 +211,51 @@ test('registers a joint current account at a bank, half each', async ({ page, re
   await expect(institution(page)).toHaveValue('')
 })
 
-test('shows the equal split as it is chosen', async ({ page, request }) => {
+/**
+ * S-003: "Given an account with one owner, then I am not asked for shares … Given two
+ * or more, I am asked, split equally unless I enter them." The question goes again
+ * when the second owner does.
+ */
+test('asks for shares once there are two owners, split equally', async ({ page, request }) => {
   await addSam(request)
   await page.goto('/')
 
   await addOwner(page, 'Alex')
-  await expect(form(page).getByText('100% allocated')).toBeVisible()
+  await expectNoShares(page)
 
   await addOwner(page, 'Sam')
+  await expect(sharesQuestion(page).getByRole('radio', { name: 'Split equally' })).toBeChecked()
   await expect(form(page).getByText('100% allocated')).toBeVisible()
   await expect(share(page, 'Alex')).toHaveCount(0)
+
+  await chosen(page, 'Sam').click()
+  await expectNoShares(page)
+})
+
+/**
+ * S-003: with one owner, the owner owns the whole account, even if custom shares were
+ * entered while there were two (ADR-0019).
+ */
+test('registers a sole owner as owning the whole account, whatever shares were entered', async ({
+  page,
+  request,
+}) => {
+  await addSam(request)
+  await page.goto('/')
+  await form(page).getByRole('textbox', { name: 'Name' }).fill("Alex's cash wallet")
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
+  await sharesQuestion(page).getByRole('radio', { name: 'Custom' }).check()
+  await share(page, 'Alex').fill('30')
+  await share(page, 'Sam').fill('70')
+
+  await chosen(page, 'Sam').click()
+  await expectNoShares(page)
+  await submit(page)
+
+  await expect(accounts(page)).toHaveText([
+    /^Alex's cash wallet\s*Alex 100%\s*No starting point\s*Record starting point\s*$/,
+  ])
 })
 
 test('registers custom shares of a third and two thirds', async ({ page, request }) => {
@@ -386,7 +431,7 @@ test('removes an owner', async ({ page }) => {
   await chosen(page, 'Alex').click()
 
   await expect(chosen(page, 'Alex')).toHaveCount(0)
-  await expect(form(page).getByText('100% left')).toBeVisible()
+  await expectNoShares(page)
 })
 
 test('offers only institutions as the institution, and none to clear it', async ({
@@ -519,6 +564,8 @@ test('fits the width of the window with the accounts and the form', async ({ pag
   await addBank(request)
   await page.goto('/')
   await registerJoint(page)
+  await addOwner(page, 'Alex')
+  await addOwner(page, 'Sam')
   await form(page).getByRole('radio', { name: 'Custom' }).check()
 
   await expectNoOverflow(page)

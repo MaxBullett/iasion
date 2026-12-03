@@ -184,6 +184,24 @@ describe('registerAccount', () => {
     })
   })
 
+  /**
+   * S-003: "Given an account with one owner, then I am not asked for shares: the sole
+   * owner owns the whole account." Custom shares entered while there were more owners
+   * no longer apply.
+   */
+  it('sends a sole owner as owning the whole account, whatever shares were entered', async () => {
+    const [body] = await sent({
+      ...joint,
+      name: "Alex's cash wallet",
+      split: 'custom',
+      owners: [{ party: alex, share: '30' }],
+    })
+
+    expect((body as { owners: unknown }).owners).toEqual([
+      { party: alex, share: { numerator: 1, denominator: 1 } },
+    ])
+  })
+
   it('returns the registered account', async () => {
     server.use(registerAccountHandler(baseUrl))
 
