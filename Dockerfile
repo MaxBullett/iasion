@@ -17,7 +17,7 @@ RUN pnpm run build
 # dependencies needs. Its content changes only with a manifest or the lockfile, so the
 # layer below that compiles the dependencies stays cached while only code changes.
 # The crates are the workspace members of Cargo.toml.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS manifests
+FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS manifests
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
@@ -33,7 +33,7 @@ RUN mkdir /manifests && cp Cargo.toml Cargo.lock /manifests/ \
     done
 
 # Debian 13, like the runtime image below.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS server
+FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS server
 # The toolchain of rust-toolchain.toml, without the components it lists for development.
 ENV RUSTUP_TOOLCHAIN=1.100.0
 WORKDIR /src
