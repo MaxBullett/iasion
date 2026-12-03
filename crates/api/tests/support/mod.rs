@@ -18,10 +18,11 @@ use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
     AccountId, AccountInstitution, AccountOwner, AddMember, AddMemberError, Application, BoxFuture,
-    Counterparty, CounterpartyKind, FirstSetup, FirstSetupError, Member, MemberId, PartyId,
-    PartyKind, RegisterAccount, RegisterAccountError, RegisterCounterparty,
-    RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StatusError, SystemStatus,
-    TimeZone, Unavailable, Version,
+    CheckpointId, Counterparty, CounterpartyKind, FirstSetup, FirstSetupError, Member, MemberId,
+    Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, RecordOpeningBalance,
+    RecordOpeningBalanceError, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
+    SystemStatus, TimeZone, TransactionId, Unavailable, Unit, Version,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -218,6 +219,8 @@ struct FakeState {
     accounts: Vec<RegisteredAccount>,
     registered_accounts: Vec<(MemberId, RegisterAccount)>,
     register_account_error: Option<RegisterAccountError>,
+    recorded_opening_balances: Vec<(MemberId, RecordOpeningBalance)>,
+    record_opening_balance_error: Option<RecordOpeningBalanceError>,
     first_setup_error: Option<FirstSetupError>,
     add_member_error: Option<AddMemberError>,
     register_error: Option<RegisterCounterpartyError>,
@@ -269,6 +272,7 @@ impl FakeApp {
                 .collect(),
             institution,
             despite_same_name: false,
+            starting_point: None,
         };
         state.push_account(alex(), &register)
     }
@@ -280,6 +284,33 @@ impl FakeApp {
     /// The account registrations the API passed on, with the acting member.
     pub fn registered_accounts(&self) -> Vec<(MemberId, RegisterAccount)> {
         self.lock().registered_accounts.clone()
+    }
+
+    /// An opening balance recorded before the test by Alex, of EUR `balance` (a decimal
+    /// string) at the end of `date`, with the next opening balance ID.
+    pub fn add_existing_opening_balance(
+        &self,
+        account: AccountId,
+        date: jiff::civil::Date,
+        balance: &str,
+    ) -> OpeningBalanceId {
+        let mut state = self.lock();
+        let balance = Money::eur(balance.parse().unwrap()).unwrap();
+        state.push_opening_balance(alex(), account, date, balance)
+    }
+
+    pub fn fail_record_opening_balance(&self, error: RecordOpeningBalanceError) {
+        self.lock().record_opening_balance_error = Some(error);
+    }
+
+    /// The opening balances the API passed on, with the acting member.
+    pub fn recorded_opening_balances(&self) -> Vec<(MemberId, RecordOpeningBalance)> {
+        self.lock().recorded_opening_balances.clone()
+    }
+
+    /// `email` becomes a login identity of `member`, who may then sign in with it.
+    pub fn add_identity(&self, email: &str, member: MemberId) {
+        self.lock().identities.push((email.into(), member));
     }
 
     /// A counterparty registered before the test, with the next counterparty ID.
@@ -363,14 +394,70 @@ impl FakeState {
                 party,
                 name: self.name_of(party),
             }),
-            version: Version {
-                number: 1,
-                recorded_at: "2026-11-29T03:00:00Z".parse().unwrap(),
-                recorded_by: acting,
-            },
+            opening_balance: None,
+            version: version(acting),
         };
         self.accounts.push(account);
         id
+    }
+
+    /// Records an opening balance on a known account, as the app would: its
+    /// checkpoint and its transaction get IDs of their own (ADR-0015). The account shows
+    /// it from then on.
+    fn push_opening_balance(
+        &mut self,
+        acting: MemberId,
+        account: AccountId,
+        date: jiff::civil::Date,
+        balance: Money,
+    ) -> OpeningBalanceId {
+        let index = self
+            .accounts
+            .iter()
+            .filter(|account| account.opening_balance.is_some())
+            .count();
+        let id = next_opening_balance(index);
+        let opening_balance = OpeningBalance {
+            id,
+            account,
+            date,
+            balance,
+            checkpoint: CheckpointId::from_uuid(
+                uuid::Uuid::parse_str(&format!("019acb3e-0000-7000-c000-{:012}", index + 1))
+                    .unwrap(),
+            ),
+            transaction: TransactionId::from_uuid(
+                uuid::Uuid::parse_str(&format!("019acb3e-0000-7000-d000-{:012}", index + 1))
+                    .unwrap(),
+            ),
+            version: version(acting),
+        };
+        self.accounts
+            .iter_mut()
+            .find(|known| known.id == account)
+            .unwrap()
+            .opening_balance = Some(opening_balance);
+        id
+    }
+}
+
+/// The date and balance of the opening balance a starting point gives. "New account,
+/// opened on D": 0.00 at the end of D-1 (ADR-0015).
+fn opening(starting_point: StartingPoint) -> (jiff::civil::Date, Money) {
+    match starting_point {
+        StartingPoint::ExistingAccount { date, balance } => (date, Money::eur(balance).unwrap()),
+        StartingPoint::NewAccount { opened_on } => {
+            (opened_on.yesterday().unwrap(), Money::zero(Unit::Eur))
+        }
+    }
+}
+
+/// The first version of a fact the fake records, by `acting`.
+fn version(acting: MemberId) -> Version {
+    Version {
+        number: 1,
+        recorded_at: "2026-11-29T03:00:00Z".parse().unwrap(),
+        recorded_by: acting,
     }
 }
 
@@ -401,6 +488,15 @@ pub fn account_id(index: usize) -> String {
 
 fn next_account(index: usize) -> AccountId {
     AccountId::from_uuid(uuid::Uuid::parse_str(&account_id(index)).unwrap())
+}
+
+/// The ID of the opening balance recorded as number `index + 1`, as the API shows it.
+pub fn opening_balance_id(index: usize) -> String {
+    format!("019acb3e-0000-7000-b000-{:012}", index + 1)
+}
+
+fn next_opening_balance(index: usize) -> OpeningBalanceId {
+    OpeningBalanceId::from_uuid(uuid::Uuid::parse_str(&opening_balance_id(index)).unwrap())
 }
 
 /// The ID of the counterparty registered as number `index + 1`, as the API shows it.
@@ -523,7 +619,15 @@ impl Application for FakeApp {
         state.registered_accounts.push((acting, account.clone()));
         let result = match state.register_account_error.take() {
             Some(error) => Err(error),
-            None => Ok(state.push_account(acting, &account)),
+            None => {
+                let id = state.push_account(acting, &account);
+                // Registered with its starting point: the account shows it from the start.
+                if let Some(starting_point) = account.starting_point {
+                    let (date, balance) = opening(starting_point);
+                    state.push_opening_balance(acting, id, date, balance);
+                }
+                Ok(id)
+            }
         };
         Box::pin(async move { result })
     }
@@ -531,6 +635,40 @@ impl Application for FakeApp {
     fn accounts(&self) -> BoxFuture<'_, Result<Vec<RegisteredAccount>, Unavailable>> {
         let accounts = self.lock().accounts.clone();
         Box::pin(async move { Ok(accounts) })
+    }
+
+    /// Knows only that an account must exist and takes one opening balance; the other
+    /// rules are scripted with `fail_record_opening_balance`.
+    fn record_opening_balance(
+        &self,
+        acting: MemberId,
+        command: RecordOpeningBalance,
+    ) -> BoxFuture<'_, Result<OpeningBalanceId, RecordOpeningBalanceError>> {
+        let mut state = self.lock();
+        state
+            .recorded_opening_balances
+            .push((acting, command.clone()));
+        let result = match state.record_opening_balance_error.take() {
+            Some(error) => Err(error),
+            None => match state
+                .accounts
+                .iter()
+                .find(|account| account.id == command.account)
+            {
+                None => Err(RecordOpeningBalanceError::UnknownAccount),
+                Some(RegisteredAccount {
+                    opening_balance: Some(existing),
+                    ..
+                }) => Err(RecordOpeningBalanceError::OpeningBalanceExists {
+                    opening_balance: existing.id,
+                }),
+                Some(_) => {
+                    let (date, balance) = opening(command.starting_point);
+                    Ok(state.push_opening_balance(acting, command.account, date, balance))
+                }
+            },
+        };
+        Box::pin(async move { result })
     }
 }
 

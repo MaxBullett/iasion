@@ -21,7 +21,8 @@ to members.
   institution (ADR-0027); at most one non-void opening balance, and none on an
   implicit account (ADR-0015, ADR-0056); one checkpoint per date (ADR-0030).
 - **Opening balance:** one fact whose checkpoint and transaction are written together
-  (ADR-0011, ADR-0015).
+  (ADR-0011, ADR-0015). The transaction has two flows: the balance on the account and
+  its opposite on the opening party's implicit account (`opening_flows`, ADR-0013).
 - **Transaction:** flows net to zero per unit (ADR-0013); flows on registered accounts
   dated after the account's opening balance (ADR-0014, ADR-0015, ADR-0056); flows not
   after today (ADR-0030).
@@ -43,6 +44,32 @@ does not fit are rejected as too precise rather than named with a wrong sum.
 
 In R1 an account records no currency: every flow is in EUR, and the API reports EUR as
 every account's unit (ADR-0055, OQ-047).
+
+An opening balance (S-004) is recorded under the account's lock (ADR-0051), with the
+checks in this order: the balance (whole cents, below 10^18, `docs/conventions.md`), the
+account (a current registered account, not an implicit one, ADR-0056), the date (not
+after today in the household's time zone, ADR-0030), and no non-void opening balance
+already (ADR-0015). "New account, opened on D" is 0.00 at the end of D-1. The opening
+balance, its checkpoint and its transaction are first versions with one recorded time
+and the acting member (ADR-0028, ADR-0033, decision 10). Its date and balance are its
+checkpoint's; nothing stores them twice.
+
+Registering an account may carry its starting point; the account and its opening
+balance are then written in one transaction, both or neither, with one recorded time
+(S-004). The checks run in this order: those of S-003 on the name and the owners, the
+balance, those on the parties and the institution, the date, and last the warning about
+a name that exists, so that confirming the warning never ends in an error that could
+have been fixed first. A new account needs no lock of its own: nobody else knows its ID
+until the transaction commits.
+
+A transaction's valid time is stored as a closed interval of dates, one date when both
+ends are the same; a flow counts from the last day (ADR-0009, ADR-0014). The derived
+position of a registered account is unknown (`None`) on a date it is not tracked: without
+an opening balance or before its date (ADR-0020). An implicit account is never tracked
+by a view, but its derived position is the sum of its flows, as the suspense balance
+will be (ADR-0056). Which flows count in in and out is `counts_in_in_and_out`: a flow on
+a counterparty's implicit account in a transaction with a flow on a household account;
+never one on a system party's (ADR-0011, ADR-0013).
 
 ## Implements
 

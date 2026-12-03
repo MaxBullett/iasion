@@ -20,6 +20,11 @@ to avoid guessing.
 ### Money and numbers
 
 - Facts use exact decimals. `Money` is `decimal + currency`.
+- A recorded amount is in whole minor units of its unit, by value: EUR 2450.000 is
+  EUR 2450.00, EUR 0.001 is rejected (ADR-0019, ADR-0033, decision 11). Its magnitude is
+  below 10^18: amount columns are `NUMERIC(28, 10)`, which `rust_decimal` decodes, and
+  the bound leaves room for sums of many amounts. Totals are figures, not recorded
+  amounts, and are not bound by it.
 - Attribution to members allocates each flow in whole minor units by largest
   remainder, so member figures sum exactly to household figures (ADR-0019).
 - A figure is a value plus flags: approximate, and partial with named exclusions. A

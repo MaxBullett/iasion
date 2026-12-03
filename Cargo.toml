@@ -34,9 +34,12 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] 
 rsa = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Exact amounts, `NUMERIC` at the database (ADR-0033, decision 11). No serde: the API
+# writes amounts as decimal strings itself (ADR-0036, decision 12).
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
 # Plain SQL checked at compile time, no ORM; no TLS, the database is only reachable on
 # the private network (ADR-0033, ADR-0040).
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-none", "uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "tls-none", "uuid", "rust_decimal"] }
 # Civil dates, instants and time zones (ADR-0052). Only the IANA database compiled into
 # the binary: no default features, so the system's time zone files are never read.
 jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }

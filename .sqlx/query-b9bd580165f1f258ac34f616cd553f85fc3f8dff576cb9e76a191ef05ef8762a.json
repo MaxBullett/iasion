@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT current.version AS \"version!\",\n                  current.recorded_at AS \"recorded_at!: jiff_sqlx::Timestamp\",\n                  current.recorded_by AS \"recorded_by!\",\n                  current.valid_first AS \"valid_first!: jiff_sqlx::Date\",\n                  f.flow_id, f.account_id, f.amount, f.unit\n           FROM ledger.transactions t\n           JOIN LATERAL (\n               SELECT version, recorded_at, recorded_by, voids, valid_first\n               FROM ledger.transaction_versions v\n               WHERE v.transaction_id = t.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           JOIN ledger.flows f\n             ON f.transaction_id = t.id AND f.version = current.version\n           WHERE t.id = $1\n           ORDER BY f.flow_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ledger.transaction_versions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "recorded_at!: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ledger.transaction_versions",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "recorded_by!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.transaction_versions",
+            "name": "recorded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "valid_first!: jiff_sqlx::Date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger.transaction_versions",
+            "name": "valid_first"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "flow_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.flows",
+            "name": "flow_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.flows",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "amount",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "ledger.flows",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ledger.flows",
+            "name": "unit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b9bd580165f1f258ac34f616cd553f85fc3f8dff576cb9e76a191ef05ef8762a"
+}

@@ -16,7 +16,8 @@ is built with the first story that needs it, following its section here.
 | Dialog | `UiDialog` |
 | Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
-| Pill, Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
+| Pill | `UiPill` |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
@@ -269,16 +270,21 @@ Use:
   grows, or more than five options: a combobox.
 - Nothing chosen at first unless one value is right nearly every time: a default
   nobody looks at stays wrong unnoticed.
-- Joined segments in one row where they fit, `control-lg` tall, text at label size;
-  in a container narrower than 34rem the options stack full width, apart, at body
+- Joined segments of equal width, filling the row, where they fit; `control-lg` tall,
+  text at label size; in a container narrower than 34rem the options stack full width,
+  apart, at body
   size. The chosen option inverts: `ink` fill with `bg` text.
 - Rejected (nothing chosen): a 2px `error` outline around the row, or a 2px `error`
   border on each option when stacked, and the field's message below.
+- Help text, in `ink-2` at label size below the options, only where an option's label
+  leaves a real question about what choosing it means: "From a balance" says that
+  earlier transactions are left out. It follows the chosen option and comes before the
+  message.
 
 Provide:
 
 - A visible label, and a container with `role="radiogroup"` labelled by it, with
-  `aria-invalid` and `aria-describedby` for the message as on a field.
+  `aria-invalid` and `aria-describedby` for the help text and the message.
 - Real radio inputs with one shared `name`, each covering its option invisibly, so that
   arrow keys move the choice and a click anywhere on the option chooses it.
 

@@ -61,6 +61,24 @@ pub const SHARES_TOO_PRECISE: &str = "/problems/shares-too-precise";
 /// `parties`.
 pub const NOT_AN_INSTITUTION: &str = "/problems/not-an-institution";
 
+/// 422: an implicit account takes no opening balance (ADR-0056, decision 3).
+pub const IMPLICIT_ACCOUNT: &str = "/problems/implicit-account";
+
+/// 409: the account has an opening balance already (ADR-0015, decision 4). Names it in
+/// `opening_balance`.
+pub const OPENING_BALANCE_EXISTS: &str = "/problems/opening-balance-exists";
+
+/// 422: a fact dated after today in the household's time zone (ADR-0030, decision 2).
+/// Names today in `today`.
+pub const AFTER_TODAY: &str = "/problems/after-today";
+
+/// 422: an amount that is not in whole minor units, e.g. EUR 0.001 (ADR-0019, ADR-0033,
+/// decision 11).
+pub const NOT_WHOLE_MINOR_UNITS: &str = "/problems/not-whole-minor-units";
+
+/// 422: an amount of 10^18 or more in magnitude (`docs/conventions.md`).
+pub const AMOUNT_OUT_OF_RANGE: &str = "/problems/amount-out-of-range";
+
 /// 422: a party that is not a member among an account's owners (ADR-0056). Names the
 /// first one, in the order given, in `parties`; an unknown party before it is
 /// `unknown-party` instead.
@@ -92,6 +110,13 @@ pub(crate) struct Problem {
     /// `shares-do-not-sum-to-one` only: the actual sum, an exact fraction, reduced.
     #[serde(skip_serializing_if = "Option::is_none")]
     sum: Option<Sum>,
+    /// `opening-balance-exists` only: the opening balance the account has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opening_balance: Option<String>,
+    /// `after-today` only: today in the household's time zone, `YYYY-MM-DD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(format = Date)]
+    today: Option<String>,
 }
 
 /// The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53.
@@ -140,6 +165,16 @@ pub enum ProblemType {
     NotAnInstitution,
     #[serde(rename = "/problems/owner-not-a-member")]
     OwnerNotAMember,
+    #[serde(rename = "/problems/implicit-account")]
+    ImplicitAccount,
+    #[serde(rename = "/problems/opening-balance-exists")]
+    OpeningBalanceExists,
+    #[serde(rename = "/problems/after-today")]
+    AfterToday,
+    #[serde(rename = "/problems/not-whole-minor-units")]
+    NotWholeMinorUnits,
+    #[serde(rename = "/problems/amount-out-of-range")]
+    AmountOutOfRange,
     #[serde(rename = "/problems/unknown-party")]
     UnknownParty,
     #[serde(rename = "/problems/duplicate-owner")]
@@ -148,7 +183,7 @@ pub enum ProblemType {
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 19] = [
+    pub const ALL: [ProblemType; 24] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -166,6 +201,11 @@ impl ProblemType {
         Self::SharesTooPrecise,
         Self::NotAnInstitution,
         Self::OwnerNotAMember,
+        Self::ImplicitAccount,
+        Self::OpeningBalanceExists,
+        Self::AfterToday,
+        Self::NotWholeMinorUnits,
+        Self::AmountOutOfRange,
         Self::UnknownParty,
         Self::DuplicateOwner,
     ];
@@ -190,6 +230,11 @@ impl ProblemType {
             Self::SharesTooPrecise => SHARES_TOO_PRECISE,
             Self::NotAnInstitution => NOT_AN_INSTITUTION,
             Self::OwnerNotAMember => OWNER_NOT_A_MEMBER,
+            Self::ImplicitAccount => IMPLICIT_ACCOUNT,
+            Self::OpeningBalanceExists => OPENING_BALANCE_EXISTS,
+            Self::AfterToday => AFTER_TODAY,
+            Self::NotWholeMinorUnits => NOT_WHOLE_MINOR_UNITS,
+            Self::AmountOutOfRange => AMOUNT_OUT_OF_RANGE,
             Self::UnknownParty => UNKNOWN_PARTY,
             Self::DuplicateOwner => DUPLICATE_OWNER,
         }
@@ -266,6 +311,30 @@ pub(crate) fn shares_do_not_sum_to_one(
     })
 }
 
+/// 409 `opening-balance-exists`, naming the account's opening balance (ADR-0015).
+pub(crate) fn opening_balance_exists(opening_balance: String) -> axum::response::Response {
+    send(Problem {
+        opening_balance: Some(opening_balance),
+        ..problem(
+            axum::http::StatusCode::CONFLICT,
+            ProblemType::OpeningBalanceExists,
+            "The account has an opening balance",
+        )
+    })
+}
+
+/// 422 `after-today`, naming today in the household's time zone (ADR-0030).
+pub(crate) fn after_today(today: String) -> axum::response::Response {
+    send(Problem {
+        today: Some(today),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemType::AfterToday,
+            "The date is after today",
+        )
+    })
+}
+
 fn problem(
     status: axum::http::StatusCode,
     problem_type: ProblemType,
@@ -278,6 +347,8 @@ fn problem(
         parties: None,
         accounts: None,
         sum: None,
+        opening_balance: None,
+        today: None,
     }
 }
 

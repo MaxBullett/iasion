@@ -2,11 +2,412 @@
 //! (ADR-0033, ADR-0034). Functions take the connection of the command's transaction
 //! (ADR-0033, decision 4).
 
-use iasion_shared_kernel::{AccountId, MemberId, Name, PartyId, Version};
+use iasion_shared_kernel::{
+    AccountId, CheckpointId, FlowId, MemberId, Money, Name, OpeningBalanceId, PartyId,
+    TransactionId, Unit, Version,
+};
+use jiff::civil::Date;
+use rust_decimal::Decimal;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{Account, Owner, OwnershipShare};
+use crate::{
+    Account, Checkpoint, Flow, OpeningBalance, Owner, OwnershipShare, Transaction, ValidTime,
+};
+
+/// The kind of aggregate in an advisory lock key (ADR-0051, decision 2).
+const LOCK_ACCOUNT: i32 = 301;
+
+/// Locks the Account `id` for the rest of the transaction (ADR-0051): commands that
+/// check one of its invariants, such as at most one opening balance (ADR-0015), take it
+/// before they read. The second key is a hash of the ID; a collision only serialises.
+pub async fn lock_account(connection: &mut PgConnection, id: AccountId) -> sqlx::Result<()> {
+    let bits = id.as_uuid().as_u128();
+    #[allow(clippy::cast_possible_truncation)]
+    let key = (bits ^ (bits >> 32) ^ (bits >> 64) ^ (bits >> 96)) as u32 as i32;
+    sqlx::query!(
+        "SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock($1, $2)) AS lock",
+        LOCK_ACCOUNT,
+        key
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(())
+}
+
+/// What an account is, for the commands that treat registered and implicit accounts
+/// differently (ADR-0013, ADR-0056).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountKind {
+    /// Registered by a member: a household account (ADR-0056).
+    Registered,
+    /// The implicit account of `party`, a party outside the boundary (ADR-0013).
+    Implicit { party: PartyId },
+}
+
+/// The kind of the current, non-void account `id`, or `None` if there is none.
+pub async fn account_kind(
+    connection: &mut PgConnection,
+    id: AccountId,
+) -> sqlx::Result<Option<AccountKind>> {
+    let row = sqlx::query!(
+        r#"SELECT a.implicit_for
+           FROM ledger.accounts a
+           JOIN LATERAL (
+               SELECT voids FROM ledger.account_versions v
+               WHERE v.account_id = a.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           WHERE a.id = $1"#,
+        id.as_uuid()
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(row.map(|row| match row.implicit_for {
+        Some(party) => AccountKind::Implicit {
+            party: PartyId::from_uuid(party),
+        },
+        None => AccountKind::Registered,
+    }))
+}
+
+/// What recording an opening balance writes: the fact, its checkpoint and its
+/// transaction with two flows, all as first versions recorded by `recorded_by` at the
+/// time of the command's transaction (ADR-0015, ADR-0028, ADR-0033, decision 10). The
+/// flows are [`opening_flows`](crate::opening_flows); the caller checks the invariants.
+pub struct NewOpeningBalance {
+    pub id: OpeningBalanceId,
+    pub account: AccountId,
+    pub date: Date,
+    pub balance: Money,
+    pub checkpoint: CheckpointId,
+    pub transaction: TransactionId,
+    /// Each flow with its ID: the balance on the account, its opposite on the opening
+    /// party's implicit account.
+    pub flows: [(FlowId, AccountId, Money); 2],
+    pub recorded_by: MemberId,
+}
+
+pub async fn record_opening_balance(
+    connection: &mut PgConnection,
+    new: NewOpeningBalance,
+) -> sqlx::Result<()> {
+    let recorded_by = new.recorded_by.party().as_uuid();
+    let date = jiff_sqlx::Date::from(new.date);
+    sqlx::query!(
+        "INSERT INTO ledger.transactions (id) VALUES ($1)",
+        new.transaction.as_uuid()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO ledger.transaction_versions
+             (transaction_id, version, recorded_by, valid_first, valid_last)
+         VALUES ($1, 1, $2, $3, $3)",
+        new.transaction.as_uuid(),
+        recorded_by,
+        date as _
+    )
+    .execute(&mut *connection)
+    .await?;
+    let ids: Vec<Uuid> = new.flows.iter().map(|(id, _, _)| id.as_uuid()).collect();
+    let accounts: Vec<Uuid> = new
+        .flows
+        .iter()
+        .map(|(_, account, _)| account.as_uuid())
+        .collect();
+    let amounts: Vec<Decimal> = new
+        .flows
+        .iter()
+        .map(|(_, _, money)| money.amount())
+        .collect();
+    let units: Vec<String> = new
+        .flows
+        .iter()
+        .map(|(_, _, money)| money.unit().code().to_owned())
+        .collect();
+    sqlx::query!(
+        "INSERT INTO ledger.flows (transaction_id, version, flow_id, account_id, amount, unit)
+         SELECT $1, 1, flow_id, account_id, amount, unit
+         FROM UNNEST($2::uuid[], $3::uuid[], $4::numeric[], $5::text[])
+             AS f (flow_id, account_id, amount, unit)",
+        new.transaction.as_uuid(),
+        &ids,
+        &accounts,
+        &amounts,
+        &units
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO ledger.checkpoints (id, account_id) VALUES ($1, $2)",
+        new.checkpoint.as_uuid(),
+        new.account.as_uuid()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO ledger.checkpoint_versions
+             (checkpoint_id, version, recorded_by, date, balance, unit)
+         VALUES ($1, 1, $2, $3, $4, $5)",
+        new.checkpoint.as_uuid(),
+        recorded_by,
+        date as _,
+        new.balance.amount(),
+        new.balance.unit().code()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO ledger.opening_balances (id, account_id, checkpoint_id, transaction_id)
+         VALUES ($1, $2, $3, $4)",
+        new.id.as_uuid(),
+        new.account.as_uuid(),
+        new.checkpoint.as_uuid(),
+        new.transaction.as_uuid()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO ledger.opening_balance_versions (opening_balance_id, version, recorded_by)
+         VALUES ($1, 1, $2)",
+        new.id.as_uuid(),
+        recorded_by
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// The current, non-void opening balances, by account. Their date and balance are their
+/// checkpoint's current version's (ADR-0015).
+pub async fn opening_balances(connection: &mut PgConnection) -> sqlx::Result<Vec<OpeningBalance>> {
+    let rows = sqlx::query_as!(
+        OpeningBalanceRow,
+        r#"SELECT o.id, o.account_id, o.checkpoint_id, o.transaction_id,
+                  current.version AS "version!",
+                  current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
+                  current.recorded_by AS "recorded_by!",
+                  c.date AS "date!: jiff_sqlx::Date", c.balance AS "balance!", c.unit AS "unit!"
+           FROM ledger.opening_balances o
+           JOIN LATERAL (
+               SELECT version, recorded_at, recorded_by, voids
+               FROM ledger.opening_balance_versions v
+               WHERE v.opening_balance_id = o.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           JOIN LATERAL (
+               SELECT date, balance, unit
+               FROM ledger.checkpoint_versions v
+               WHERE v.checkpoint_id = o.checkpoint_id
+               ORDER BY v.version DESC LIMIT 1
+           ) c ON true
+           ORDER BY o.account_id, o.id"#
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter().map(OpeningBalanceRow::decode).collect()
+}
+
+/// The current, non-void opening balance of `account`, if it has one.
+pub async fn opening_balance(
+    connection: &mut PgConnection,
+    account: AccountId,
+) -> sqlx::Result<Option<OpeningBalance>> {
+    let rows = sqlx::query_as!(
+        OpeningBalanceRow,
+        r#"SELECT o.id, o.account_id, o.checkpoint_id, o.transaction_id,
+                  current.version AS "version!",
+                  current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
+                  current.recorded_by AS "recorded_by!",
+                  c.date AS "date!: jiff_sqlx::Date", c.balance AS "balance!", c.unit AS "unit!"
+           FROM ledger.opening_balances o
+           JOIN LATERAL (
+               SELECT version, recorded_at, recorded_by, voids
+               FROM ledger.opening_balance_versions v
+               WHERE v.opening_balance_id = o.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           JOIN LATERAL (
+               SELECT date, balance, unit
+               FROM ledger.checkpoint_versions v
+               WHERE v.checkpoint_id = o.checkpoint_id
+               ORDER BY v.version DESC LIMIT 1
+           ) c ON true
+           WHERE o.account_id = $1
+           ORDER BY o.id"#,
+        account.as_uuid()
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(OpeningBalanceRow::decode)
+        .collect::<sqlx::Result<Vec<_>>>()?
+        .into_iter()
+        .next())
+}
+
+struct OpeningBalanceRow {
+    id: Uuid,
+    account_id: Uuid,
+    checkpoint_id: Uuid,
+    transaction_id: Uuid,
+    version: i32,
+    recorded_at: jiff_sqlx::Timestamp,
+    recorded_by: Uuid,
+    date: jiff_sqlx::Date,
+    balance: Decimal,
+    unit: String,
+}
+
+impl OpeningBalanceRow {
+    fn decode(self) -> sqlx::Result<OpeningBalance> {
+        Ok(OpeningBalance {
+            id: OpeningBalanceId::from_uuid(self.id),
+            account: AccountId::from_uuid(self.account_id),
+            date: self.date.to_jiff(),
+            balance: money(self.balance, &self.unit)?,
+            checkpoint: CheckpointId::from_uuid(self.checkpoint_id),
+            transaction: TransactionId::from_uuid(self.transaction_id),
+            version: version(self.version, self.recorded_at, self.recorded_by)?,
+        })
+    }
+}
+
+/// The current version of checkpoint `id`, unless it is void.
+pub async fn checkpoint(
+    connection: &mut PgConnection,
+    id: CheckpointId,
+) -> sqlx::Result<Option<Checkpoint>> {
+    let row = sqlx::query!(
+        r#"SELECT c.account_id, current.version AS "version!",
+                  current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
+                  current.recorded_by AS "recorded_by!",
+                  current.date AS "date!: jiff_sqlx::Date",
+                  current.balance AS "balance!", current.unit AS "unit!"
+           FROM ledger.checkpoints c
+           JOIN LATERAL (
+               SELECT version, recorded_at, recorded_by, voids, date, balance, unit
+               FROM ledger.checkpoint_versions v
+               WHERE v.checkpoint_id = c.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           WHERE c.id = $1"#,
+        id.as_uuid()
+    )
+    .fetch_optional(connection)
+    .await?;
+    row.map(|row| {
+        Ok(Checkpoint {
+            id,
+            account: AccountId::from_uuid(row.account_id),
+            date: row.date.to_jiff(),
+            balance: money(row.balance, &row.unit)?,
+            version: version(row.version, row.recorded_at, row.recorded_by)?,
+        })
+    })
+    .transpose()
+}
+
+/// The current version of transaction `id` with its flows, unless it is void. Flows are
+/// in the order of their IDs.
+pub async fn transaction(
+    connection: &mut PgConnection,
+    id: TransactionId,
+) -> sqlx::Result<Option<Transaction>> {
+    let rows = sqlx::query!(
+        r#"SELECT current.version AS "version!",
+                  current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
+                  current.recorded_by AS "recorded_by!",
+                  current.valid_first AS "valid_first!: jiff_sqlx::Date",
+                  f.flow_id, f.account_id, f.amount, f.unit
+           FROM ledger.transactions t
+           JOIN LATERAL (
+               SELECT version, recorded_at, recorded_by, voids, valid_first
+               FROM ledger.transaction_versions v
+               WHERE v.transaction_id = t.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           JOIN ledger.flows f
+             ON f.transaction_id = t.id AND f.version = current.version
+           WHERE t.id = $1
+           ORDER BY f.flow_id"#,
+        id.as_uuid()
+    )
+    .fetch_all(connection)
+    .await?;
+    let Some(first) = rows.first() else {
+        return Ok(None);
+    };
+    let version = version(first.version, first.recorded_at, first.recorded_by)?;
+    let valid_time = ValidTime::Date(first.valid_first.to_jiff());
+    let flows = rows
+        .into_iter()
+        .map(|row| {
+            Ok(Flow {
+                id: FlowId::from_uuid(row.flow_id),
+                account: AccountId::from_uuid(row.account_id),
+                amount: money(row.amount, &row.unit)?,
+            })
+        })
+        .collect::<sqlx::Result<Vec<_>>>()?;
+    Ok(Some(Transaction {
+        id,
+        valid_time,
+        flows,
+        version,
+    }))
+}
+
+/// The flows on `account` in current, non-void transactions, each with the date it
+/// counts from: the last day of its transaction's valid time (ADR-0009, ADR-0014).
+pub async fn flows_on(
+    connection: &mut PgConnection,
+    account: AccountId,
+) -> sqlx::Result<Vec<(Date, Money)>> {
+    let rows = sqlx::query!(
+        r#"SELECT current.valid_last AS "valid_last!: jiff_sqlx::Date", f.amount, f.unit
+           FROM ledger.transactions t
+           JOIN LATERAL (
+               SELECT version, voids, valid_last
+               FROM ledger.transaction_versions v
+               WHERE v.transaction_id = t.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           JOIN ledger.flows f
+             ON f.transaction_id = t.id AND f.version = current.version
+           WHERE f.account_id = $1"#,
+        account.as_uuid()
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter()
+        .map(|row| Ok((row.valid_last.to_jiff(), money(row.amount, &row.unit)?)))
+        .collect()
+}
+
+/// A stored amount as `Money`. It was checked before it was written.
+fn money(amount: Decimal, unit: &str) -> sqlx::Result<Money> {
+    let unit = match unit {
+        "EUR" => Unit::Eur,
+        _ => return Err(sqlx::Error::Decode("unknown unit".into())),
+    };
+    Money::new(amount, unit).map_err(|_| sqlx::Error::Decode("invalid amount".into()))
+}
+
+fn version(
+    number: i32,
+    recorded_at: jiff_sqlx::Timestamp,
+    recorded_by: Uuid,
+) -> sqlx::Result<Version> {
+    Ok(Version {
+        number: u32::try_from(number)
+            .map_err(|_| sqlx::Error::Decode("negative version".into()))?,
+        recorded_at: recorded_at.to_jiff(),
+        recorded_by: MemberId::from_party(PartyId::from_uuid(recorded_by)),
+    })
+}
 
 /// Creates the implicit account of `party`, owned by it alone (ADR-0013), recorded by
 /// `recorded_by` (ADR-0028). It has no name and no institution (ADR-0055).

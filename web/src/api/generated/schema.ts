@@ -20,9 +20,32 @@ export interface paths {
         /**
          * Registers an account, recorded by the signed-in member (S-003, ADR-0028). A name
          *     that a registered account has already is a conflict unless `despite_same_name`
-         *     (ADR-0055).
+         *     (ADR-0055). With `opening_balance`, its starting point is recorded with it, under the
+         *     rules of `POST /api/accounts/{id}/opening-balance`; if that is rejected, nothing is
+         *     registered (S-004).
          */
         post: operations["register_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{id}/opening-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Records the account's opening balance, recorded by the signed-in member (S-004,
+         *     ADR-0028): its balance at the end of a date, or 0.00 at the end of the day before a
+         *     new account opened (ADR-0015). Answers with the account.
+         */
+        post: operations["record_opening_balance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -118,6 +141,7 @@ export interface components {
             id: string;
             institution: components["schemas"]["AccountInstitution"] | null;
             name: string;
+            opening_balance: components["schemas"]["AccountOpeningBalance"] | null;
             /** @description In the order the parties were created. Their shares sum to exactly 1. */
             owners: components["schemas"]["AccountOwner"][];
             /** @description The units the account holds: `["EUR"]` for every account in R1 (ADR-0055). */
@@ -126,6 +150,12 @@ export interface components {
         AccountInstitution: {
             name: string;
             party: string;
+        };
+        /** @description An account's positions at the end of `date`, taken as given (S-004, ADR-0014). */
+        AccountOpeningBalance: {
+            balance: components["schemas"]["Money"];
+            /** Format: date */
+            date: string;
         };
         AccountOwner: {
             name: string;
@@ -168,6 +198,19 @@ export interface components {
             id: string;
             name: string;
         };
+        /**
+         * @description An exact amount of a unit (`docs/conventions.md`). The amount is a decimal string,
+         *     never a JSON number (ADR-0036, decision 12); answers state it with the unit's minor
+         *     units: `"2450.00"`.
+         */
+        Money: {
+            /**
+             * @example 2450.00
+             * @example -120.50
+             */
+            amount: string;
+            unit: components["schemas"]["UnitCode"];
+        };
         /** @description Registering an account (S-003). */
         NewAccount: {
             /** @description Register it although an account with the same name exists (ADR-0055). */
@@ -179,6 +222,7 @@ export interface components {
             institution?: string | null;
             /** @description As entered; stored trimmed, and rejected if empty. */
             name: string;
+            opening_balance?: components["schemas"]["NewOpeningBalance"] | null;
             /** @description Members only, each once; the shares sum to exactly 1 (ADR-0056). */
             owners: components["schemas"]["NewOwner"][];
         };
@@ -197,6 +241,22 @@ export interface components {
             /** @description As entered; stored trimmed, and rejected if empty. */
             name: string;
         };
+        /**
+         * @description Recording an opening balance (S-004): one of the two options of the entry form
+         *     (ADR-0015, decision 2).
+         */
+        NewOpeningBalance: {
+            balance: components["schemas"]["Money"];
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            starting_point: "existing_account";
+        } | {
+            /** Format: date */
+            opened_on: string;
+            /** @enum {string} */
+            starting_point: "new_account";
+        };
         NewOwner: {
             /** Format: uuid */
             party: string;
@@ -211,6 +271,8 @@ export interface components {
         Problem: {
             /** @description `same-name` for an account: the accounts that have the name (ADR-0055). */
             accounts?: string[] | null;
+            /** @description `opening-balance-exists` only: the opening balance the account has. */
+            opening_balance?: string | null;
             /**
              * @description `same-name` for a party: the parties that have the name (ADR-0048). The
              *     problems about one party of an account: that party.
@@ -224,13 +286,18 @@ export interface components {
             sum?: components["schemas"]["Sum"] | null;
             /** @description A short summary, the same for every occurrence of the type. */
             title: string;
+            /**
+             * Format: date
+             * @description `after-today` only: today in the household's time zone, `YYYY-MM-DD`.
+             */
+            today?: string | null;
             type: components["schemas"]["ProblemType"];
         };
         /**
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/unknown-party" | "/problems/duplicate-owner";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner";
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
@@ -272,6 +339,11 @@ export interface components {
             denominator: number;
             numerator: number;
         };
+        /**
+         * @description The units of R1: EUR only.
+         * @enum {string}
+         */
+        UnitCode: "EUR";
     };
     responses: never;
     parameters: never;
@@ -359,7 +431,79 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`) */
+            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`); for the opening balance, a date after today (`after-today`, naming `today`), an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    record_opening_balance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOpeningBalance"];
+            };
+        };
+        responses: {
+            /** @description The account with its opening balance */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not an opening balance, e.g. a date that is not `YYYY-MM-DD` or an amount that is not a decimal string (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No account has this ID (`not-found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The account has an opening balance (`opening-balance-exists`, naming it in `opening_balance`), or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An implicit account (`implicit-account`); a date after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;

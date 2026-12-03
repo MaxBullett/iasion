@@ -1,16 +1,23 @@
-//! The accounts (S-003): `GET` and `POST /api/accounts`. The rules are the application
+//! The accounts (S-003): `GET` and `POST /api/accounts`; their opening balances
+//! (S-004): with the account in `POST /api/accounts`, or later in
+//! `POST /api/accounts/{id}/opening-balance`. The rules are the application
 //! layer's; this maps its answers to responses and its errors to problem types
 //! (ADR-0036, decision 9).
 
-use axum::extract::State;
+use std::str::FromStr;
+
 use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
-    AccountId, Owner, OwnershipShare, PartyId, RegisterAccount, RegisterAccountError,
-    RegisteredAccount,
+    AccountId, OpeningBalance, Owner, OwnershipShare, PartyId, RecordOpeningBalance,
+    RecordOpeningBalanceError, RegisterAccount, RegisterAccountError, RegisteredAccount,
+    StartingPoint,
 };
+use jiff::civil::Date;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -34,6 +41,113 @@ pub(crate) struct Account {
     institution: Option<AccountInstitution>,
     /// The units the account holds: `["EUR"]` for every account in R1 (ADR-0055).
     units: Vec<String>,
+    /// `null` for an account without a starting point: unknown, not zero (S-004).
+    #[schema(required = true)]
+    opening_balance: Option<AccountOpeningBalance>,
+}
+
+/// An account's positions at the end of `date`, taken as given (S-004, ADR-0014).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct AccountOpeningBalance {
+    #[schema(format = Date)]
+    date: String,
+    balance: Money,
+}
+
+/// An exact amount of a unit (`docs/conventions.md`). The amount is a decimal string,
+/// never a JSON number (ADR-0036, decision 12); answers state it with the unit's minor
+/// units: `"2450.00"`.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub(crate) struct Money {
+    #[schema(examples("2450.00", "-120.50"))]
+    amount: String,
+    unit: UnitCode,
+}
+
+/// The units of R1: EUR only.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub(crate) enum UnitCode {
+    #[serde(rename = "EUR")]
+    Eur,
+}
+
+/// Recording an opening balance (S-004): one of the two options of the entry form
+/// (ADR-0015, decision 2).
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "starting_point", rename_all = "snake_case")]
+pub(crate) enum NewOpeningBalance {
+    /// The account's balance at the end of `date`.
+    ExistingAccount {
+        #[schema(format = Date)]
+        date: String,
+        balance: Money,
+    },
+    /// A new account, opened on `opened_on`: 0.00 at the end of the day before.
+    NewAccount {
+        #[schema(format = Date)]
+        opened_on: String,
+    },
+}
+
+/// Why a body is not a command: malformed, or an amount not even a `Decimal` can hold.
+enum AmountError {
+    Malformed,
+    OutOfRange,
+}
+
+impl NewOpeningBalance {
+    fn starting_point(self) -> Result<StartingPoint, AmountError> {
+        match self {
+            Self::ExistingAccount { date, balance } => Ok(StartingPoint::ExistingAccount {
+                date: civil_date(&date).ok_or(AmountError::Malformed)?,
+                balance: amount(&balance.amount)?,
+            }),
+            Self::NewAccount { opened_on } => Ok(StartingPoint::NewAccount {
+                opened_on: civil_date(&opened_on).ok_or(AmountError::Malformed)?,
+            }),
+        }
+    }
+}
+
+/// A date written `YYYY-MM-DD` and nothing else (ADR-0036, decision 13).
+fn civil_date(text: &str) -> Option<Date> {
+    let bytes = text.as_bytes();
+    let shaped = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    if !shaped {
+        return None;
+    }
+    Date::from_str(text).ok()
+}
+
+/// A decimal string: an optional minus, digits, and optionally a point and digits. No
+/// grouping, no exponent (ADR-0036, decision 12).
+fn amount(text: &str) -> Result<Decimal, AmountError> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let shaped = !whole.is_empty()
+        && whole.bytes().all(|byte| byte.is_ascii_digit())
+        && (!digits.contains('.') || !fraction.is_empty())
+        && fraction.bytes().all(|byte| byte.is_ascii_digit());
+    if !shaped {
+        return Err(AmountError::Malformed);
+    }
+    Decimal::from_str_exact(text).map_err(|_| AmountError::OutOfRange)
+}
+
+impl From<OpeningBalance> for AccountOpeningBalance {
+    fn from(opening: OpeningBalance) -> Self {
+        Self {
+            date: opening.date.to_string(),
+            balance: Money {
+                amount: opening.balance.amount().to_string(),
+                unit: UnitCode::Eur,
+            },
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -73,6 +187,10 @@ pub(crate) struct NewAccount {
     /// Register it although an account with the same name exists (ADR-0055).
     #[serde(default)]
     despite_same_name: bool,
+    /// When to start tracking it (S-004): its opening balance, recorded with it or not
+    /// at all. `null` (or missing) to record it later.
+    #[serde(default)]
+    opening_balance: Option<NewOpeningBalance>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -104,13 +222,14 @@ impl From<RegisteredAccount> for Account {
                 name: institution.name,
             }),
             units: R1_UNITS.iter().map(ToString::to_string).collect(),
+            opening_balance: account.opening_balance.map(AccountOpeningBalance::from),
         }
     }
 }
 
 impl NewAccount {
-    /// The command, or `None` if a party ID or a share is not one.
-    fn command(self) -> Option<RegisterAccount> {
+    /// The command; `Malformed` if a party ID, a share, a date or an amount is not one.
+    fn command(self) -> Result<RegisterAccount, AmountError> {
         let owners = self
             .owners
             .into_iter()
@@ -120,16 +239,22 @@ impl NewAccount {
                     share: OwnershipShare::new(owner.share.numerator, owner.share.denominator)?,
                 })
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Vec<_>>>()
+            .ok_or(AmountError::Malformed)?;
         let institution = match self.institution {
-            Some(id) => Some(id.parse::<PartyId>().ok()?),
+            Some(id) => Some(id.parse::<PartyId>().map_err(|_| AmountError::Malformed)?),
             None => None,
         };
-        Some(RegisterAccount {
+        let starting_point = self
+            .opening_balance
+            .map(NewOpeningBalance::starting_point)
+            .transpose()?;
+        Ok(RegisterAccount {
             name: self.name,
             owners,
             institution,
             despite_same_name: self.despite_same_name,
+            starting_point,
         })
     }
 }
@@ -164,7 +289,9 @@ pub(crate) async fn list_accounts(
 
 /// Registers an account, recorded by the signed-in member (S-003, ADR-0028). A name
 /// that a registered account has already is a conflict unless `despite_same_name`
-/// (ADR-0055).
+/// (ADR-0055). With `opening_balance`, its starting point is recorded with it, under the
+/// rules of `POST /api/accounts/{id}/opening-balance`; if that is rejected, nothing is
+/// registered (S-004).
 #[utoipa::path(
     post,
     path = "/api/accounts",
@@ -183,7 +310,10 @@ pub(crate) async fn list_accounts(
                 (`shares-too-precise`); and, naming the party in `parties`, an \
                 institution not of kind institution (`not-an-institution`), an owner \
                 that is not a member (`owner-not-a-member`), no such party \
-                (`unknown-party`) or an owner named twice (`duplicate-owner`)"),
+                (`unknown-party`) or an owner named twice (`duplicate-owner`); for the \
+                opening balance, a date after today (`after-today`, naming `today`), an \
+                amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more \
+                (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -196,8 +326,10 @@ pub(crate) async fn register_account(
     let Some(acting) = acting_member(&caller) else {
         return first_setup_pending();
     };
-    let Some(register) = body.ok().and_then(|Json(body)| body.command()) else {
-        return invalid_body();
+    let register = match body.map(|Json(body)| body.command()) {
+        Ok(Ok(register)) => register,
+        Ok(Err(AmountError::OutOfRange)) => return amount_out_of_range(),
+        Ok(Err(AmountError::Malformed)) | Err(_) => return invalid_body(),
     };
     let id = match state.app.register_account(acting, register).await {
         Ok(id) => id,
@@ -245,8 +377,110 @@ fn register_problem(error: RegisterAccountError) -> Response {
             "A party is an owner more than once",
             party.to_string(),
         ),
+        RegisterAccountError::AfterToday { today } => problem::after_today(today.to_string()),
+        RegisterAccountError::NotWholeMinorUnits => not_whole_minor_units(),
+        RegisterAccountError::AmountOutOfRange => amount_out_of_range(),
         RegisterAccountError::Unavailable => crate::database_unavailable(),
     }
+}
+
+/// Records the account's opening balance, recorded by the signed-in member (S-004,
+/// ADR-0028): its balance at the end of a date, or 0.00 at the end of the day before a
+/// new account opened (ADR-0015). Answers with the account.
+#[utoipa::path(
+    post,
+    path = "/api/accounts/{id}/opening-balance",
+    params(("id" = String, Path, description = "The account")),
+    request_body = NewOpeningBalance,
+    responses(
+        (status = CREATED, body = Account, description = "The account with its opening balance"),
+        (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "Not an opening balance, e.g. a date that is not `YYYY-MM-DD` or an \
+                amount that is not a decimal string (`invalid-body`)"),
+        (status = NOT_FOUND, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No account has this ID (`not-found`)"),
+        (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "The account has an opening balance (`opening-balance-exists`, \
+                naming it in `opening_balance`), or no household exists yet \
+                (`first-setup-pending`)"),
+        (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "An implicit account (`implicit-account`); a date after today \
+                (`after-today`, naming `today`); an amount not in whole cents \
+                (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)"),
+        (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No database"),
+    ),
+)]
+pub(crate) async fn record_opening_balance(
+    State(state): State<AppState>,
+    Extension(Caller(caller)): Extension<Caller>,
+    Path(id): Path<String>,
+    body: Result<Json<NewOpeningBalance>, JsonRejection>,
+) -> Response {
+    let Some(acting) = acting_member(&caller) else {
+        return first_setup_pending();
+    };
+    let Ok(account) = id.parse::<AccountId>() else {
+        return no_such_account();
+    };
+    let starting_point = match body.map(|Json(body)| body.starting_point()) {
+        Ok(Ok(starting_point)) => starting_point,
+        Ok(Err(AmountError::OutOfRange)) => return amount_out_of_range(),
+        Ok(Err(AmountError::Malformed)) | Err(_) => return invalid_body(),
+    };
+    let command = RecordOpeningBalance {
+        account,
+        starting_point,
+    };
+    if let Err(error) = state.app.record_opening_balance(acting, command).await {
+        return opening_balance_problem(error);
+    }
+    match find_account(&state, account).await {
+        Some(account) => (StatusCode::CREATED, Json(Account::from(account))).into_response(),
+        None => crate::database_unavailable(),
+    }
+}
+
+fn opening_balance_problem(error: RecordOpeningBalanceError) -> Response {
+    match error {
+        RecordOpeningBalanceError::UnknownAccount => no_such_account(),
+        RecordOpeningBalanceError::ImplicitAccount => problem::response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemType::ImplicitAccount,
+            "An implicit account takes no opening balance",
+        ),
+        RecordOpeningBalanceError::OpeningBalanceExists { opening_balance } => {
+            problem::opening_balance_exists(opening_balance.to_string())
+        }
+        RecordOpeningBalanceError::AfterToday { today } => problem::after_today(today.to_string()),
+        RecordOpeningBalanceError::NotWholeMinorUnits => not_whole_minor_units(),
+        RecordOpeningBalanceError::AmountOutOfRange => amount_out_of_range(),
+        RecordOpeningBalanceError::Unavailable => crate::database_unavailable(),
+    }
+}
+
+fn not_whole_minor_units() -> Response {
+    problem::response(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ProblemType::NotWholeMinorUnits,
+        "The amount is not in whole cents",
+    )
+}
+
+fn amount_out_of_range() -> Response {
+    problem::response(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        ProblemType::AmountOutOfRange,
+        "The amount is too large",
+    )
+}
+
+fn no_such_account() -> Response {
+    problem::response(
+        StatusCode::NOT_FOUND,
+        ProblemType::NotFound,
+        "No account has this ID",
+    )
 }
 
 /// The account just written, as the list shows it; `None` if it cannot be read back.

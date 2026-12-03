@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.implicit_for\n           FROM ledger.accounts a\n           JOIN LATERAL (\n               SELECT voids FROM ledger.account_versions v\n               WHERE v.account_id = a.id\n               ORDER BY v.version DESC LIMIT 1\n           ) current ON NOT current.voids\n           WHERE a.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "implicit_for",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.accounts",
+            "name": "implicit_for"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "0305ce678089d8c4c83ffee0cb4a15a43f5cc590c9409832142faea0e37987e4"
+}

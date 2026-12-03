@@ -4,7 +4,9 @@
 // browser gives arrow keys and screen readers their usual meaning; the radio covers its
 // option, invisible, so a click anywhere on the option is a click on it. Like a field,
 // its label sits above and at most one message below (docs/design/patterns.md,
-// Validation). Joined segments in a row; stacked when its container is narrow.
+// Validation), after the help text, if the chosen option needs one (docs/design/
+// components.md, Field). Joined segments of one width in a row; stacked when its
+// container is narrow.
 import { computed } from 'vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
@@ -14,11 +16,20 @@ const props = defineProps<{
   label: string
   options: readonly { value: T; label: string }[]
   message?: FieldMessage | null
+  /** Help text: what the chosen option means, where its label leaves a real question. */
+  hint?: string | null
 }>()
 
 const value = defineModel<T | null>({ required: true })
 const labelId = computed(() => `${props.id}-label`)
 const messageId = computed(() => `${props.id}-message`)
+const hintId = computed(() => `${props.id}-hint`)
+const describedBy = computed(
+  () =>
+    [props.hint ? hintId.value : null, props.message ? messageId.value : null]
+      .filter((id) => id !== null)
+      .join(' ') || undefined,
+)
 </script>
 
 <template>
@@ -29,7 +40,7 @@ const messageId = computed(() => `${props.id}-message`)
       role="radiogroup"
       :aria-labelledby="labelId"
       :aria-invalid="message?.level === 'error'"
-      :aria-describedby="message ? messageId : undefined"
+      :aria-describedby="describedBy"
     >
       <label
         v-for="option in options"
@@ -48,6 +59,7 @@ const messageId = computed(() => `${props.id}-message`)
         <span>{{ option.label }}</span>
       </label>
     </div>
+    <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
     <p v-if="message" :id="messageId" class="message" role="alert">
       <UiValidationIcon :level="message.level" />
       <span>{{ message.text }}</span>
@@ -67,15 +79,16 @@ const messageId = computed(() => `${props.id}-message`)
   font-weight: var(--body-strong-weight);
 }
 
-/* Joined segments in a row; stacked, apart, in a narrow container. */
+/* Joined segments of one width in a row; stacked, apart, in a narrow container. */
 .options {
-  display: flex;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
 }
 
 .option {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   min-block-size: var(--control-lg);
@@ -111,7 +124,7 @@ const messageId = computed(() => `${props.id}-message`)
 
 @container (width < 34rem) {
   .options {
-    flex-direction: column;
+    grid-auto-flow: row;
     gap: var(--space-2);
   }
 
@@ -168,6 +181,12 @@ const messageId = computed(() => `${props.id}-message`)
 /* The radio draws no ring of its own; its option does. */
 .input:focus-visible {
   outline: none;
+}
+
+.hint {
+  color: var(--ink-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
 }
 
 .message {

@@ -109,6 +109,7 @@ fn routes() -> OpenApiRouter<AppState> {
             counterparties::register_counterparty
         ))
         .routes(routes!(accounts::list_accounts, accounts::register_account))
+        .routes(routes!(accounts::record_opening_balance))
         // Any other path under /api is a problem, never the frontend's page.
         .route("/api/{*rest}", axum::routing::any(not_found))
 }

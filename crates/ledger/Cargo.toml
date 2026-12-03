@@ -12,12 +12,16 @@ postgres = ["dep:jiff-sqlx", "dep:sqlx", "dep:uuid"]
 
 [dependencies]
 iasion-shared-kernel.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
 jiff-sqlx = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
+# Account IDs in the unit tests, which run without the `postgres` feature.
+uuid.workspace = true
 
 [lints]
 workspace = true

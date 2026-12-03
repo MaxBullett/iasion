@@ -11,18 +11,25 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use jiff::civil::Date;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use iasion_access::{normalize_email, pg as access};
 use iasion_household::pg as household;
-use iasion_ledger::{OwnersError, pg as ledger};
-use iasion_shared_kernel::{HouseholdId, LoginIdentityId, Name};
+use iasion_ledger::{FlowAccount, OwnersError, pg as ledger};
+use iasion_shared_kernel::{HouseholdId, LoginIdentityId, MoneyError, Name};
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 pub use iasion_access::LoginIdentity;
 pub use iasion_household::{CounterpartyKind, Household, Party, PartyKind};
-pub use iasion_ledger::{Account, Owner, OwnershipShare, ShareSum};
-pub use iasion_shared_kernel::{AccountId, MemberId, PartyId, TimeZone, Version};
+pub use iasion_ledger::{
+    Account, Checkpoint, Flow, OpeningBalance, Owner, OwnershipShare, ShareSum, Transaction,
+    ValidTime,
+};
+pub use iasion_shared_kernel::{
+    AccountId, CheckpointId, FlowId, MemberId, Money, OpeningBalanceId, PartyId, TimeZone,
+    TransactionId, Unit, Version,
+};
 
 /// A boxed future that can be sent between threads, for ports used behind `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -146,6 +153,9 @@ pub struct RegisterAccount {
     pub institution: Option<PartyId>,
     /// Proceed although a registered account with the same name exists (ADR-0055).
     pub despite_same_name: bool,
+    /// When to start tracking it: its opening balance, recorded with it as one command
+    /// (S-004, ADR-0015), or `None` to record it later.
+    pub starting_point: Option<StartingPoint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,10 +191,55 @@ pub enum RegisterAccountError {
     DuplicateOwner {
         party: PartyId,
     },
+    /// The starting point's opening balance would be dated after `today`, as when
+    /// recording it later (S-004, ADR-0030).
+    AfterToday {
+        today: Date,
+    },
+    /// The starting point's balance is not in whole cents (ADR-0019).
+    NotWholeMinorUnits,
+    /// The starting point's balance is 10^18 or more in magnitude.
+    AmountOutOfRange,
     Unavailable,
 }
 
-/// A registered account with the names of its parties, as lists show it (S-003).
+/// Recording an opening balance (S-004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordOpeningBalance {
+    pub account: AccountId,
+    pub starting_point: StartingPoint,
+}
+
+/// The two options of the entry form; the Ledger sees an opening balance either way
+/// (ADR-0015, decision 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartingPoint {
+    /// "Existing account": its balance at the end of `date` (ADR-0014). In EUR in R1.
+    ExistingAccount { date: Date, balance: Decimal },
+    /// "New account, opened on `opened_on`": 0.00 at the end of the day before.
+    NewAccount { opened_on: Date },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordOpeningBalanceError {
+    /// No current account has this ID.
+    UnknownAccount,
+    /// An implicit account never takes an opening balance (ADR-0056, decision 3).
+    ImplicitAccount,
+    /// The account has a non-void opening balance already (ADR-0015, decision 4).
+    OpeningBalanceExists { opening_balance: OpeningBalanceId },
+    /// The opening balance would be dated after `today` (ADR-0030, decision 2).
+    AfterToday { today: Date },
+    /// The balance is not in whole cents (ADR-0019, ADR-0033, decision 11).
+    NotWholeMinorUnits,
+    /// The balance is 10^18 or more in magnitude (`docs/conventions.md`).
+    AmountOutOfRange,
+    /// Also before first setup: there is no account yet.
+    Unavailable,
+}
+
+/// A registered account with the names of its parties, as lists show it (S-003), and
+/// its opening balance, if it has one (S-004).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegisteredAccount {
     pub id: AccountId,
@@ -192,6 +247,8 @@ pub struct RegisteredAccount {
     /// In the order of their parties' IDs, so in the order the parties were created.
     pub owners: Vec<AccountOwner>,
     pub institution: Option<AccountInstitution>,
+    /// `None`: no starting point, which is unknown, not zero (ADR-0007, ADR-0015).
+    pub opening_balance: Option<OpeningBalance>,
     pub version: Version,
 }
 
@@ -268,6 +325,11 @@ pub trait Application: Send + Sync {
         account: RegisterAccount,
     ) -> BoxFuture<'_, Result<AccountId, RegisterAccountError>>;
     fn accounts(&self) -> BoxFuture<'_, Result<Vec<RegisteredAccount>, Unavailable>>;
+    fn record_opening_balance(
+        &self,
+        acting: MemberId,
+        command: RecordOpeningBalance,
+    ) -> BoxFuture<'_, Result<OpeningBalanceId, RecordOpeningBalanceError>>;
 }
 
 /// The application layer on PostgreSQL. Each command is one transaction across the
@@ -511,7 +573,11 @@ impl PgApp {
     /// named once with shares summing to exactly 1 (ADR-0019), and all members
     /// (ADR-0023, ADR-0056), which leaves out system parties (ADR-0055). Its institution
     /// is of kind institution (ADR-0027). A name that a current registered account has
-    /// already is a warning unless `despite_same_name` (ADR-0029, ADR-0055).
+    /// already is a warning unless `despite_same_name` (ADR-0029, ADR-0055). With a
+    /// starting point, its opening balance is recorded in the same command, under the
+    /// rules of recording it later (S-004): both or neither. Errors come before the
+    /// warning, so confirming the warning never ends in an error that could have been
+    /// fixed first.
     pub async fn register_account(
         &self,
         acting: MemberId,
@@ -525,16 +591,24 @@ impl PgApp {
                 RegisterAccountError::SharesDoNotSumToOne { sum }
             }
         })?;
+        let opening = account
+            .starting_point
+            .map(opening_of)
+            .transpose()
+            .map_err(|error| match error {
+                MoneyError::NotWholeMinorUnits => RegisterAccountError::NotWholeMinorUnits,
+                MoneyError::OutOfRange => RegisterAccountError::AmountOutOfRange,
+            })?;
         let mut transaction = self.pool.begin().await.map_err(account_unavailable)?;
         household::lock_household(&mut transaction)
             .await
             .map_err(account_unavailable)?;
-        if !household::household_exists(&mut transaction)
+        let Some(household) = household::household(&mut transaction)
             .await
             .map_err(account_unavailable)?
-        {
+        else {
             return Err(RegisterAccountError::Unavailable);
-        }
+        };
         let parties = household::current_parties(&mut transaction)
             .await
             .map_err(account_unavailable)?;
@@ -554,6 +628,16 @@ impl PgApp {
         {
             return Err(RegisterAccountError::NotAnInstitution { party: institution });
         }
+        let opening = match opening {
+            None => None,
+            Some((date, balance)) => {
+                let today = self.today_in(&household.time_zone);
+                match date.filter(|date| *date <= today) {
+                    Some(date) => Some((date, balance)),
+                    None => return Err(RegisterAccountError::AfterToday { today }),
+                }
+            }
+        };
         if !account.despite_same_name {
             let accounts: Vec<AccountId> = ledger::registered_accounts(&mut transaction)
                 .await
@@ -584,6 +668,19 @@ impl PgApp {
         )
         .await
         .map_err(account_unavailable)?;
+        if let Some((date, balance)) = opening {
+            write_opening_balance(
+                &mut transaction,
+                acting,
+                household.opening_party,
+                id,
+                date,
+                balance,
+            )
+            .await
+            .map_err(account_unavailable)?
+            .ok_or(RegisterAccountError::Unavailable)?;
+        }
         transaction.commit().await.map_err(account_unavailable)?;
         Ok(id)
     }
@@ -596,6 +693,9 @@ impl PgApp {
             .await
             .map_err(unavailable)?;
         let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        let mut opening_balances = ledger::opening_balances(&mut connection)
             .await
             .map_err(unavailable)?;
         let name_of = |id: PartyId| {
@@ -623,8 +723,177 @@ impl PgApp {
                     party,
                     name: name_of(party),
                 }),
+                opening_balance: opening_balances
+                    .iter()
+                    .position(|opening| opening.account == account.id)
+                    .map(|index| opening_balances.swap_remove(index)),
                 version: account.version,
             })
+            .collect())
+    }
+
+    /// Records an account's opening balance, recorded by `acting` (S-004, ADR-0028): a
+    /// checkpoint and a transaction against the opening party, written together as one
+    /// fact (ADR-0011, ADR-0015). Only a registered account takes one, and at most one
+    /// non-void (ADR-0015, ADR-0056); it is not dated after today in the household's
+    /// time zone (ADR-0030). Checked under the account's lock (ADR-0051), in this order:
+    /// the balance, the account, the date, an opening balance it has already.
+    pub async fn record_opening_balance(
+        &self,
+        acting: MemberId,
+        command: RecordOpeningBalance,
+    ) -> Result<OpeningBalanceId, RecordOpeningBalanceError> {
+        let mut transaction = self.pool.begin().await.map_err(opening_unavailable)?;
+        let Some(household) = household::household(&mut transaction)
+            .await
+            .map_err(opening_unavailable)?
+        else {
+            return Err(RecordOpeningBalanceError::Unavailable);
+        };
+        let (date, balance) = opening_of(command.starting_point).map_err(|error| match error {
+            MoneyError::NotWholeMinorUnits => RecordOpeningBalanceError::NotWholeMinorUnits,
+            MoneyError::OutOfRange => RecordOpeningBalanceError::AmountOutOfRange,
+        })?;
+        ledger::lock_account(&mut transaction, command.account)
+            .await
+            .map_err(opening_unavailable)?;
+        match ledger::account_kind(&mut transaction, command.account)
+            .await
+            .map_err(opening_unavailable)?
+        {
+            None => return Err(RecordOpeningBalanceError::UnknownAccount),
+            Some(ledger::AccountKind::Implicit { .. }) => {
+                return Err(RecordOpeningBalanceError::ImplicitAccount);
+            }
+            Some(ledger::AccountKind::Registered) => {}
+        }
+        let today = self.today_in(&household.time_zone);
+        let Some(date) = date.filter(|date| *date <= today) else {
+            return Err(RecordOpeningBalanceError::AfterToday { today });
+        };
+        if let Some(existing) = ledger::opening_balance(&mut transaction, command.account)
+            .await
+            .map_err(opening_unavailable)?
+        {
+            return Err(RecordOpeningBalanceError::OpeningBalanceExists {
+                opening_balance: existing.id,
+            });
+        }
+        let id = write_opening_balance(
+            &mut transaction,
+            acting,
+            household.opening_party,
+            command.account,
+            date,
+            balance,
+        )
+        .await
+        .map_err(opening_unavailable)?
+        .ok_or(RecordOpeningBalanceError::Unavailable)?;
+        transaction.commit().await.map_err(opening_unavailable)?;
+        Ok(id)
+    }
+
+    /// The current, non-void opening balance of `account`, if it has one.
+    pub async fn opening_balance(
+        &self,
+        account: AccountId,
+    ) -> Result<Option<OpeningBalance>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        ledger::opening_balance(&mut connection, account)
+            .await
+            .map_err(unavailable)
+    }
+
+    pub async fn transaction(&self, id: TransactionId) -> Result<Option<Transaction>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        ledger::transaction(&mut connection, id)
+            .await
+            .map_err(unavailable)
+    }
+
+    pub async fn checkpoint(&self, id: CheckpointId) -> Result<Option<Checkpoint>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        ledger::checkpoint(&mut connection, id)
+            .await
+            .map_err(unavailable)
+    }
+
+    /// The derived position of `account` at the end of `as_of` (ADR-0014). `None` for a
+    /// registered account that is not tracked then, without an opening balance or before
+    /// its date: unknown, never zero (ADR-0007, ADR-0020). An implicit account needs no
+    /// opening balance (ADR-0013): its position is the sum of its flows. `None` as well
+    /// for an account that does not exist.
+    pub async fn derived_position(
+        &self,
+        account: AccountId,
+        as_of: Date,
+    ) -> Result<Option<Money>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        match ledger::account_kind(&mut connection, account)
+            .await
+            .map_err(unavailable)?
+        {
+            None => return Ok(None),
+            Some(ledger::AccountKind::Registered) => {
+                let opening = ledger::opening_balance(&mut connection, account)
+                    .await
+                    .map_err(unavailable)?;
+                if !opening.is_some_and(|opening| opening.date <= as_of) {
+                    return Ok(None);
+                }
+            }
+            Some(ledger::AccountKind::Implicit { .. }) => {}
+        }
+        let flows = ledger::flows_on(&mut connection, account)
+            .await
+            .map_err(unavailable)?;
+        Ok(Some(iasion_ledger::derived_position(
+            &flows,
+            as_of,
+            Unit::Eur,
+        )))
+    }
+
+    /// The flows of `transaction` that count in in and out, in the order of its flows
+    /// (ADR-0011, ADR-0013). None for a transaction that does not exist or is void.
+    pub async fn in_and_out_flows(
+        &self,
+        transaction: TransactionId,
+    ) -> Result<Vec<FlowId>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let Some(transaction) = ledger::transaction(&mut connection, transaction)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Vec::new());
+        };
+        let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        let mut accounts = Vec::with_capacity(transaction.flows.len());
+        for flow in &transaction.flows {
+            let kind = ledger::account_kind(&mut connection, flow.account)
+                .await
+                .map_err(unavailable)?;
+            accounts.push(match kind {
+                Some(ledger::AccountKind::Implicit { party })
+                    if parties
+                        .iter()
+                        .any(|known| known.id == party && known.kind == PartyKind::System) =>
+                {
+                    FlowAccount::SystemParty
+                }
+                Some(ledger::AccountKind::Implicit { .. }) => FlowAccount::Counterparty,
+                _ => FlowAccount::Household,
+            });
+        }
+        Ok(transaction
+            .flows
+            .iter()
+            .zip(iasion_ledger::counts_in_in_and_out(&accounts))
+            .filter(|(_, counts)| *counts)
+            .map(|(flow, _)| flow.id)
             .collect())
     }
 
@@ -739,9 +1008,76 @@ fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
     RegisterCounterpartyError::Unavailable
 }
 
+/// The date and balance of the opening balance a starting point gives (ADR-0015,
+/// decision 2): the balance at the end of the date, or 0.00 at the end of the day before
+/// a new account opened. The date is `None` for an account opened on the first civil
+/// date: no day before it can be dated, so it is never today or earlier either.
+fn opening_of(starting_point: StartingPoint) -> Result<(Option<Date>, Money), MoneyError> {
+    match starting_point {
+        StartingPoint::ExistingAccount { date, balance } => Ok((Some(date), Money::eur(balance)?)),
+        StartingPoint::NewAccount { opened_on } => {
+            Ok((opened_on.yesterday().ok(), Money::zero(Unit::Eur)))
+        }
+    }
+}
+
+/// Writes `account`'s opening balance: a checkpoint, and a transaction of two flows
+/// against the opening party's implicit account, as one fact (ADR-0011, ADR-0015). The
+/// rules are checked before. `None` if the opening party has no implicit account, which
+/// first setup always creates.
+async fn write_opening_balance(
+    connection: &mut PgConnection,
+    acting: MemberId,
+    opening_party: PartyId,
+    account: AccountId,
+    date: Date,
+    balance: Money,
+) -> sqlx::Result<Option<OpeningBalanceId>> {
+    let Some(opening_account) = ledger::implicit_accounts(connection, opening_party)
+        .await?
+        .first()
+        .map(|account| account.id)
+    else {
+        return Ok(None);
+    };
+    let [on_account, on_opening] = iasion_ledger::opening_flows(account, opening_account, balance);
+    let id = OpeningBalanceId::from_uuid(Uuid::now_v7());
+    ledger::record_opening_balance(
+        connection,
+        ledger::NewOpeningBalance {
+            id,
+            account,
+            date,
+            balance,
+            checkpoint: CheckpointId::from_uuid(Uuid::now_v7()),
+            transaction: TransactionId::from_uuid(Uuid::now_v7()),
+            flows: [
+                (
+                    FlowId::from_uuid(Uuid::now_v7()),
+                    on_account.0,
+                    on_account.1,
+                ),
+                (
+                    FlowId::from_uuid(Uuid::now_v7()),
+                    on_opening.0,
+                    on_opening.1,
+                ),
+            ],
+            recorded_by: acting,
+        },
+    )
+    .await?;
+    Ok(Some(id))
+}
+
 fn account_unavailable(error: sqlx::Error) -> RegisterAccountError {
     unavailable(error);
     RegisterAccountError::Unavailable
+}
+
+fn opening_unavailable(error: sqlx::Error) -> RecordOpeningBalanceError {
+    unavailable(error);
+    RecordOpeningBalanceError::Unavailable
 }
 
 impl Application for PgApp {
@@ -791,5 +1127,13 @@ impl Application for PgApp {
 
     fn accounts(&self) -> BoxFuture<'_, Result<Vec<RegisteredAccount>, Unavailable>> {
         Box::pin(PgApp::accounts(self))
+    }
+
+    fn record_opening_balance(
+        &self,
+        acting: MemberId,
+        command: RecordOpeningBalance,
+    ) -> BoxFuture<'_, Result<OpeningBalanceId, RecordOpeningBalanceError>> {
+        Box::pin(PgApp::record_opening_balance(self, acting, command))
     }
 }

@@ -10,6 +10,7 @@ import type {
   NewAccount,
   NewCounterparty,
   NewMember,
+  NewOpeningBalance,
   Problem,
   Session,
 } from '../api/client'
@@ -160,6 +161,7 @@ export const householdAccounts: Account[] = [
     ],
     institution: { party: exampleBank.id, name: 'Example Bank' },
     units: ['EUR'],
+    opening_balance: { date: '2026-09-30', balance: { amount: '2450.00', unit: 'EUR' } },
   },
   {
     id: '019acb3e-0000-7000-a000-000000000002',
@@ -169,6 +171,7 @@ export const householdAccounts: Account[] = [
     ],
     institution: null,
     units: ['EUR'],
+    opening_balance: null,
   },
 ]
 
@@ -182,11 +185,20 @@ export function accountsProblemHandler(baseUrl: string, body: Problem) {
   return http.get<never, never, Problem>(`${baseUrl}/api/accounts`, () => problem(body))
 }
 
-/** Registering succeeds with the joint account; `received` sees each request body. */
+/**
+ * Registering succeeds with the joint account, which has no opening balance yet;
+ * `received` sees each request body.
+ */
+/**
+ * Registering succeeds and answers the joint current account, with the opening balance
+ * of the starting point sent, if any (S-004). `received` sees each request body.
+ */
 export function registerAccountHandler(baseUrl: string, received?: (body: NewAccount) => void) {
   return http.post<never, NewAccount, Account>(`${baseUrl}/api/accounts`, async ({ request }) => {
-    received?.(await request.json())
-    return HttpResponse.json(householdAccounts[0]!, { status: 201 })
+    const body = await request.json()
+    received?.(body)
+    const opening_balance = body.opening_balance ? openingBalanceOf(body.opening_balance) : null
+    return HttpResponse.json({ ...householdAccounts[0]!, opening_balance }, { status: 201 })
   })
 }
 
@@ -196,4 +208,59 @@ export function registerAccountProblemHandler(baseUrl: string, body: Problem) {
 
 export function registerAccountUnreachableHandler(baseUrl: string) {
   return http.post(`${baseUrl}/api/accounts`, () => HttpResponse.error())
+}
+
+/** The body of `POST /api/accounts/{id}/opening-balance` (S-004, ADR-0015). */
+type OpeningBalanceBody = NewOpeningBalance
+
+/** The day before a date given as YYYY-MM-DD, in the calendar alone. */
+function dayBefore(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`)
+  day.setUTCDate(day.getUTCDate() - 1)
+  return day.toISOString().slice(0, 10)
+}
+
+/**
+ * The opening balance a starting point records: the balance at the end of the date for
+ * an existing account, EUR 0.00 at the end of the day before for a new one (ADR-0015).
+ */
+function openingBalanceOf(body: OpeningBalanceBody): NonNullable<Account['opening_balance']> {
+  return body.starting_point === 'existing_account'
+    ? { date: body.date, balance: body.balance }
+    : { date: dayBefore(body.opened_on), balance: { amount: '0.00', unit: 'EUR' as const } }
+}
+
+const openingBalancePath = (baseUrl: string) => `${baseUrl}/api/accounts/:id/opening-balance`
+
+/**
+ * Recording succeeds and answers the account with the opening balance sent: the balance
+ * at the end of the date for an existing account, EUR 0.00 at the end of the day before
+ * for a new one (ADR-0015). `received` sees each request body and the account's ID.
+ */
+export function recordOpeningBalanceHandler(
+  baseUrl: string,
+  received?: (body: OpeningBalanceBody, account: string) => void,
+) {
+  return http.post<{ id: string }, OpeningBalanceBody, Account>(
+    openingBalancePath(baseUrl),
+    async ({ request, params }) => {
+      const body = await request.json()
+      received?.(body, params.id)
+      const account = householdAccounts.find(({ id }) => id === params.id) ?? householdAccounts[1]!
+      return HttpResponse.json(
+        { ...account, opening_balance: openingBalanceOf(body) },
+        { status: 201 },
+      )
+    },
+  )
+}
+
+export function recordOpeningBalanceProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<{ id: string }, OpeningBalanceBody, Problem>(openingBalancePath(baseUrl), () =>
+    problem(body),
+  )
+}
+
+export function recordOpeningBalanceUnreachableHandler(baseUrl: string) {
+  return http.post(openingBalancePath(baseUrl), () => HttpResponse.error())
 }
