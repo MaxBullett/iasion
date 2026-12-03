@@ -6,7 +6,7 @@ name: iasion
 
 services:
   db:
-    image: postgres:18.7
+    image: postgres:19.0
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env (see .env.example)}
       IASION_DB_OWNER_PASSWORD: ${IASION_DB_OWNER_PASSWORD:?set it in .env (see .env.example)}
