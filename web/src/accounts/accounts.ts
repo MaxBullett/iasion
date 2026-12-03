@@ -149,9 +149,12 @@ export async function loadAccounts(client: ApiClient): Promise<AccountsResult> {
   }
 }
 
-/** The shares to send, or `null` if one entered cannot be read. */
+/**
+ * The shares to send, or `null` if one entered cannot be read. A sole owner owns the
+ * whole account, whatever was entered while there were more (S-003).
+ */
 function shares(form: RegisterAccountForm): Fraction[] | null {
-  if (form.split === 'equal') return equalShares(form.owners.length)
+  if (form.split === 'equal' || form.owners.length === 1) return equalShares(form.owners.length)
   const parsed = form.owners.map((owner) => parseShare(owner.share))
   return parsed.every((share) => share !== null) ? (parsed as Fraction[]) : null
 }
