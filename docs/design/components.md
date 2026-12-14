@@ -17,7 +17,7 @@ is built with the first story that needs it, following its section here.
 | Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
 | Pill | `UiPill` |
-| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Date field, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
@@ -327,6 +327,94 @@ Don't:
 - Use it for two to five fixed options; that is a toggle group.
 - Put a placeholder in the field instead of the label.
 
+## Date field
+
+A date field takes a date, or an interval of dates, as typed text and shows how it
+reads it, with a calendar beside it for the dates near today. It is a field
+([ADR-0057](../adr/0057-date-field.md)).
+
+Use:
+
+- Every date and interval of dates a person enters; never `<input type="date">`.
+- A text input, `control-lg` tall, the label above and at most one message below, as on
+  a field.
+- While typing, the reading below in `ink-2`: "Wed 30 Sep 2026", or "Thu 1 Oct – Sat
+  31 Oct 2026 · 31 days" for an interval. It sits where a message goes; a message
+  replaces it.
+- On leaving the field or on Enter, the text becomes the reading ("Tue 15 Dec 2026")
+  and the reading below goes. Today and yesterday also show "Today" or "Yesterday" as a
+  suffix.
+- A latest date: today, unless the field allows later ("Opened on" allows tomorrow).
+  It decides what a missing year means and which calendar days are disabled; rejecting
+  a later date is the API's answer.
+- Where a flow is entered, today as the default (patterns.md, Entering data).
+
+It reads (English, any case; a name may be shortened to its first three letters or
+more: "sep", "sept", "september"):
+
+- **Numbers, day first:** "30.9", "30/9", "30-9", "30 9", "01.09", with any of these
+  separators and no leading zeros needed. "30.9.25" and "30.9.2025" with a year. A
+  four-digit year in front is ISO: "2026-09-30".
+- **Names:** a day and a month name in either order, with or without a year: "30 sep",
+  "sep 30", "30 september 2025", "30 sep 25". Beside a month name, one or two digits
+  are the day and four the year; with two numbers, the first is the day.
+- **Words:** "today", "yesterday", "tomorrow" (only where the latest date allows it),
+  and a weekday name: "fri", "friday".
+- **A missing year** (and a two-digit year, and a weekday) means the latest matching
+  date on or before the latest date: on Tue 15 Dec 2026, "30.12" is 30 Dec 2025, "fri"
+  is Fri 11 Dec, "tue" is today and "1.1.99" is 1 Jan 1999.
+- **Intervals,** in an interval field only: a month ("oct", "oct 2025") is the whole
+  month; a year alone ("2025") the whole year; two dates joined by "to", "–" or a
+  hyphen with spaces around it ("1.10 to 15.10", "1.10 - 15.10") a start and an end;
+  one date is one day. Either end takes what it leaves out from the other: "1 to 15
+  oct", "1.10 to 15". Both ends count.
+
+It rejects, saying what to type instead:
+
+- What it cannot read: "Can't read “xyz” as a date. Try 30.9 or 30 Sep."
+- A date that does not exist: "September has 30 days." Never rolled over to 1 Oct.
+- "last" before a weekday: "Type just the weekday: fri."
+- A month without a day in a date field: "Add a day, e.g. 30 Sep."
+- An interval that ends before it starts: "It ends before it starts."
+- The month still running, as a whole month: "December isn't over yet: 1 Dec to 15 Dec,
+  or Dec 2025?", both offered as buttons that fill the field.
+
+The calendar:
+
+- Opened by an icon button at the end of the field ("Choose date", "Choose dates"),
+  never on focus; below the field, the field's width on phone.
+- Opens on the month of the field's value, or of today; today and the chosen date or
+  interval are marked; days after the latest date are shown, disabled.
+- Previous and next month buttons and the month and year as its title; no year
+  control.
+- Weeks start on Monday.
+- Choosing a day writes it into the field and closes the calendar. An interval: the
+  first day chosen is the start and the second the end, with the range shown as the
+  pointer moves; a second day before the start becomes the new start.
+
+Provide:
+
+- The field: a labelled text input with `aria-describedby` on the reading or message,
+  and `aria-invalid="true"` when rejected.
+- The calendar: the WAI-ARIA Authoring Practices date picker dialog. A dialog labelled
+  by its month and year, holding a grid of days. The arrow keys move by day and week,
+  Home and End to the start and end of the week, Page Up and Page Down by month, Shift
+  with them by year; Enter or Space chooses; Escape closes; focus goes back to the
+  button.
+- The grammar as a plain TypeScript module, from text and a latest date to a date, an
+  interval or a reason, unit- and property-tested (e.g. every date's reading reads back
+  as the same date).
+
+Don't:
+
+- Step the value: no buttons, arrow keys or scroll wheel that add or take away a day,
+  month or year in the field. Moving through dates is the view Stepper's job. (The
+  calendar's keys move the focus between days, not the value.)
+- Open the calendar on focus, or let it take the place of typing.
+- Guess past what was typed: no rollover, no "last Friday", no silent choice for the
+  running month.
+- Treat the calendar as a Dialog: it is part of the field and may open inside one.
+
 ## Dialog
 
 A dialog is a short task on top of a view that leaves what was entered beneath it as
@@ -387,8 +475,8 @@ for bigger jumps.
 
 Use:
 
-- As-of date: previous day, the date as a button that opens a date picker, next day,
-  then "Today".
+- As-of date: previous day, the date as a button that opens the date field's calendar,
+  next day, then "Today".
 - Period: previous, the period name, next. The length (month, quarter, year) is a
   Segmented control beside it.
 - On phone the date button takes the remaining width and every button is `control-lg`.
