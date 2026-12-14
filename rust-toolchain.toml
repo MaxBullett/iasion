@@ -1,4 +1,4 @@
 # Pinned in the walking skeleton (ADR-0034, decision 11). Update in a change of its own.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

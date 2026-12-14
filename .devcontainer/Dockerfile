@@ -1,6 +1,6 @@
 # Toolchain of the devcontainer (ADR-0038). Versions match rust-toolchain.toml and the
 # hooks (ADR-0041); update them together.
-FROM rust:1.100.0
+FROM rust:1.100.1
 
 RUN rustup component add rustfmt clippy
 
