@@ -3,7 +3,7 @@
 # The versions match .node-version, web/package.json and rust-toolchain.toml; the base
 # images are pinned by digest too, which Dependabot updates with the tag (ADR-0039).
 
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 # Node no longer ships corepack; pnpm at the version web/package.json pins (ADR-0043).
 ARG PNPM_VERSION=12.23.0
 RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
@@ -17,7 +17,7 @@ RUN pnpm run build
 # dependencies needs. Its content changes only with a manifest or the lockfile, so the
 # layer below that compiles the dependencies stays cached while only code changes.
 # The crates are the workspace members of Cargo.toml.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS manifests
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS manifests
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
@@ -33,9 +33,9 @@ RUN mkdir /manifests && cp Cargo.toml Cargo.lock /manifests/ \
     done
 
 # Debian 13, like the runtime image below.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS server
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS server
 # The toolchain of rust-toolchain.toml, without the components it lists for development.
-ENV RUSTUP_TOOLCHAIN=1.100.0
+ENV RUSTUP_TOOLCHAIN=1.100.1
 WORKDIR /src
 COPY --from=manifests /manifests ./
 # xtask too, which writes the license notices below; it runs in the dev profile, as
@@ -54,7 +54,7 @@ RUN cargo build --release --locked --package iasion-server \
 # The license notices of the crates compiled into it (ADR-0054, decision 4).
 RUN cargo xtask notices /notices/server.txt
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=server /iasion /iasion
 COPY --from=web /src/web/dist /app/web
 COPY --from=server /notices/server.txt /app/web/licenses/server.txt
