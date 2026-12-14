@@ -358,8 +358,9 @@ more: "sep", "sept", "september"):
 - **Names:** a day and a month name in either order, with or without a year: "30 sep",
   "sep 30", "30 september 2025", "30 sep 25". Beside a month name, one or two digits
   are the day and four the year; with two numbers, the first is the day.
-- **Words:** "today", "yesterday", "tomorrow" (only where the latest date allows it),
-  and a weekday name: "fri", "friday".
+- **Words:** "today", "yesterday", "tomorrow", and a weekday name: "fri", "friday". A
+  weekday before a date is checked against it, never used to pick another date:
+  "Tue 15 Dec 2026".
 - **A missing year** (and a two-digit year, and a weekday) means the latest matching
   date on or before the latest date: on Tue 15 Dec 2026, "30.12" is 30 Dec 2025, "fri"
   is Fri 11 Dec, "tue" is today and "1.1.99" is 1 Jan 1999.
@@ -367,17 +368,29 @@ more: "sep", "sept", "september"):
   month; a year alone ("2025") the whole year; two dates joined by "to", "–" or a
   hyphen with spaces around it ("1.10 to 15.10", "1.10 - 15.10") a start and an end;
   one date is one day. Either end takes what it leaves out from the other: "1 to 15
-  oct", "1.10 to 15". Both ends count.
+  oct", "1.10 to 15"; a start without a year is its latest occurrence on or before the
+  end, so "1.12 to 15.1" crosses the new year. A month as the start is its first day
+  and as the end its last: "sep to nov". Both ends count.
 
 It rejects, saying what to type instead:
 
-- What it cannot read: "Can't read “xyz” as a date. Try 30.9 or 30 Sep."
-- A date that does not exist: "September has 30 days." Never rolled over to 1 Oct.
+- Nothing typed, on saving: "Enter a date."
+- What it cannot read, a day alone ("15") included: "Can't read “xyz” as a date. Try
+  30.9 or 30 Sep."
+- A date that does not exist: "September has 30 days.", "February 2025 has 28 days.",
+  "February has 28 or 29 days." without a year. Never rolled over to 1 Oct. Beyond any
+  month: "No month has 32 days.", "Days start at 1.", "There are only 12 months.",
+  "Months start at 1."
+- A weekday that does not match the date: "15 Dec 2026 is a Tuesday."
 - "last" before a weekday: "Type just the weekday: fri."
-- A month without a day in a date field: "Add a day, e.g. 30 Sep."
+- A month or a year without a day in a date field: "Add a day, e.g. 15 Sep." and "Add
+  a day and month, e.g. 30 Sep 2025."
+- Two dates in a date field: "Enter one date, not two."
 - An interval that ends before it starts: "It ends before it starts."
 - The month still running, as a whole month: "December isn't over yet: 1 Dec to 15 Dec,
-  or Dec 2025?", both offered as buttons that fill the field.
+  or Dec 2025?", both offered as buttons that fill the field. With its year typed, only
+  the first ("December 2026 isn't over yet: 1 Dec to 15 Dec?"); the year still running
+  likewise ("2026 isn't over yet: 1 Jan to 15 Dec?").
 
 The calendar:
 
@@ -386,7 +399,7 @@ The calendar:
 - Opens on the month of the field's value, or of today; today and the chosen date or
   interval are marked; days after the latest date are shown, disabled.
 - Previous and next month buttons and the month and year as its title; no year
-  control.
+  control. "Next month" is disabled when that month starts after the latest date.
 - Weeks start on Monday.
 - Choosing a day writes it into the field and closes the calendar. An interval: the
   first day chosen is the start and the second the end, with the range shown as the
@@ -397,7 +410,9 @@ Provide:
 - The field: a labelled text input with `aria-describedby` on the reading or message,
   and `aria-invalid="true"` when rejected.
 - The calendar: the WAI-ARIA Authoring Practices date picker dialog. A dialog labelled
-  by its month and year, holding a grid of days. The arrow keys move by day and week,
+  by its month and year, holding a grid of days, each named by its reading ("Tue 15 Dec
+  2026"), today with `aria-current="date"`, the chosen day `aria-selected`, later days
+  `aria-disabled`. The arrow keys move by day and week,
   Home and End to the start and end of the week, Page Up and Page Down by month, Shift
   with them by year; Enter or Space chooses; Escape closes; focus goes back to the
   button.
