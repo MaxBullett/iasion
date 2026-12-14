@@ -67,6 +67,8 @@ Three levels, decided by the backend and shown where the input is:
 - Ask only what applies: a question whose answer is already settled is not shown,
   e.g. the ownership shares of an account with one owner. It appears once it matters.
 - Defaults: today's date, the account used last, the sign that fits the kind of flow.
+- Dates are typed into a date field that reads "30.9", "30 Sep" or "yesterday" and
+  shows what it read; a calendar beside it covers the dates near today.
 - Amount fields right-align, use tabular figures and the number pad on phone
   (`inputmode="decimal"`), and show the currency as a suffix.
 - Desktop: everything reachable by keyboard; Enter saves, Escape closes.
