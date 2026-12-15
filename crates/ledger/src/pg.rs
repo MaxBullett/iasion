@@ -94,50 +94,16 @@ pub async fn record_opening_balance(
 ) -> sqlx::Result<()> {
     let recorded_by = new.recorded_by.party().as_uuid();
     let date = jiff_sqlx::Date::from(new.date);
-    sqlx::query!(
-        "INSERT INTO ledger.transactions (id) VALUES ($1)",
-        new.transaction.as_uuid()
+    insert_transaction(
+        connection,
+        NewTransaction {
+            id: new.transaction,
+            date: new.date,
+            note: None,
+            flows: &new.flows,
+            recorded_by: new.recorded_by,
+        },
     )
-    .execute(&mut *connection)
-    .await?;
-    sqlx::query!(
-        "INSERT INTO ledger.transaction_versions
-             (transaction_id, version, recorded_by, valid_first, valid_last)
-         VALUES ($1, 1, $2, $3, $3)",
-        new.transaction.as_uuid(),
-        recorded_by,
-        date as _
-    )
-    .execute(&mut *connection)
-    .await?;
-    let ids: Vec<Uuid> = new.flows.iter().map(|(id, _, _)| id.as_uuid()).collect();
-    let accounts: Vec<Uuid> = new
-        .flows
-        .iter()
-        .map(|(_, account, _)| account.as_uuid())
-        .collect();
-    let amounts: Vec<Decimal> = new
-        .flows
-        .iter()
-        .map(|(_, _, money)| money.amount())
-        .collect();
-    let units: Vec<String> = new
-        .flows
-        .iter()
-        .map(|(_, _, money)| money.unit().code().to_owned())
-        .collect();
-    sqlx::query!(
-        "INSERT INTO ledger.flows (transaction_id, version, flow_id, account_id, amount, unit)
-         SELECT $1, 1, flow_id, account_id, amount, unit
-         FROM UNNEST($2::uuid[], $3::uuid[], $4::numeric[], $5::text[])
-             AS f (flow_id, account_id, amount, unit)",
-        new.transaction.as_uuid(),
-        &ids,
-        &accounts,
-        &amounts,
-        &units
-    )
-    .execute(&mut *connection)
     .await?;
     sqlx::query!(
         "INSERT INTO ledger.checkpoints (id, account_id) VALUES ($1, $2)",
@@ -173,6 +139,82 @@ pub async fn record_opening_balance(
          VALUES ($1, 1, $2)",
         new.id.as_uuid(),
         recorded_by
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// What recording a transaction writes: its first version, dated `date`, with its flows
+/// and its note, recorded by `recorded_by` at the time of the command's transaction
+/// (ADR-0028, ADR-0033, decision 10). The caller checks the invariants: the flows net
+/// to zero (`check_flows`), their dates (`check_flow_date`), and the note is trimmed
+/// and not empty (ADR-0061, decision 7).
+pub struct NewTransaction<'a> {
+    pub id: TransactionId,
+    pub date: Date,
+    pub note: Option<&'a str>,
+    /// Each flow with its ID, in the order given; their IDs keep it (UUIDv7).
+    pub flows: &'a [(FlowId, AccountId, Money)],
+    pub recorded_by: MemberId,
+}
+
+/// Records a transaction (S-005): a first version of one date, and its flows.
+pub async fn record_transaction(
+    connection: &mut PgConnection,
+    new: NewTransaction<'_>,
+) -> sqlx::Result<()> {
+    insert_transaction(connection, new).await
+}
+
+async fn insert_transaction(
+    connection: &mut PgConnection,
+    new: NewTransaction<'_>,
+) -> sqlx::Result<()> {
+    let date = jiff_sqlx::Date::from(new.date);
+    sqlx::query!(
+        "INSERT INTO ledger.transactions (id) VALUES ($1)",
+        new.id.as_uuid()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO ledger.transaction_versions
+             (transaction_id, version, recorded_by, valid_first, valid_last, note)
+         VALUES ($1, 1, $2, $3, $3, $4)",
+        new.id.as_uuid(),
+        new.recorded_by.party().as_uuid(),
+        date as _,
+        new.note
+    )
+    .execute(&mut *connection)
+    .await?;
+    let ids: Vec<Uuid> = new.flows.iter().map(|(id, _, _)| id.as_uuid()).collect();
+    let accounts: Vec<Uuid> = new
+        .flows
+        .iter()
+        .map(|(_, account, _)| account.as_uuid())
+        .collect();
+    let amounts: Vec<Decimal> = new
+        .flows
+        .iter()
+        .map(|(_, _, money)| money.amount())
+        .collect();
+    let units: Vec<String> = new
+        .flows
+        .iter()
+        .map(|(_, _, money)| money.unit().code().to_owned())
+        .collect();
+    sqlx::query!(
+        "INSERT INTO ledger.flows (transaction_id, version, flow_id, account_id, amount, unit)
+         SELECT $1, 1, flow_id, account_id, amount, unit
+         FROM UNNEST($2::uuid[], $3::uuid[], $4::numeric[], $5::text[])
+             AS f (flow_id, account_id, amount, unit)",
+        new.id.as_uuid(),
+        &ids,
+        &accounts,
+        &amounts,
+        &units
     )
     .execute(connection)
     .await?;
@@ -321,10 +363,11 @@ pub async fn transaction(
                   current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
                   current.recorded_by AS "recorded_by!",
                   current.valid_first AS "valid_first!: jiff_sqlx::Date",
+                  current.note AS "note?",
                   f.flow_id, f.account_id, f.amount, f.unit
            FROM ledger.transactions t
            JOIN LATERAL (
-               SELECT version, recorded_at, recorded_by, voids, valid_first
+               SELECT version, recorded_at, recorded_by, voids, valid_first, note
                FROM ledger.transaction_versions v
                WHERE v.transaction_id = t.id
                ORDER BY v.version DESC LIMIT 1
@@ -342,6 +385,7 @@ pub async fn transaction(
     };
     let version = version(first.version, first.recorded_at, first.recorded_by)?;
     let valid_time = ValidTime::Date(first.valid_first.to_jiff());
+    let note = first.note.clone();
     let flows = rows
         .into_iter()
         .map(|row| {
@@ -356,6 +400,7 @@ pub async fn transaction(
         id,
         valid_time,
         flows,
+        note,
         version,
     }))
 }
@@ -567,6 +612,36 @@ pub async fn registered_accounts(connection: &mut PgConnection) -> sqlx::Result<
     .fetch_all(connection)
     .await?;
     accounts(rows)
+}
+
+/// The current, non-void account `id`, registered or implicit, if there is one.
+pub async fn account(
+    connection: &mut PgConnection,
+    id: AccountId,
+) -> sqlx::Result<Option<Account>> {
+    let rows = sqlx::query_as!(
+        AccountRow,
+        r#"SELECT a.id, current.version AS "version!", current.name AS "name?",
+                  current.institution AS "institution?",
+                  current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
+                  current.recorded_by AS "recorded_by!",
+                  o.party, o.numerator, o.denominator
+           FROM ledger.accounts a
+           JOIN LATERAL (
+               SELECT version, recorded_at, recorded_by, voids, name, institution
+               FROM ledger.account_versions v
+               WHERE v.account_id = a.id
+               ORDER BY v.version DESC LIMIT 1
+           ) current ON NOT current.voids
+           JOIN ledger.account_owners o
+             ON o.account_id = a.id AND o.version = current.version
+           WHERE a.id = $1
+           ORDER BY o.party"#,
+        id.as_uuid()
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(accounts(rows)?.into_iter().next())
 }
 
 /// One owner of an account's current version, with the version.

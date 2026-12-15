@@ -177,12 +177,14 @@ pub struct Flow {
     pub amount: Money,
 }
 
-/// A transaction as currently known: flows that net to zero per unit (ADR-0013).
+/// A transaction as currently known: flows that net to zero per unit (ADR-0013), and an
+/// optional note, stored trimmed and never empty (ADR-0061, decision 7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transaction {
     pub id: TransactionId,
     pub valid_time: ValidTime,
     pub flows: Vec<Flow>,
+    pub note: Option<String>,
     pub version: Version,
 }
 
@@ -242,6 +244,69 @@ pub fn opening_flows(
     balance: Money,
 ) -> [(AccountId, Money); 2] {
     [(account, balance), (opening_account, balance.negated())]
+}
+
+/// The flows of money in (S-005, ADR-0061, decision 4): the amount on the household
+/// account, its opposite on the counterparty's implicit account (ADR-0013).
+pub fn money_in_flows(
+    account: AccountId,
+    counterparty_account: AccountId,
+    amount: Money,
+) -> [(AccountId, Money); 2] {
+    [(account, amount), (counterparty_account, amount.negated())]
+}
+
+/// Why an amount entered is not one a flow is recorded with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AmountError {
+    /// No flow of zero is recorded (ADR-0030).
+    Zero,
+    /// The direction comes from what is recorded, never from a sign (ADR-0060,
+    /// decision 3; ADR-0061, decision 3).
+    Negative,
+}
+
+/// The amount entered for what is recorded has no sign and is more than zero.
+pub fn check_amount(amount: &Money) -> Result<(), AmountError> {
+    if amount.amount().is_zero() {
+        Err(AmountError::Zero)
+    } else if amount.amount().is_sign_negative() {
+        Err(AmountError::Negative)
+    } else {
+        Ok(())
+    }
+}
+
+/// Why a date is not one a flow on a registered account may have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowDateError {
+    /// The account has no opening balance, so it takes no flow (ADR-0015).
+    NotTracked,
+    /// The date is on or before the account's opening balance, an end-of-day balance
+    /// (ADR-0014).
+    OnOrBeforeOpeningBalance { opening_balance: Date },
+    /// No fact is dated after today (ADR-0030).
+    AfterToday { today: Date },
+}
+
+/// The dates a flow on a registered account may have: after the date of its opening
+/// balance, if it has one, and not after `today`, checked in that order (ADR-0014,
+/// ADR-0015, ADR-0030).
+pub fn check_flow_date(
+    date: Date,
+    opening_balance: Option<Date>,
+    today: Date,
+) -> Result<(), FlowDateError> {
+    let Some(opening_balance) = opening_balance else {
+        return Err(FlowDateError::NotTracked);
+    };
+    if date <= opening_balance {
+        return Err(FlowDateError::OnOrBeforeOpeningBalance { opening_balance });
+    }
+    if date > today {
+        return Err(FlowDateError::AfterToday { today });
+    }
+    Ok(())
 }
 
 /// Whose account a flow is on, as far as in and out goes (ADR-0011, ADR-0013, ADR-0056).

@@ -90,6 +90,23 @@ pub const UNKNOWN_PARTY: &str = "/problems/unknown-party";
 /// 422: a party is an account's owner more than once. Names it in `parties`.
 pub const DUPLICATE_OWNER: &str = "/problems/duplicate-owner";
 
+/// 422: no current account has the ID a body names (ADR-0061). Names it in `accounts`.
+pub const UNKNOWN_ACCOUNT: &str = "/problems/unknown-account";
+
+/// 422: the party named as the counterparty is a member or a system party (ADR-0061,
+/// decision 2). Names it in `parties`.
+pub const NOT_A_COUNTERPARTY: &str = "/problems/not-a-counterparty";
+
+/// 422: the account has no opening balance, so it takes no flow (ADR-0015).
+pub const NOT_TRACKED: &str = "/problems/not-tracked";
+
+/// 422: a flow dated on or before the account's opening balance (ADR-0014). Names that
+/// date in `opening_balance_date`.
+pub const BEFORE_OPENING_BALANCE: &str = "/problems/before-opening-balance";
+
+/// 422: an amount of zero (ADR-0030).
+pub const ZERO_AMOUNT: &str = "/problems/zero-amount";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
@@ -117,6 +134,11 @@ pub(crate) struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(format = Date)]
     today: Option<String>,
+    /// `before-opening-balance` only: the date of the account's opening balance,
+    /// `YYYY-MM-DD`; the first date a flow may have is the day after (ADR-0014).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(format = Date)]
+    opening_balance_date: Option<String>,
 }
 
 /// The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53.
@@ -179,11 +201,21 @@ pub enum ProblemType {
     UnknownParty,
     #[serde(rename = "/problems/duplicate-owner")]
     DuplicateOwner,
+    #[serde(rename = "/problems/unknown-account")]
+    UnknownAccount,
+    #[serde(rename = "/problems/not-a-counterparty")]
+    NotACounterparty,
+    #[serde(rename = "/problems/not-tracked")]
+    NotTracked,
+    #[serde(rename = "/problems/before-opening-balance")]
+    BeforeOpeningBalance,
+    #[serde(rename = "/problems/zero-amount")]
+    ZeroAmount,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 24] = [
+    pub const ALL: [ProblemType; 29] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -208,6 +240,11 @@ impl ProblemType {
         Self::AmountOutOfRange,
         Self::UnknownParty,
         Self::DuplicateOwner,
+        Self::UnknownAccount,
+        Self::NotACounterparty,
+        Self::NotTracked,
+        Self::BeforeOpeningBalance,
+        Self::ZeroAmount,
     ];
 
     /// The type's URI, as its constant above.
@@ -237,6 +274,11 @@ impl ProblemType {
             Self::AmountOutOfRange => AMOUNT_OUT_OF_RANGE,
             Self::UnknownParty => UNKNOWN_PARTY,
             Self::DuplicateOwner => DUPLICATE_OWNER,
+            Self::UnknownAccount => UNKNOWN_ACCOUNT,
+            Self::NotACounterparty => NOT_A_COUNTERPARTY,
+            Self::NotTracked => NOT_TRACKED,
+            Self::BeforeOpeningBalance => BEFORE_OPENING_BALANCE,
+            Self::ZeroAmount => ZERO_AMOUNT,
         }
     }
 }
@@ -335,6 +377,31 @@ pub(crate) fn after_today(today: String) -> axum::response::Response {
     })
 }
 
+/// 422 `unknown-account`, naming the account ID the request gave.
+pub(crate) fn unknown_account(account: String) -> axum::response::Response {
+    send(Problem {
+        accounts: Some(vec![account]),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemType::UnknownAccount,
+            "No account has this ID",
+        )
+    })
+}
+
+/// 422 `before-opening-balance`, naming the date of the account's opening balance
+/// (ADR-0014).
+pub(crate) fn before_opening_balance(date: String) -> axum::response::Response {
+    send(Problem {
+        opening_balance_date: Some(date),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemType::BeforeOpeningBalance,
+            "The date is not after the account's opening balance",
+        )
+    })
+}
+
 fn problem(
     status: axum::http::StatusCode,
     problem_type: ProblemType,
@@ -349,6 +416,7 @@ fn problem(
         sum: None,
         opening_balance: None,
         today: None,
+        opening_balance_date: None,
     }
 }
 

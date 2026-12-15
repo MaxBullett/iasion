@@ -132,6 +132,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["record_transaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -185,6 +201,26 @@ export interface components {
         FirstSetupDone: {
             /** @description The first member, mapped to the email that ran first setup. */
             member: components["schemas"]["MemberRef"];
+        };
+        /**
+         * @description The account a flow is on: a registered account by its name, an implicit account by
+         *     its party (ADR-0055: implicit accounts have no name).
+         */
+        FlowAccount: {
+            id: string;
+            /** @enum {string} */
+            kind: "registered";
+            name: string;
+        } | {
+            id: string;
+            /** @enum {string} */
+            kind: "implicit";
+            party: components["schemas"]["FlowParty"];
+        };
+        FlowParty: {
+            id: string;
+            /** @description `null` for a system party (ADR-0048). */
+            name: string | null;
         };
         /** @description A member of the household. */
         Member: {
@@ -263,6 +299,25 @@ export interface components {
             share: components["schemas"]["Share"];
         };
         /**
+         * @description What the flow form records (ADR-0061, decision 1). `money_out` comes with S-006 and
+         *     `transfer` with S-007. The client sends no flows: the backend builds them
+         *     (decision 4).
+         */
+        NewTransaction: {
+            account: string;
+            amount: components["schemas"]["Money"];
+            counterparty: string;
+            /** Format: date */
+            date: string;
+            /**
+             * @description Optional; stored trimmed, and one that is empty after trimming is none
+             *     (decision 7).
+             */
+            note?: string | null;
+            /** @enum {string} */
+            recording: "money_in";
+        };
+        /**
          * @description What sort of party it is.
          * @enum {string}
          */
@@ -273,6 +328,12 @@ export interface components {
             accounts?: string[] | null;
             /** @description `opening-balance-exists` only: the opening balance the account has. */
             opening_balance?: string | null;
+            /**
+             * Format: date
+             * @description `before-opening-balance` only: the date of the account's opening balance,
+             *     `YYYY-MM-DD`; the first date a flow may have is the day after (ADR-0014).
+             */
+            opening_balance_date?: string | null;
             /**
              * @description `same-name` for a party: the parties that have the name (ADR-0048). The
              *     problems about one party of an account: that party.
@@ -297,7 +358,7 @@ export interface components {
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount";
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
@@ -338,6 +399,48 @@ export interface components {
         Sum: {
             denominator: number;
             numerator: number;
+        };
+        /**
+         * @description A recorded transaction (ADR-0061, decision 5): what the status line names and what a
+         *     correction refers to (ADR-0031).
+         */
+        Transaction: {
+            /** @description In the order of the transaction's flows; they net to zero (ADR-0013). */
+            flows: components["schemas"]["TransactionFlow"][];
+            id: string;
+            /** @description `null` without a note. */
+            note: string | null;
+            valid_time: components["schemas"]["TransactionValidTime"];
+            version: components["schemas"]["TransactionVersion"];
+        };
+        TransactionFlow: {
+            account: components["schemas"]["FlowAccount"];
+            /** @description Signed: positive increases the account's position (ADR-0013). */
+            amount: components["schemas"]["Money"];
+            id: string;
+        };
+        /**
+         * @description A civil date, `YYYY-MM-DD` (ADR-0014). Intervals for aggregate flows come with
+         *     S-006.
+         */
+        TransactionValidTime: {
+            /** Format: date */
+            date: string;
+        };
+        /** @description One version of a fact (ADR-0010, ADR-0028). */
+        TransactionVersion: {
+            /**
+             * Format: int32
+             * @description 1 for the first version.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When it was recorded, an RFC 3339 instant in UTC.
+             */
+            recorded_at: string;
+            /** @description The member who recorded it. */
+            recorded_by: string;
         };
         /**
          * @description The units of R1: EUR only.
@@ -825,6 +928,66 @@ export interface operations {
                 };
             };
             /** @description No Access keys, or no database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    record_transaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTransaction"];
+            };
+        };
+        responses: {
+            /** @description The transaction recorded, with its flows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            /** @description Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD` or an ID that is not one (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); a date on or before it (`before-opening-balance`, naming `opening_balance_date`) or after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
             503: {
                 headers: {
                     [name: string]: unknown;
