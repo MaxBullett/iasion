@@ -67,3 +67,4 @@ supersedes the old one and update the old one's status.
 | [0057](0057-date-field.md) | Dates are typed into a field that reads them, with a calendar for near dates | Accepted |
 | [0058](0058-date-field-after-review.md) | The date field picks months and years, uses the system picker on touch, and an account opens today at the latest | Accepted |
 | [0059](0059-flow-form-resets-after-save.md) | Flows are recorded in a form that stays after a save and resets for the next entry | Accepted |
+| [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted |

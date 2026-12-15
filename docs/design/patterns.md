@@ -66,7 +66,9 @@ Three levels, decided by the backend and shown where the input is:
 
 - Ask only what applies: a question whose answer is already settled is not shown,
   e.g. the ownership shares of an account with one owner. It appears once it matters.
-- Defaults: today's date, the account used last, the sign that fits the kind of flow.
+- Defaults: today's date, the account used last. Amounts are entered without a sign;
+  the direction comes from what is recorded: money in, money out or a transfer, chosen
+  in one form (ADR-0060).
 - Dates are typed into a date field that reads "30.9", "30 Sep" or "yesterday" and
   shows what it read; a calendar beside it covers the dates near today.
 - Amount fields right-align, use tabular figures and the number pad on phone
