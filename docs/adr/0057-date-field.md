@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-15
 - Related: ADR-0009, ADR-0014, ADR-0030
+- Refined by: ADR-0058
 
 ## Context
 

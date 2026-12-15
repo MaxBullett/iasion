@@ -193,6 +193,8 @@ Acceptance criteria:
 - Given a new account opened on 2026-10-15, when I start tracking it from its opening
   day, then an opening balance of EUR 0.00 is recorded for the end of 2026-10-14
   (ADR-0015).
+- Given today is 2026-12-15, when I start tracking a new account from its opening day
+  2026-12-16, then it is rejected: an account opens today at the latest (ADR-0058).
 - Given an account without an opening balance, when I view the accounts, then it is
   shown as having no starting point, not as zero, with a way to record one.
 - Given I am registering an account, then I am asked when to start tracking it: from
