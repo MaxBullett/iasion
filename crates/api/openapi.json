@@ -886,7 +886,7 @@
           },
           {
             "type": "object",
-            "description": "A new account, opened on `opened_on`: 0.00 at the end of the day before.",
+            "description": "A new account, opened on `opened_on`: 0.00 at the end of the day before. It opens\ntoday at the latest (ADR-0058).",
             "required": [
               "opened_on",
               "starting_point"

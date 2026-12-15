@@ -82,7 +82,8 @@ pub(crate) enum NewOpeningBalance {
         date: String,
         balance: Money,
     },
-    /// A new account, opened on `opened_on`: 0.00 at the end of the day before.
+    /// A new account, opened on `opened_on`: 0.00 at the end of the day before. It opens
+    /// today at the latest (ADR-0058).
     NewAccount {
         #[schema(format = Date)]
         opened_on: String,

@@ -64,8 +64,8 @@ export type StartingPointRefusal = { kind: 'invalid'; field: StartingPointField;
 /**
  * What was entered as the form sends it: a starting point with its dates read
  * (ADR-0057), later, no answer yet, or the date field that cannot be read. `today` is
- * the household's, `YYYY-MM-DD`; "Opened on" may be tomorrow (ADR-0015), so it reads
- * up to then.
+ * the household's, `YYYY-MM-DD`, and both dates read up to it: an account opens today
+ * at the latest (ADR-0058, decision 5).
  */
 export function startTracking(
   entry: StartTrackingEntry,
@@ -78,7 +78,7 @@ export function startTracking(
       return { startingPoint: 'existing', date, balance: entry.balance }
     }
     case 'opening-day': {
-      const openedOn = readDateField(entry.openedOn, dayAfter(today), today)
+      const openedOn = readDateField(entry.openedOn, today, today)
       if (typeof openedOn !== 'string') {
         return { kind: 'invalid', field: 'openedOn', message: openedOn.message }
       }
@@ -149,13 +149,6 @@ export function amountText(amount: string): string {
   const [whole = '0', fraction = ''] = (negative ? amount.slice(1) : amount).split('.')
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `${negative ? '-' : ''}${grouped}.${fraction.padEnd(2, '0')}`
-}
-
-/** The civil date after `date`, both `YYYY-MM-DD`: the latest day a new account may open. */
-export function dayAfter(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`)
-  day.setUTCDate(day.getUTCDate() + 1)
-  return day.toISOString().slice(0, 10)
 }
 
 /** "Opening balance EUR 2,450.00 at the end of 30 Sep 2026", or `null` without one. */
@@ -327,7 +320,7 @@ function startingPointRefusal(
     case '/problems/after-today':
       return form.startingPoint === 'existing'
         ? { kind: 'invalid', field: 'date', message: 'Choose today or an earlier date.' }
-        : { kind: 'invalid', field: 'openedOn', message: 'Choose tomorrow or an earlier date.' }
+        : { kind: 'invalid', field: 'openedOn', message: 'Choose today or an earlier date.' }
   }
   return null
 }

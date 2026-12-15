@@ -136,13 +136,6 @@ export function readingText(reading: DateReading): string | null {
   }
 }
 
-/** "Today" or "Yesterday" for those two days, else `null`. */
-export function relativeDay(date: string, today: string): 'Today' | 'Yesterday' | null {
-  if (date === today) return 'Today'
-  if (date === toIso(addDays(fromIso(today), -1))) return 'Yesterday'
-  return null
-}
-
 // --- Reading one date -----------------------------------------------------------------
 
 /** A year as typed: two digits are resolved later, four are taken as written. */
