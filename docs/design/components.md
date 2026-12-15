@@ -18,7 +18,7 @@ is built with the first story that needs it, following its section here.
 | Error box (States) | `UiErrorBox` |
 | Pill | `UiPill` |
 | Date field | `UiDateField`, its calendar `UiDateCalendar` |
-| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Status line, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
@@ -468,6 +468,30 @@ Don't:
 
 - Open a dialog from a dialog.
 - Use it for a message that needs no input; that is a notice or a field's message.
+
+## Status line
+
+A status line says what a form just saved, so it can be checked, while the form stays
+for the next entry (ADR-0059).
+
+Use:
+
+- Under the form's save button, in room reserved for one line whether or not it shows,
+  so nothing moves when it appears.
+- One sentence naming what was saved with the values that identify it: "Recorded
+  EUR 3,800.00 from ACME GmbH into Current account, Wed 28 Oct 2026".
+- Until the next save replaces it.
+
+Provide:
+
+- `role="status"`, so screen readers announce it without moving focus.
+- Amounts and dates as the rest of the UI shows them.
+
+Don't:
+
+- Fade it on a timer, or float it over the view as a toast.
+- Use it for errors: a request that failed is an Error box (States), rejected input
+  belongs at the field.
 
 ## Ownership split
 
