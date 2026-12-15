@@ -351,7 +351,7 @@ test('rejects a balance that is not in whole cents at the balance field', async 
   ).toBeVisible()
   await expect(dialog(page)).toBeVisible()
   await expect(balance(page)).toHaveValue('2450.005')
-  await expect(atTheEndOf(page)).toHaveValue('2026-09-30')
+  await expect(atTheEndOf(page)).toHaveValue(dateLabel('2026-09-30'))
 })
 
 /** Contract: a balance that is not an amount is rejected in the browser, and nothing is sent. */

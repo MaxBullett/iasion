@@ -326,11 +326,14 @@ describe('readDate, intervals', () => {
   })
 
   /**
-   * A start without a year is the most recent occurrence on or before the end, so an
-   * interval may cross the new year without either year typed.
+   * A start without a year takes the end's year, like any other part it leaves out. An
+   * interval across the new year needs the start's year typed; without it, it ends
+   * before it starts, as a start typed after its end does. Reading it across the year
+   * instead would read "15.10 to 1.10" as 352 days without a word.
    */
-  it('reads a start without a year as its most recent occurrence before the end', () => {
-    expect(readInterval('1.12 to 15.1')).toEqual(interval('2025-12-01', '2026-01-15'))
+  it("reads a start without a year in the end's year", () => {
+    expect(readInterval('1.12.25 to 15.1')).toEqual(interval('2025-12-01', '2026-01-15'))
+    expect(readInterval('1.12 to 15.1')).toEqual(rejected('It ends before it starts.'))
     expect(readInterval('mon to fri')).toEqual(interval('2026-12-07', '2026-12-11'))
     expect(readInterval('yesterday to today')).toEqual(interval('2026-12-14', '2026-12-15'))
   })

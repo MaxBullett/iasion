@@ -67,9 +67,12 @@ function chooseDate(page: Page) {
   return form(page).getByRole('button', { name: 'Choose date' })
 }
 
-/** The calendar: a dialog holding a grid of days. */
+/**
+ * The calendar: a dialog named by its month and year, holding a grid of days. Found by
+ * its name, since the "Starting point" dialog around it holds the grid as well.
+ */
 function calendar(page: Page) {
-  return page.getByRole('dialog').filter({ has: page.getByRole('grid') })
+  return page.getByRole('dialog', { name: /^[A-Z][a-z]+ \d{4}$/ })
 }
 
 function day(page: Page, date: string) {
@@ -101,6 +104,24 @@ test('reads a typed date, shows the reading, and records that date', async ({ pa
   await expect(
     page.getByText('Opening balance EUR 2,450.00 at the end of 30 Sep 2025', { exact: true }),
   ).toBeVisible()
+})
+
+/**
+ * docs/design/patterns.md, Entering data: nothing moves as the reading appears and goes.
+ * The field keeps the line for it, so a press on Record right after typing lands.
+ */
+test('keeps the form still as the reading appears and goes', async ({ page }) => {
+  await fromABalance(page)
+  const record = form(page).getByRole('button', { name: 'Record', exact: true })
+  const before = (await record.boundingBox())!.y
+
+  await atTheEndOf(page).fill('30.9.2025')
+  await expect(form(page).getByText('Tue 30 Sep 2025', { exact: true })).toBeVisible()
+  expect((await record.boundingBox())!.y).toBe(before)
+
+  await atTheEndOf(page).press('Tab')
+  await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+  expect((await record.boundingBox())!.y).toBe(before)
 })
 
 /** ADR-0057 decision 9: a date field starts on today, shown as "Today". */
