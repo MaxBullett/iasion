@@ -11,8 +11,10 @@ import type {
   NewCounterparty,
   NewMember,
   NewOpeningBalance,
+  NewTransaction,
   Problem,
   Session,
+  Transaction,
 } from '../api/client'
 
 export const setupSession: Session = {
@@ -263,4 +265,68 @@ export function recordOpeningBalanceProblemHandler(baseUrl: string, body: Proble
 
 export function recordOpeningBalanceUnreachableHandler(baseUrl: string) {
   return http.post(openingBalancePath(baseUrl), () => HttpResponse.error())
+}
+
+/**
+ * The transaction `POST /api/transactions` answers for money in (S-005, ADR-0061): the
+ * amount on the account, its opposite on the counterparty's implicit account. Accounts
+ * and counterparties are the reference household's, named as the API names them.
+ */
+export function moneyInAnswer(body: NewTransaction): Transaction {
+  const account = householdAccounts.find(({ id }) => id === body.account) ?? householdAccounts[0]!
+  const counterparty =
+    householdCounterparties.find(({ id }) => id === body.counterparty) ??
+    householdCounterparties[0]!
+  const amount = body.amount.amount
+  return {
+    id: '019acb3e-0000-7000-f000-000000000001',
+    version: {
+      number: 1,
+      recorded_at: '2026-11-29T03:00:00Z',
+      recorded_by: householdMembers[0]!.id,
+    },
+    valid_time: { date: body.date },
+    note: body.note?.trim() ? body.note.trim() : null,
+    flows: [
+      {
+        id: '019acb3e-0000-7000-f001-000000000001',
+        account: { kind: 'registered', id: account.id, name: account.name },
+        amount: { amount, unit: 'EUR' },
+      },
+      {
+        id: '019acb3e-0000-7000-f002-000000000001',
+        account: {
+          kind: 'implicit',
+          id: '019acb3e-0000-7000-e000-000000000001',
+          party: { id: counterparty.id, name: counterparty.name },
+        },
+        amount: { amount: `-${amount}`, unit: 'EUR' },
+      },
+    ],
+  }
+}
+
+/** Recording succeeds with the money in sent; `received` sees each request body. */
+export function recordTransactionHandler(
+  baseUrl: string,
+  received?: (body: NewTransaction) => void,
+) {
+  return http.post<never, NewTransaction, Transaction>(
+    `${baseUrl}/api/transactions`,
+    async ({ request }) => {
+      const body = await request.json()
+      received?.(body)
+      return HttpResponse.json(moneyInAnswer(body), { status: 201 })
+    },
+  )
+}
+
+export function recordTransactionProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<never, NewTransaction, Problem>(`${baseUrl}/api/transactions`, () =>
+    problem(body),
+  )
+}
+
+export function recordTransactionUnreachableHandler(baseUrl: string) {
+  return http.post(`${baseUrl}/api/transactions`, () => HttpResponse.error())
 }

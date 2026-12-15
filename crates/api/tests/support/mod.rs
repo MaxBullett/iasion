@@ -18,11 +18,13 @@ use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
     AccountId, AccountInstitution, AccountOwner, AddMember, AddMemberError, Application, BoxFuture,
-    CheckpointId, Counterparty, CounterpartyKind, FirstSetup, FirstSetupError, Member, MemberId,
-    Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, RecordOpeningBalance,
-    RecordOpeningBalanceError, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    CheckpointId, Counterparty, CounterpartyKind, FirstSetup, FirstSetupError, FlowId, Member,
+    MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, RecordOpeningBalance,
+    RecordOpeningBalanceError, RecordTransaction, RecordTransactionError, RecordedFlow,
+    RecordedTransaction, Recording, RegisterAccount, RegisterAccountError, RegisterCounterparty,
     RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
-    SystemStatus, TimeZone, TransactionId, Unavailable, Unit, Version,
+    SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Unit, ValidTime,
+    Version,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -221,6 +223,8 @@ struct FakeState {
     register_account_error: Option<RegisterAccountError>,
     recorded_opening_balances: Vec<(MemberId, RecordOpeningBalance)>,
     record_opening_balance_error: Option<RecordOpeningBalanceError>,
+    recorded_transactions: Vec<(MemberId, RecordTransaction)>,
+    record_transaction_error: Option<RecordTransactionError>,
     first_setup_error: Option<FirstSetupError>,
     add_member_error: Option<AddMemberError>,
     register_error: Option<RegisterCounterpartyError>,
@@ -306,6 +310,15 @@ impl FakeApp {
     /// The opening balances the API passed on, with the acting member.
     pub fn recorded_opening_balances(&self) -> Vec<(MemberId, RecordOpeningBalance)> {
         self.lock().recorded_opening_balances.clone()
+    }
+
+    pub fn fail_record_transaction(&self, error: RecordTransactionError) {
+        self.lock().record_transaction_error = Some(error);
+    }
+
+    /// The transactions the API passed on, with the acting member (S-005, ADR-0061).
+    pub fn recorded_transactions(&self) -> Vec<(MemberId, RecordTransaction)> {
+        self.lock().recorded_transactions.clone()
     }
 
     /// `email` becomes a login identity of `member`, who may then sign in with it.
@@ -508,6 +521,27 @@ fn next_counterparty(index: usize) -> PartyId {
     PartyId::from_uuid(uuid::Uuid::parse_str(&counterparty_id(index)).unwrap())
 }
 
+/// The ID of the implicit account of the counterparty registered as number
+/// `index + 1`, as the API shows it.
+pub fn implicit_account_id(index: usize) -> String {
+    format!("019acb3e-0000-7000-e000-{:012}", index + 1)
+}
+
+/// The ID of the transaction recorded as number `index + 1`, as the API shows it.
+pub fn transaction_id(index: usize) -> String {
+    format!("019acb3e-0000-7000-f000-{:012}", index + 1)
+}
+
+/// The ID of flow number `flow + 1` of the transaction recorded as number
+/// `transaction + 1`, as the API shows it.
+pub fn flow_id(transaction: usize, flow: usize) -> String {
+    format!(
+        "019acb3e-0000-7000-f{:03}-{:012}",
+        flow + 1,
+        transaction + 1
+    )
+}
+
 fn tokyo() -> TimeZone {
     TimeZone::from_name("Asia/Tokyo").unwrap()
 }
@@ -667,6 +701,71 @@ impl Application for FakeApp {
                     Ok(state.push_opening_balance(acting, command.account, date, balance))
                 }
             },
+        };
+        Box::pin(async move { result })
+    }
+
+    /// Knows only that the account and the counterparty must exist; the other rules are
+    /// scripted with `fail_record_transaction`. Money in is the amount on the account and
+    /// its opposite on the counterparty's implicit account, as the app builds it
+    /// (ADR-0013, ADR-0061, decision 4).
+    fn record_transaction(
+        &self,
+        acting: MemberId,
+        command: RecordTransaction,
+    ) -> BoxFuture<'_, Result<RecordedTransaction, RecordTransactionError>> {
+        let mut state = self.lock();
+        state.recorded_transactions.push((acting, command.clone()));
+        let index = state.recorded_transactions.len() - 1;
+        let result = match state.record_transaction_error.take() {
+            Some(error) => Err(error),
+            None => {
+                let Recording::MoneyIn {
+                    account,
+                    counterparty,
+                    date,
+                    amount,
+                } = command.recording;
+                let registered = state.accounts.iter().find(|known| known.id == account);
+                let party = state
+                    .counterparties
+                    .iter()
+                    .position(|known| known.id == counterparty);
+                match (registered, party, Money::eur(amount)) {
+                    (None, _, _) => Err(RecordTransactionError::UnknownAccount),
+                    (_, None, _) => Err(RecordTransactionError::UnknownParty),
+                    // The app tells whole cents from the range; the fake needs neither.
+                    (_, _, Err(_)) => Err(RecordTransactionError::NotWholeMinorUnits),
+                    (Some(registered), Some(position), Ok(amount)) => {
+                        let id = |text: String| uuid::Uuid::parse_str(&text).unwrap();
+                        Ok(RecordedTransaction {
+                            id: TransactionId::from_uuid(id(transaction_id(index))),
+                            valid_time: ValidTime::Date(date),
+                            note: command.note.clone(),
+                            flows: vec![
+                                RecordedFlow {
+                                    id: FlowId::from_uuid(id(flow_id(index, 0))),
+                                    account: TransactionAccount::Registered {
+                                        id: registered.id,
+                                        name: registered.name.clone(),
+                                    },
+                                    amount,
+                                },
+                                RecordedFlow {
+                                    id: FlowId::from_uuid(id(flow_id(index, 1))),
+                                    account: TransactionAccount::Implicit {
+                                        id: AccountId::from_uuid(id(implicit_account_id(position))),
+                                        party: counterparty,
+                                        name: Some(state.counterparties[position].name.clone()),
+                                    },
+                                    amount: amount.negated(),
+                                },
+                            ],
+                            version: version(acting),
+                        })
+                    }
+                }
+            }
         };
         Box::pin(async move { result })
     }

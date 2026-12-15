@@ -727,3 +727,248 @@ mod flow_tests {
         }
     }
 }
+
+/// S-005: Record income. The flows of money in, the amount entered, and the dates a
+/// flow may have, next to the code (ADR-0034, decision 13). The transaction's invariant
+/// itself, flows netting to zero per unit, is `check_flows`, tested above (ADR-0013):
+/// what the form records never carries flows of its own, so an unbalanced transaction
+/// can only come from the code, and is caught there (ADR-0061).
+#[cfg(test)]
+mod money_in_tests {
+    use super::*;
+    use iasion_shared_kernel::{Money, Unit};
+    use jiff::civil::date;
+    use uuid::Uuid;
+
+    fn eur(text: &str) -> Money {
+        Money::eur(text.parse().unwrap()).unwrap()
+    }
+
+    fn account(n: u128) -> AccountId {
+        AccountId::from_uuid(Uuid::from_u128(n))
+    }
+
+    /// The joint current account, a household account (`fixtures/README.md`).
+    fn joint() -> AccountId {
+        account(1)
+    }
+
+    /// ACME GmbH's implicit account, the employer's.
+    fn acme() -> AccountId {
+        account(5)
+    }
+
+    /// S-005: "when I record income of EUR 3,800.00 from ACME GmbH into the account at
+    /// 2026-10-28, then one transaction is stored with two flows, EUR +3,800.00 on the
+    /// account and EUR -3,800.00 on ACME GmbH's implicit account" (ADR-0013).
+    #[test]
+    fn money_in_is_the_amount_on_the_account_and_its_opposite_on_the_counterparty() {
+        let flows = money_in_flows(joint(), acme(), eur("3800.00"));
+        assert_eq!(
+            flows,
+            [(joint(), eur("3800.00")), (acme(), eur("-3800.00"))]
+        );
+        assert_eq!(check_flows(&flows), Ok(()));
+    }
+
+    /// Glossary "In, out": the counterparty's flow of money in counts, as in; the
+    /// account's does not.
+    #[test]
+    fn only_the_counterpartys_flow_of_money_in_counts_in_in_and_out() {
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::Counterparty]),
+            vec![false, true]
+        );
+        let flows = money_in_flows(joint(), acme(), eur("3800.00"));
+        // Negative on the counterparty's account is in (glossary: In, out).
+        assert!(flows[1].1.amount().is_sign_negative());
+    }
+
+    /// ADR-0061, decision 3: the amount entered has no sign and is more than zero.
+    #[test]
+    fn an_amount_more_than_zero_is_accepted() {
+        assert_eq!(check_amount(&eur("3800.00")), Ok(()));
+        assert_eq!(check_amount(&eur("0.01")), Ok(()));
+    }
+
+    /// S-005: "when I record a flow of EUR 0.00, then it is rejected with a typed error"
+    /// (ADR-0030). EUR 0 and EUR 0.00 are the same amount.
+    #[test]
+    fn a_zero_amount_is_rejected() {
+        assert_eq!(check_amount(&eur("0.00")), Err(AmountError::Zero));
+        assert_eq!(check_amount(&eur("0")), Err(AmountError::Zero));
+        assert_eq!(
+            check_amount(&Money::zero(Unit::Eur)),
+            Err(AmountError::Zero)
+        );
+    }
+
+    /// ADR-0060, decision 3, ADR-0061, decision 3: the direction comes from what is
+    /// recorded, never from a sign, so a negative amount is no amount entered.
+    #[test]
+    fn a_negative_amount_is_rejected() {
+        assert_eq!(check_amount(&eur("-3800.00")), Err(AmountError::Negative));
+        assert_eq!(check_amount(&eur("-0.01")), Err(AmountError::Negative));
+    }
+
+    /// S-005: "Given an account with an opening balance at 2026-09-30, when I record a
+    /// flow on it dated 2026-09-30 or earlier, then it is rejected": the opening balance
+    /// is the end-of-day balance (ADR-0014), so the first day a flow may have is the
+    /// next.
+    #[test]
+    fn a_flow_dated_on_or_before_the_opening_balance_is_rejected_naming_its_date() {
+        let opening = date(2026, 9, 30);
+        let today = date(2026, 11, 28);
+        for day in [date(2026, 9, 30), date(2026, 9, 29), date(2025, 1, 1)] {
+            assert_eq!(
+                check_flow_date(day, Some(opening), today),
+                Err(FlowDateError::OnOrBeforeOpeningBalance {
+                    opening_balance: opening
+                })
+            );
+        }
+    }
+
+    /// The day after the opening balance is the first a flow may have (ADR-0014); S-005's
+    /// own date, 2026-10-28, is later still.
+    #[test]
+    fn a_flow_dated_after_the_opening_balance_is_accepted() {
+        let opening = Some(date(2026, 9, 30));
+        let today = date(2026, 11, 28);
+        assert_eq!(check_flow_date(date(2026, 10, 1), opening, today), Ok(()));
+        assert_eq!(check_flow_date(date(2026, 10, 28), opening, today), Ok(()));
+    }
+
+    /// S-005: "Given an account without an opening balance, when I record a flow on it,
+    /// then it is rejected with a typed error (ADR-0015)", whatever its date.
+    #[test]
+    fn a_flow_on_an_account_without_an_opening_balance_is_rejected() {
+        let today = date(2026, 11, 28);
+        for day in [date(2026, 10, 28), today, date(2026, 11, 29)] {
+            assert_eq!(
+                check_flow_date(day, None, today),
+                Err(FlowDateError::NotTracked)
+            );
+        }
+    }
+
+    /// S-005: "Given today is 2026-10-28 in the household's time zone, when I record a
+    /// flow dated 2026-10-29, then it is rejected with a typed error: no fact is dated
+    /// after today" (ADR-0030). Today itself is accepted.
+    #[test]
+    fn a_flow_dated_after_today_is_rejected_naming_today() {
+        let opening = Some(date(2026, 9, 30));
+        let today = date(2026, 10, 28);
+        assert_eq!(check_flow_date(today, opening, today), Ok(()));
+        assert_eq!(
+            check_flow_date(date(2026, 10, 29), opening, today),
+            Err(FlowDateError::AfterToday { today })
+        );
+    }
+
+    /// An opening balance dated today leaves no date a flow may have yet: tomorrow is
+    /// after today. Not tracked comes first, then the opening balance, then today.
+    #[test]
+    fn the_date_checks_run_in_order() {
+        let today = date(2026, 11, 28);
+        assert_eq!(
+            check_flow_date(today, Some(today), today),
+            Err(FlowDateError::OnOrBeforeOpeningBalance {
+                opening_balance: today
+            })
+        );
+        assert_eq!(
+            check_flow_date(date(2026, 11, 29), Some(today), today),
+            Err(FlowDateError::AfterToday { today })
+        );
+        assert_eq!(
+            check_flow_date(date(2026, 11, 29), None, today),
+            Err(FlowDateError::NotTracked)
+        );
+    }
+
+    /// S-005: "the derived position at 2026-10-28 has increased by EUR 3,800.00": from
+    /// the end of that day on, not before (ADR-0014).
+    #[test]
+    fn money_in_raises_the_derived_position_from_its_date() {
+        let flows = [
+            (date(2026, 9, 30), eur("2450.00")),
+            (date(2026, 10, 28), eur("3800.00")),
+        ];
+        assert_eq!(
+            derived_position(&flows, date(2026, 10, 27), Unit::Eur),
+            eur("2450.00")
+        );
+        assert_eq!(
+            derived_position(&flows, date(2026, 10, 28), Unit::Eur),
+            eur("6250.00")
+        );
+    }
+
+    mod properties {
+        use super::*;
+        use jiff::civil::Date;
+        use proptest::prelude::*;
+
+        /// Whole cents, more than zero, at most EUR 10^10.
+        fn any_amount() -> impl Strategy<Value = Money> {
+            (1i64..=1_000_000_000_000i64)
+                .prop_map(|cents| Money::eur(Decimal::new(cents, 2)).unwrap())
+        }
+
+        /// A day in 2026.
+        fn any_date() -> impl Strategy<Value = Date> {
+            (0i32..365).prop_map(|days| {
+                date(2026, 1, 1)
+                    .checked_add(jiff::Span::new().days(days))
+                    .unwrap()
+            })
+        }
+
+        proptest! {
+            /// S-005: "Given any recorded transaction, then its flows net to zero per
+            /// unit and the flow on the counterparty's account is visible": money in
+            /// always nets to zero, the amount on the account, its opposite on the
+            /// counterparty's.
+            #[test]
+            fn money_in_always_nets_to_zero(amount in any_amount()) {
+                let flows = money_in_flows(joint(), acme(), amount);
+                prop_assert_eq!(check_flows(&flows), Ok(()));
+                prop_assert_eq!(flows[0], (joint(), amount));
+                prop_assert_eq!(flows[1], (acme(), amount.negated()));
+            }
+
+            /// ADR-0061, decision 3: every amount more than zero is accepted, and its
+            /// negation rejected.
+            #[test]
+            fn every_amount_more_than_zero_is_accepted_and_its_negation_rejected(
+                amount in any_amount(),
+            ) {
+                prop_assert_eq!(check_amount(&amount), Ok(()));
+                prop_assert_eq!(check_amount(&amount.negated()), Err(AmountError::Negative));
+            }
+
+            /// ADR-0014, ADR-0015, ADR-0030: a tracked account takes exactly the dates
+            /// after its opening balance up to today.
+            #[test]
+            fn a_flow_date_is_accepted_exactly_after_the_opening_balance_up_to_today(
+                day in any_date(),
+                opening in any_date(),
+                today in any_date(),
+            ) {
+                prop_assume!(opening <= today);
+                let checked = check_flow_date(day, Some(opening), today);
+                if day <= opening {
+                    prop_assert_eq!(
+                        checked,
+                        Err(FlowDateError::OnOrBeforeOpeningBalance { opening_balance: opening })
+                    );
+                } else if day > today {
+                    prop_assert_eq!(checked, Err(FlowDateError::AfterToday { today }));
+                } else {
+                    prop_assert_eq!(checked, Ok(()));
+                }
+            }
+        }
+    }
+}
