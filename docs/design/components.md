@@ -17,7 +17,8 @@ is built with the first story that needs it, following its section here.
 | Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
 | Pill | `UiPill` |
-| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Date field, Empty and Loading (States), Flow chart | not yet |
+| Date field | `UiDateField`, its calendar `UiDateCalendar` |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
@@ -340,7 +341,8 @@ Use:
   a field.
 - While typing, the reading below in `ink-2`: "Wed 30 Sep 2026", or "Thu 1 Oct – Sat
   31 Oct 2026 · 31 days" for an interval. It sits where a message goes; a message
-  replaces it.
+  replaces it. The field keeps that line under it even when empty, so nothing below
+  moves as the reading appears and goes.
 - On leaving the field or on Enter, the text becomes the reading ("Tue 15 Dec 2026")
   and the reading below goes. Today and yesterday also show "Today" or "Yesterday" as a
   suffix.
@@ -368,9 +370,9 @@ more: "sep", "sept", "september"):
   month; a year alone ("2025") the whole year; two dates joined by "to", "–" or a
   hyphen with spaces around it ("1.10 to 15.10", "1.10 - 15.10") a start and an end;
   one date is one day. Either end takes what it leaves out from the other: "1 to 15
-  oct", "1.10 to 15"; a start without a year is its latest occurrence on or before the
-  end, so "1.12 to 15.1" crosses the new year. A month as the start is its first day
-  and as the end its last: "sep to nov". Both ends count.
+  oct", "1.10 to 15"; a start without a year takes the end's, so an interval across
+  the new year needs the start's year: "1.12.25 to 15.1". A month as the start is its
+  first day and as the end its last: "sep to nov". Both ends count.
 
 It rejects, saying what to type instead:
 

@@ -39,6 +39,7 @@ import {
 import OpeningBalanceForm from './OpeningBalanceForm.vue'
 import StartTracking from './StartTracking.vue'
 import { allocation, allocationText, equalShares, parseShare, shareValue } from './shares'
+import { dateLabel } from '../ui/readDate'
 
 const props = defineProps<{
   client: ApiClient
@@ -124,7 +125,8 @@ const splitParts = computed(() =>
 
 /** No answer, nothing entered, dates today. */
 function freshStart(): StartTrackingEntry {
-  return { answer: null, balance: '', date: props.today, openedOn: props.today }
+  const today = dateLabel(props.today)
+  return { answer: null, balance: '', date: today, openedOn: today }
 }
 
 /** What was said about "Start tracking" or one of its fields. */
@@ -173,7 +175,7 @@ async function submit(despiteSameName: boolean) {
     split: split.value,
     institution: institution.value,
     despiteSameName,
-    startTracking: startTracking(start),
+    startTracking: startTracking(start, props.today),
   })
   busy.value = false
   switch (result.kind) {
