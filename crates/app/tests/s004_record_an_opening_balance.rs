@@ -749,42 +749,37 @@ async fn an_opening_balance_after_today_is_rejected(
     );
 }
 
-/// ADR-0015, decision 2 with ADR-0030, decision 2: "new account, opened on D" is dated
-/// the day before D, so an account opened tomorrow is accepted (dated today) and one
-/// opened the day after tomorrow is rejected.
+/// ADR-0058, decision 5: an account opens today at the latest. "New account, opened on
+/// D" is dated the day before D (ADR-0015, decision 2), so an account opened tomorrow,
+/// though its opening balance would be dated today, is rejected naming today; one
+/// opened today is accepted, dated yesterday.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_new_account_may_open_tomorrow_but_not_later(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn a_new_account_opens_today_at_the_latest(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
 
-    let later = app
+    let tomorrow = app
         .record_opening_balance(
             household.alex,
-            new_account(household.wallet, date(2026, 11, 30)),
+            new_account(household.wallet, date(2026, 11, 29)),
         )
         .await;
 
     assert_eq!(
-        later,
+        tomorrow,
         Err(RecordOpeningBalanceError::AfterToday { today: today() })
     );
     assert_no_opening_balance(&app, household.wallet, "0.00").await;
 
-    app.record_opening_balance(
-        household.alex,
-        new_account(household.wallet, date(2026, 11, 29)),
-    )
-    .await
-    .unwrap();
+    app.record_opening_balance(household.alex, new_account(household.wallet, today()))
+        .await
+        .unwrap();
     let opening_balance = app
         .opening_balance(household.wallet)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(opening_balance.date, today());
+    assert_eq!(opening_balance.date, date(2026, 11, 27));
     assert_eq!(opening_balance.balance, eur("0.00"));
 }
 
@@ -1253,27 +1248,42 @@ async fn an_account_registered_from_its_opening_day_starts_at_zero_the_day_befor
     );
 }
 
-/// ADR-0030 with ADR-0015, decision 2, as when recording it later: an account
-/// registered today may have opened tomorrow, since its opening balance is dated today.
+/// ADR-0058, decision 5, as when recording it later: an account registered from its
+/// opening day opens today at the latest. Opened tomorrow, it is rejected and nothing
+/// is registered; opened today, its opening balance is dated yesterday.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn an_account_registered_from_its_opening_day_may_open_tomorrow(
+async fn an_account_registered_from_its_opening_day_opens_today_at_the_latest(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
+    let accounts = app.accounts().await.unwrap();
+
+    let tomorrow = app
+        .register_account(
+            household.alex,
+            alex_current(&household, from_its_opening_day(date(2026, 11, 29))),
+        )
+        .await;
+
+    assert_eq!(
+        tomorrow,
+        Err(RegisterAccountError::AfterToday { today: today() })
+    );
+    assert_eq!(app.accounts().await.unwrap(), accounts);
 
     let id = app
         .register_account(
             household.alex,
-            alex_current(&household, from_its_opening_day(date(2026, 11, 29))),
+            alex_current(&household, from_its_opening_day(today())),
         )
         .await
         .unwrap();
 
     assert_eq!(
         app.opening_balance(id).await.unwrap().unwrap().date,
-        today()
+        date(2026, 11, 27)
     );
 }
 
@@ -1333,7 +1343,7 @@ async fn a_rejected_starting_point_registers_no_account(
             RegisterAccountError::AfterToday { today: today() },
         ),
         (
-            from_its_opening_day(date(2026, 11, 30)),
+            from_its_opening_day(date(2026, 11, 29)),
             RegisterAccountError::AfterToday { today: today() },
         ),
     ] {

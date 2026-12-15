@@ -282,8 +282,8 @@ test('asks for an answer before recording, without sending anything', async ({ p
 
 /**
  * From a balance: an amount field (inputmode decimal, EUR suffix) and the date it
- * holds at, a date field starting on today, marked "Today" (docs/design/patterns.md,
- * Entering data; ADR-0057). The hint says what the answer means.
+ * holds at, a date field starting on today (docs/design/patterns.md, Entering data;
+ * ADR-0057, ADR-0058). The hint says what the answer means.
  */
 test("asks from a balance for the balance at the end of a date, today's by default", async ({
   page,
@@ -301,7 +301,6 @@ test("asks from a balance for the balance at the end of a date, today's by defau
   await expect(form(page).getByText('EUR', { exact: true })).toBeVisible()
   await expect(atTheEndOf(page)).toHaveAttribute('type', 'text')
   await expect(atTheEndOf(page)).toHaveValue(dateLabel(now))
-  await expect(form(page).getByText('Today', { exact: true })).toBeVisible()
   await expect(openedOn(page)).toHaveCount(0)
 })
 
@@ -391,10 +390,10 @@ test('rejects a date after today at the date field', async ({ page, request }) =
 })
 
 /**
- * ADR-0030 decision 2 and ADR-0015 decision 2: a new account's opening balance is dated
- * the day before it opened, so "Opened on" may be tomorrow at the latest.
+ * ADR-0058 decision 5: an account opens today at the latest. The date is a month ahead,
+ * so the test does not depend on the time of day it runs.
  */
-test('rejects an opening day after tomorrow at the opened-on field', async ({ page, request }) => {
+test('rejects an opening day after today at the opened-on field', async ({ page, request }) => {
   const later = addDays(await today(request), 30)
   await page.goto('/')
   await recordButton(page, joint).click()
@@ -403,7 +402,7 @@ test('rejects an opening day after tomorrow at the opened-on field', async ({ pa
   await openedOn(page).fill(later)
   await submit(page)
 
-  await expect(form(page).getByText('Choose tomorrow or an earlier date.')).toBeVisible()
+  await expect(form(page).getByText('Choose today or an earlier date.')).toBeVisible()
   await expect(dialog(page)).toBeVisible()
   await expect(openedOn(page)).toHaveValue(dateLabel(later))
 })

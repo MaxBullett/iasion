@@ -1,13 +1,15 @@
-// ADR-0057; docs/design/components.md, Date field: a date is typed into a text field
-// that reads it, shows its reading below and, on leaving the field, turns the text into
-// that reading. A calendar opened from a button beside it covers the dates near today.
+// ADR-0057 and ADR-0058; docs/design/components.md, Date field: a date is typed into a
+// text field that reads it, shows its reading below and, on leaving the field, turns the
+// text into that reading. A calendar opened from a button beside it covers the dates
+// near today, and its title chooses the month and the year. On touch devices the button
+// opens the system's date picker instead.
 // The grammar itself is unit-tested (web/src/ui/readDate.test.ts); these tests check the
 // field in the browser, through the first form that has one: S-004's "Record starting
 // point" dialog, inside which the calendar also shows that it is not a dialog of its own
 // that closes the one around it. Each test sets up its own household (ADR-0047). The
 // instance runs on the real clock, so the tests take today from the session; dates
 // typed with a year do not depend on it.
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { addDays, dateLabel, monthTitle, previousMonth, sameMonth } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
@@ -68,11 +70,28 @@ function chooseDate(page: Page) {
 }
 
 /**
- * The calendar: a dialog named by its month and year, holding a grid of days. Found by
- * its name, since the "Starting point" dialog around it holds the grid as well.
+ * The calendar: a dialog named by its title, holding a grid: "December 2026" over the
+ * days, "2026" over the months, "2015 – 2026" over the years. Found by its name, since
+ * the "Starting point" dialog around it holds the grid as well.
  */
 function calendar(page: Page) {
-  return page.getByRole('dialog', { name: /^[A-Z][a-z]+ \d{4}$/ })
+  return page.getByRole('dialog', { name: /^(?:[A-Z][a-z]+ )?\d{4}(?: – \d{4})?$/ })
+}
+
+/** The calendar's title, a button that goes from the days to the months to the years. */
+function title(page: Page) {
+  return calendar(page).getByRole('button', { name: /choose (month and )?year$/ })
+}
+
+/** A month or year in the calendar, named "September 2025" or "2025". */
+function cell(page: Page, name: string) {
+  return calendar(page).getByRole('gridcell', { name, exact: true })
+}
+
+/** The twelve years shown with `year`: a block ending `latest`'s year or 12k before. */
+function yearsShown(year: number, latest: number): string {
+  const last = latest - 12 * Math.floor((latest - year) / 12)
+  return `${last - 11} – ${last}`
 }
 
 function day(page: Page, date: string) {
@@ -124,25 +143,32 @@ test('keeps the form still as the reading appears and goes', async ({ page }) =>
   expect((await record.boundingBox())!.y).toBe(before)
 })
 
-/** ADR-0057 decision 9: a date field starts on today, shown as "Today". */
-test('starts on today and says so', async ({ page, request }) => {
+/**
+ * ADR-0057 decision 9 with ADR-0058 decision 1: a date field starts on today, and
+ * nothing beside it says so: the date and its weekday do.
+ */
+test('starts on today, with nothing beside it', async ({ page, request }) => {
   const now = await today(request)
   await fromABalance(page)
 
   await expect(atTheEndOf(page)).toHaveValue(dateLabel(now))
-  await expect(form(page).getByText('Today', { exact: true })).toBeVisible()
+  await expect(form(page).getByText('Today', { exact: true })).toHaveCount(0)
 })
 
-test('reads "yesterday" and says so', async ({ page, request }) => {
+/** ADR-0058 decision 1: no "Yesterday" either, and the input keeps its width. */
+test('reads "yesterday" without naming it or moving', async ({ page, request }) => {
   const now = await today(request)
   await fromABalance(page)
+  const before = (await atTheEndOf(page).boundingBox())!
 
   await atTheEndOf(page).fill('yesterday')
   await atTheEndOf(page).press('Tab')
 
   await expect(atTheEndOf(page)).toHaveValue(dateLabel(addDays(now, -1)))
-  await expect(form(page).getByText('Yesterday', { exact: true })).toBeVisible()
-  await expect(form(page).getByText('Today', { exact: true })).toHaveCount(0)
+  await expect(form(page).getByText('Yesterday', { exact: true })).toHaveCount(0)
+  const after = (await atTheEndOf(page).boundingBox())!
+  expect(after.width).toBe(before.width)
+  expect(after.x).toBe(before.x)
 })
 
 /**
@@ -230,9 +256,6 @@ test("opens on today's month, weeks from Monday, with today marked and later day
   } else {
     await expect(calendar(page).getByRole('button', { name: 'Next month' })).toBeDisabled()
   }
-  // No year control: years back are typed.
-  await expect(calendar(page).getByRole('combobox')).toHaveCount(0)
-  await expect(calendar(page).getByRole('spinbutton')).toHaveCount(0)
 })
 
 test("opens on the month of the field's date, and writes the day chosen into it", async ({
@@ -313,38 +336,221 @@ test('pages by month with Page Up, and closes with Escape inside the dialog', as
 })
 
 /**
- * ADR-0057 decision 4 with ADR-0015: "Opened on" may be tomorrow, so the calendar
- * allows tomorrow there.
+ * ADR-0058 decision 5: an account opens today at the latest, so the calendar of "Opened
+ * on" stops at today like every other.
  */
-test('allows tomorrow in the calendar of "Opened on"', async ({ page, request }) => {
+test('stops the calendar of "Opened on" at today', async ({ page, request }) => {
   const now = await today(request)
   const tomorrow = addDays(now, 1)
   await fromItsOpeningDay(page)
 
-  await form(page).getByRole('button', { name: 'Choose date' }).click()
-  if (!sameMonth(now, tomorrow)) {
-    await calendar(page).getByRole('button', { name: 'Next month' }).click()
-  }
-
-  await expect(day(page, tomorrow)).not.toHaveAttribute('aria-disabled', 'true')
-  await day(page, tomorrow).click()
-
-  await expect(openedOn(page)).toHaveValue(dateLabel(tomorrow))
-})
-
-/** ADR-0008, components.md: on phone the calendar is the field's width, in the window. */
-test('fits the calendar under the field at phone width', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 })
-  await fromABalance(page)
-
   await chooseDate(page).click()
 
-  const field = await atTheEndOf(page).boundingBox()
-  const box = await calendar(page).boundingBox()
-  expect(field).not.toBeNull()
-  expect(box).not.toBeNull()
-  expect(box!.x).toBeGreaterThanOrEqual(0)
-  expect(box!.x + box!.width).toBeLessThanOrEqual(360)
-  expect(Math.abs(box!.x - field!.x)).toBeLessThan(2)
-  expect(box!.y).toBeGreaterThan(field!.y)
+  await expect(day(page, now)).not.toHaveAttribute('aria-disabled', 'true')
+  if (sameMonth(now, tomorrow)) {
+    await expect(day(page, tomorrow)).toHaveAttribute('aria-disabled', 'true')
+  } else {
+    await expect(calendar(page).getByRole('button', { name: 'Next month' })).toBeDisabled()
+  }
+})
+
+// --- Months and years ----------------------------------------------------------------
+
+/**
+ * ADR-0058 decision 2: the title goes from the days to the twelve months of the year,
+ * and from the months to twelve years. Choosing a year shows its months, choosing a
+ * month its days.
+ */
+test('chooses the year and the month from the title, then the day', async ({ page, request }) => {
+  const latest = Number((await today(request)).slice(0, 4))
+  await fromABalance(page)
+  await atTheEndOf(page).fill('15.9.2025')
+  await chooseDate(page).click()
+
+  await expect(title(page)).toHaveText('September 2025')
+  await title(page).click()
+
+  await expect(calendar(page)).toHaveAccessibleName('2025')
+  await expect(calendar(page).getByRole('gridcell')).toHaveCount(12)
+  await expect(cell(page, 'January 2025')).toBeVisible()
+  await expect(cell(page, 'December 2025')).toBeVisible()
+
+  await title(page).click()
+
+  await expect(calendar(page)).toHaveAccessibleName(yearsShown(2025, latest))
+  await expect(calendar(page).getByRole('gridcell')).toHaveCount(12)
+
+  await calendar(page).getByRole('button', { name: 'Previous years' }).click()
+  await expect(calendar(page)).toHaveAccessibleName(yearsShown(2025 - 12, latest))
+  await calendar(page).getByRole('button', { name: 'Next years' }).click()
+
+  await cell(page, '2019').click()
+
+  await expect(calendar(page)).toHaveAccessibleName('2019')
+  await calendar(page).getByRole('button', { name: 'Previous year' }).click()
+  await expect(calendar(page)).toHaveAccessibleName('2018')
+  await calendar(page).getByRole('button', { name: 'Next year' }).click()
+
+  await cell(page, 'March 2019').click()
+
+  await expect(calendar(page)).toHaveAccessibleName('March 2019')
+  await day(page, '2019-03-14').click()
+
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(atTheEndOf(page)).toHaveValue('Thu 14 Mar 2019')
+})
+
+/**
+ * ADR-0058 decision 2: months and years that start after the latest date are disabled,
+ * and so is "Next" when what it would show starts after it.
+ */
+test('disables the months and years after today', async ({ page, request }) => {
+  const now = await today(request)
+  const year = now.slice(0, 4)
+  const month = Number(now.slice(5, 7))
+  await fromABalance(page)
+  await chooseDate(page).click()
+
+  await title(page).click()
+
+  await expect(calendar(page)).toHaveAccessibleName(year)
+  await expect(calendar(page).getByRole('button', { name: 'Next year' })).toBeDisabled()
+  await expect(cell(page, monthTitle(now))).not.toHaveAttribute('aria-disabled', 'true')
+  if (month < 12) {
+    const next = monthTitle(`${year}-${String(month + 1).padStart(2, '0')}-01`)
+    await expect(cell(page, next)).toHaveAttribute('aria-disabled', 'true')
+  }
+
+  await title(page).click()
+
+  await expect(cell(page, year)).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(calendar(page).getByRole('button', { name: 'Next years' })).toBeDisabled()
+})
+
+/**
+ * ADR-0058 decision 2 and components.md, Provide: in the months the arrow keys move
+ * between them, three to a row, and Enter chooses; the day of the month is kept. Shift
+ * with Page Up moves the days by a year (WAI-ARIA date picker).
+ */
+test('moves through the months with the keyboard and chooses with Enter', async ({ page }) => {
+  await fromABalance(page)
+  await atTheEndOf(page).fill('15.9.2025')
+  await chooseDate(page).click()
+  await title(page).click()
+
+  await expect(cell(page, 'September 2025')).toBeFocused()
+
+  await page.keyboard.press('ArrowLeft')
+  await expect(cell(page, 'August 2025')).toBeFocused()
+
+  await page.keyboard.press('ArrowUp')
+  await expect(cell(page, 'May 2025')).toBeFocused()
+
+  await page.keyboard.press('Enter')
+
+  await expect(calendar(page)).toHaveAccessibleName('May 2025')
+  await expect(day(page, '2025-05-15')).toBeFocused()
+
+  await page.keyboard.press('Shift+PageUp')
+
+  await expect(calendar(page)).toHaveAccessibleName('May 2024')
+  await expect(day(page, '2024-05-15')).toBeFocused()
+})
+
+// --- Placement -----------------------------------------------------------------------
+
+/**
+ * ADR-0058 decision 3 and ADR-0008: the calendar opens below the field or above it,
+ * whichever it fits, and stays in the window, on desktop and at phone width, for a field
+ * high in the dialog and one low in it.
+ */
+test('keeps the calendar in the window, clear of the field', async ({ page }) => {
+  const viewport = page.viewportSize()!
+
+  for (const [open, field] of [
+    [fromABalance, atTheEndOf],
+    [fromItsOpeningDay, openedOn],
+  ] as const) {
+    await open(page)
+    await chooseDate(page).click()
+    await expect(calendar(page)).toBeVisible()
+
+    const input = (await field(page).boundingBox())!
+    const box = (await calendar(page).boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+    const below = box.y >= input.y + input.height
+    const above = box.y + box.height <= input.y
+    expect(below || above).toBe(true)
+
+    await page.keyboard.press('Escape')
+  }
+})
+
+// --- Touch ---------------------------------------------------------------------------
+
+test.describe('with a coarse pointer', () => {
+  test.use({ hasTouch: true })
+
+  /** Records the pickers opened, instead of opening the system's, which a test cannot use. */
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const opened: { type: string; max: string; value: string }[] = []
+      Object.assign(window, { openedPickers: opened })
+      HTMLInputElement.prototype.showPicker = function (this: HTMLInputElement) {
+        opened.push({ type: this.type, max: this.max, value: this.value })
+      }
+    })
+  })
+
+  async function openedPickers(page: Page) {
+    return page.evaluate(
+      () =>
+        (window as unknown as { openedPickers: { type: string; max: string; value: string }[] })
+          .openedPickers,
+    )
+  }
+
+  function pickerInput(page: Page): Locator {
+    return form(page).locator('input[type="date"]')
+  }
+
+  /**
+   * ADR-0058 decision 4: on a touch device the button opens the system's date picker,
+   * for the field's date, up to today; not the calendar.
+   */
+  test("opens the system's date picker, up to today", async ({ page, request }) => {
+    const now = await today(request)
+    await fromABalance(page)
+    await atTheEndOf(page).fill('30.9.2025')
+
+    await chooseDate(page).click()
+
+    await expect(calendar(page)).toHaveCount(0)
+    expect(await openedPickers(page)).toEqual([{ type: 'date', max: now, value: '2025-09-30' }])
+  })
+
+  /** The date picked is written into the field as if it had been typed. */
+  test('writes the date picked into the field', async ({ page }) => {
+    await fromABalance(page)
+    await chooseDate(page).click()
+
+    await pickerInput(page).fill('2025-09-30', { force: true })
+
+    await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+  })
+
+  /** Typing works as on every device; the date input behind the button is not a field. */
+  test('reads what is typed, and keeps the picker out of the way', async ({ page }) => {
+    await fromABalance(page)
+
+    await atTheEndOf(page).fill('30.9.2025')
+    await atTheEndOf(page).press('Tab')
+
+    await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+    await expect(pickerInput(page)).toHaveAttribute('tabindex', '-1')
+    await expect(pickerInput(page)).toHaveAttribute('aria-hidden', 'true')
+  })
 })

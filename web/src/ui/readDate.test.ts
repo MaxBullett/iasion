@@ -11,7 +11,6 @@ import {
   intervalLength,
   readDate,
   readingText,
-  relativeDay,
   type DateReading,
 } from './readDate'
 
@@ -89,14 +88,6 @@ describe('labels', () => {
     )
     expect(readingText({ kind: 'empty' })).toBeNull()
     expect(readingText(unreadable('xyz') as DateReading)).toBeNull()
-  })
-
-  /** components.md, Date field: today and yesterday also show as a suffix. */
-  it('names today and yesterday, and no other day', () => {
-    expect(relativeDay('2026-12-15', latest)).toBe('Today')
-    expect(relativeDay('2026-12-14', latest)).toBe('Yesterday')
-    expect(relativeDay('2026-12-13', latest)).toBeNull()
-    expect(relativeDay('2026-12-16', latest)).toBeNull()
   })
 })
 

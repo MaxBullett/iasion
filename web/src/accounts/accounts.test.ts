@@ -452,7 +452,7 @@ describe('registerAccount with a starting point', () => {
           today: '2026-11-29',
         },
         fromOpeningDay,
-        { kind: 'invalid', field: 'openedOn', message: 'Choose tomorrow or an earlier date.' },
+        { kind: 'invalid', field: 'openedOn', message: 'Choose today or an earlier date.' },
       ],
     ]
     for (const [problem, form, expected] of cases) {
@@ -507,15 +507,16 @@ describe('startTracking', () => {
   })
 
   /**
-   * ADR-0057 decision 4 with ADR-0015: "Opened on" may be tomorrow, so its latest date is
-   * tomorrow and a day and month without a year read up to it.
+   * ADR-0058 decision 5: an account opens today at the latest, so a day and month
+   * without a year read up to today. "tomorrow" is read, and refused by the API as after
+   * today (components.md, Date field).
    */
-  it('reads the opening day up to tomorrow', () => {
+  it('reads the opening day up to today', () => {
     const opened = (openedOn: string) =>
       startTracking(entry({ answer: 'opening-day', openedOn }), today)
+    expect(opened('15.12')).toEqual({ startingPoint: 'new', openedOn: '2026-12-15' })
+    expect(opened('16.12')).toEqual({ startingPoint: 'new', openedOn: '2025-12-16' })
     expect(opened('tomorrow')).toEqual({ startingPoint: 'new', openedOn: '2026-12-16' })
-    expect(opened('16.12')).toEqual({ startingPoint: 'new', openedOn: '2026-12-16' })
-    expect(opened('17.12')).toEqual({ startingPoint: 'new', openedOn: '2025-12-17' })
   })
 
   /** The balance's date reads up to today: tomorrow's day and month are last year's. */
@@ -811,9 +812,8 @@ describe('recordOpeningBalance', () => {
   })
 
   /**
-   * ADR-0030 decision 2: the date is not after today in the household's time zone. For a
-   * new account that date is the day before it opened (ADR-0015, decision 2), so "Opened
-   * on" may be tomorrow at the latest.
+   * ADR-0030 decision 2: the date is not after today in the household's time zone, and
+   * an account opens today at the latest (ADR-0058, decision 5).
    */
   it('points a date after today at the field the member entered it in', async () => {
     server.use(
@@ -836,7 +836,7 @@ describe('recordOpeningBalance', () => {
     ).toEqual({
       kind: 'invalid',
       field: 'openedOn',
-      message: 'Choose tomorrow or an earlier date.',
+      message: 'Choose today or an earlier date.',
     })
   })
 
