@@ -216,7 +216,8 @@ pub struct RecordOpeningBalance {
 pub enum StartingPoint {
     /// "Existing account": its balance at the end of `date` (ADR-0014). In EUR in R1.
     ExistingAccount { date: Date, balance: Decimal },
-    /// "New account, opened on `opened_on`": 0.00 at the end of the day before.
+    /// "New account, opened on `opened_on`": 0.00 at the end of the day before. It opens
+    /// today at the latest (ADR-0058, decision 5).
     NewAccount { opened_on: Date },
 }
 
@@ -630,10 +631,10 @@ impl PgApp {
         }
         let opening = match opening {
             None => None,
-            Some((date, balance)) => {
+            Some(opening) => {
                 let today = self.today_in(&household.time_zone);
-                match date.filter(|date| *date <= today) {
-                    Some(date) => Some((date, balance)),
+                match opening.date_by(today) {
+                    Some(date) => Some((date, opening.balance)),
                     None => return Err(RegisterAccountError::AfterToday { today }),
                 }
             }
@@ -750,7 +751,7 @@ impl PgApp {
         else {
             return Err(RecordOpeningBalanceError::Unavailable);
         };
-        let (date, balance) = opening_of(command.starting_point).map_err(|error| match error {
+        let opening = opening_of(command.starting_point).map_err(|error| match error {
             MoneyError::NotWholeMinorUnits => RecordOpeningBalanceError::NotWholeMinorUnits,
             MoneyError::OutOfRange => RecordOpeningBalanceError::AmountOutOfRange,
         })?;
@@ -768,7 +769,7 @@ impl PgApp {
             Some(ledger::AccountKind::Registered) => {}
         }
         let today = self.today_in(&household.time_zone);
-        let Some(date) = date.filter(|date| *date <= today) else {
+        let Some(date) = opening.date_by(today) else {
             return Err(RecordOpeningBalanceError::AfterToday { today });
         };
         if let Some(existing) = ledger::opening_balance(&mut transaction, command.account)
@@ -785,7 +786,7 @@ impl PgApp {
             household.opening_party,
             command.account,
             date,
-            balance,
+            opening.balance,
         )
         .await
         .map_err(opening_unavailable)?
@@ -1008,16 +1009,37 @@ fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
     RegisterCounterpartyError::Unavailable
 }
 
-/// The date and balance of the opening balance a starting point gives (ADR-0015,
-/// decision 2): the balance at the end of the date, or 0.00 at the end of the day before
-/// a new account opened. The date is `None` for an account opened on the first civil
-/// date: no day before it can be dated, so it is never today or earlier either.
-fn opening_of(starting_point: StartingPoint) -> Result<(Option<Date>, Money), MoneyError> {
+/// The opening balance a starting point gives (ADR-0015, decision 2): the balance at the
+/// end of the date, or 0.00 at the end of the day before a new account opened.
+struct Opening {
+    /// The date as entered, which is not after today (ADR-0030, decision 2): the
+    /// balance's date, or the day the account opened (ADR-0058, decision 5).
+    entered: Date,
+    /// The opening balance's date. `None` for an account opened on the first civil date:
+    /// no day before it can be dated.
+    date: Option<Date>,
+    balance: Money,
+}
+
+impl Opening {
+    /// The opening balance's date, if what was entered is not after `today`.
+    fn date_by(&self, today: Date) -> Option<Date> {
+        self.date.filter(|_| self.entered <= today)
+    }
+}
+
+fn opening_of(starting_point: StartingPoint) -> Result<Opening, MoneyError> {
     match starting_point {
-        StartingPoint::ExistingAccount { date, balance } => Ok((Some(date), Money::eur(balance)?)),
-        StartingPoint::NewAccount { opened_on } => {
-            Ok((opened_on.yesterday().ok(), Money::zero(Unit::Eur)))
-        }
+        StartingPoint::ExistingAccount { date, balance } => Ok(Opening {
+            entered: date,
+            date: Some(date),
+            balance: Money::eur(balance)?,
+        }),
+        StartingPoint::NewAccount { opened_on } => Ok(Opening {
+            entered: opened_on,
+            date: opened_on.yesterday().ok(),
+            balance: Money::zero(Unit::Eur),
+        }),
     }
 }
 

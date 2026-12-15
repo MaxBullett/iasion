@@ -2,13 +2,15 @@
 // "Start tracking" (S-004, ADR-0015, decision 2): from the account's opening day, which
 // starts at EUR 0.00, from a balance at the end of a day, or, while registering, later.
 // No answer is chosen in advance: there is no reason to guess. Each answer asks only
-// what it needs, and says in a hint what it means. Dates default to today
-// (docs/design/patterns.md, Entering data); whole cents and "not after today" are the
-// backend's rules (ADR-0019, ADR-0030), shown at the field they are about.
+// what it needs, and says in a hint what it means. Dates are date fields (ADR-0057)
+// starting on today (docs/design/patterns.md, Entering data), both up to today: an
+// account opens today at the latest (ADR-0058). Whole cents and "not after today" are
+// the backend's rules (ADR-0019, ADR-0030), shown at the field.
 import { computed } from 'vue'
+import UiDateField from '../ui/UiDateField.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
-import { dayAfter, type StartingPointField, type StartTrackingAnswer } from './accounts'
+import type { StartingPointField, StartTrackingAnswer } from './accounts'
 
 const props = defineProps<{
   id: string
@@ -61,22 +63,20 @@ function fieldMessage(field: 'startTracking' | StartingPointField): FieldMessage
       suffix="EUR"
       :message="fieldMessage('balance')"
     />
-    <UiField
+    <UiDateField
       :id="`${id}-date`"
       v-model="date"
       label="At the end of"
-      type="date"
-      :max="today"
+      :today="today"
       :message="fieldMessage('date')"
     />
   </template>
-  <UiField
+  <UiDateField
     v-else-if="answer === 'opening-day'"
     :id="`${id}-opened-on`"
     v-model="openedOn"
     label="Opened on"
-    type="date"
-    :max="dayAfter(today)"
+    :today="today"
     :message="fieldMessage('openedOn')"
   />
 </template>

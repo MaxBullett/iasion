@@ -7,6 +7,7 @@
 // into what the section shows.
 import type { Account, ApiClient, NewOpeningBalance } from '../api/client'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
+import { readDate } from '../ui/readDate'
 
 export type AccountOwnerRow = { id: string; name: string; share: Fraction }
 
@@ -37,7 +38,7 @@ export type RegisterAccountForm = {
   institution: string | null
   despiteSameName: boolean
   /** When to start tracking it (S-004): a starting point, later, or not answered yet. */
-  startTracking: OpeningBalanceForm | 'later' | null
+  startTracking: OpeningBalanceForm | 'later' | null | StartingPointRefusal
 }
 
 /** The fields of a starting point that a refusal can point at. */
@@ -51,23 +52,57 @@ export type StartTrackingEntry = {
   answer: StartTrackingAnswer | null
   /** As typed. */
   balance: string
-  /** `YYYY-MM-DD`, the end of which the balance holds at. */
+  /** As typed into the date field: the day the balance holds at the end of. */
   date: string
-  /** `YYYY-MM-DD`. */
+  /** As typed into the date field. */
   openedOn: string
 }
 
-/** What was entered as the form sends it: a starting point, later, or no answer yet. */
-export function startTracking(entry: StartTrackingEntry): OpeningBalanceForm | 'later' | null {
+/** A date of the starting point that cannot be read, at its field. */
+export type StartingPointRefusal = { kind: 'invalid'; field: StartingPointField; message: string }
+
+/**
+ * What was entered as the form sends it: a starting point with its dates read
+ * (ADR-0057), later, no answer yet, or the date field that cannot be read. `today` is
+ * the household's, `YYYY-MM-DD`, and both dates read up to it: an account opens today
+ * at the latest (ADR-0058, decision 5).
+ */
+export function startTracking(
+  entry: StartTrackingEntry,
+  today: string,
+): OpeningBalanceForm | 'later' | null | StartingPointRefusal {
   switch (entry.answer) {
-    case 'balance':
-      return { startingPoint: 'existing', date: entry.date, balance: entry.balance }
-    case 'opening-day':
-      return { startingPoint: 'new', openedOn: entry.openedOn }
+    case 'balance': {
+      const date = readDateField(entry.date, today, today)
+      if (typeof date !== 'string') return { kind: 'invalid', field: 'date', message: date.message }
+      return { startingPoint: 'existing', date, balance: entry.balance }
+    }
+    case 'opening-day': {
+      const openedOn = readDateField(entry.openedOn, today, today)
+      if (typeof openedOn !== 'string') {
+        return { kind: 'invalid', field: 'openedOn', message: openedOn.message }
+      }
+      return { startingPoint: 'new', openedOn }
+    }
     case 'later':
       return 'later'
     case null:
       return null
+  }
+}
+
+/** A date field's text as `YYYY-MM-DD`, or what to say at the field. */
+function readDateField(text: string, latest: string, today: string): string | { message: string } {
+  const reading = readDate(text, latest, 'date', today)
+  switch (reading.kind) {
+    case 'date':
+      return reading.date
+    case 'empty':
+      return { message: 'Enter a date.' }
+    case 'rejected':
+      return { message: reading.reason }
+    case 'interval':
+      return { message: 'Enter one date, not two.' }
   }
 }
 
@@ -114,13 +149,6 @@ export function amountText(amount: string): string {
   const [whole = '0', fraction = ''] = (negative ? amount.slice(1) : amount).split('.')
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `${negative ? '-' : ''}${grouped}.${fraction.padEnd(2, '0')}`
-}
-
-/** The civil date after `date`, both `YYYY-MM-DD`: the latest day a new account may open. */
-export function dayAfter(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`)
-  day.setUTCDate(day.getUTCDate() + 1)
-  return day.toISOString().slice(0, 10)
 }
 
 /** "Opening balance EUR 2,450.00 at the end of 30 Sep 2026", or `null` without one. */
@@ -177,6 +205,7 @@ export async function registerAccount(
     return { kind: 'invalid', field: 'startTracking', message: 'Choose when to start tracking.' }
   }
   let openingBalance: NewOpeningBalance | null = null
+  if (startTracking !== 'later' && 'kind' in startTracking) return startTracking
   if (startTracking !== 'later') {
     openingBalance = openingBalanceBody(startTracking)
     if (openingBalance === null) return unreadableBalance
@@ -291,7 +320,7 @@ function startingPointRefusal(
     case '/problems/after-today':
       return form.startingPoint === 'existing'
         ? { kind: 'invalid', field: 'date', message: 'Choose today or an earlier date.' }
-        : { kind: 'invalid', field: 'openedOn', message: 'Choose tomorrow or an earlier date.' }
+        : { kind: 'invalid', field: 'openedOn', message: 'Choose today or an earlier date.' }
   }
   return null
 }

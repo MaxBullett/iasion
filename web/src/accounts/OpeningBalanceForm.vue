@@ -16,6 +16,7 @@ import {
   type StartTrackingEntry,
 } from './accounts'
 import StartTracking from './StartTracking.vue'
+import { dateLabel } from '../ui/readDate'
 
 const props = defineProps<{
   client: ApiClient
@@ -33,16 +34,20 @@ type Field = 'startTracking' | StartingPointField
 const entry = reactive<StartTrackingEntry>({
   answer: null,
   balance: '',
-  date: props.today,
-  openedOn: props.today,
+  date: dateLabel(props.today),
+  openedOn: dateLabel(props.today),
 })
 const message = ref<{ field: Field | null; text: string } | null>(null)
 const busy = ref(false)
 
 async function submit() {
-  const form = startTracking(entry)
+  const form = startTracking(entry, props.today)
   if (form === null || form === 'later') {
     message.value = { field: 'startTracking', text: 'Choose when to start tracking.' }
+    return
+  }
+  if ('kind' in form) {
+    message.value = { field: form.field, text: form.message }
     return
   }
   busy.value = true

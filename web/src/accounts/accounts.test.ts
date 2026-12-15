@@ -24,8 +24,10 @@ import {
   ownersText,
   recordOpeningBalance,
   registerAccount,
+  startTracking,
   type AccountRow,
   type RegisterAccountForm,
+  type StartTrackingEntry,
 } from './accounts'
 
 const baseUrl = 'http://iasion.test'
@@ -450,7 +452,7 @@ describe('registerAccount with a starting point', () => {
           today: '2026-11-29',
         },
         fromOpeningDay,
-        { kind: 'invalid', field: 'openedOn', message: 'Choose tomorrow or an earlier date.' },
+        { kind: 'invalid', field: 'openedOn', message: 'Choose today or an earlier date.' },
       ],
     ]
     for (const [problem, form, expected] of cases) {
@@ -474,6 +476,89 @@ const walletRow: AccountRow = {
 const withOpeningBalance = (date: string, amount: string): AccountRow => ({
   ...walletRow,
   openingBalance: { date, amount },
+})
+
+describe('startTracking', () => {
+  // Tuesday 15 December 2026, the household's today.
+  const today = '2026-12-15'
+  const entry = (fields: Partial<StartTrackingEntry>): StartTrackingEntry => ({
+    answer: 'balance',
+    balance: '2,450.00',
+    date: '',
+    openedOn: '',
+    ...fields,
+  })
+
+  /**
+   * ADR-0057 decision 1: the dates are typed into date fields and read with the
+   * grammar; the form sends the date read, `YYYY-MM-DD`.
+   */
+  it('sends the date a balance holds at as it was read', () => {
+    expect(startTracking(entry({ date: '30.9.2025' }), today)).toEqual({
+      startingPoint: 'existing',
+      date: '2025-09-30',
+      balance: '2,450.00',
+    })
+    expect(startTracking(entry({ date: 'Tue 15 Dec 2026' }), today)).toEqual({
+      startingPoint: 'existing',
+      date: '2026-12-15',
+      balance: '2,450.00',
+    })
+  })
+
+  /**
+   * ADR-0058 decision 5: an account opens today at the latest, so a day and month
+   * without a year read up to today. "tomorrow" is read, and refused by the API as after
+   * today (components.md, Date field).
+   */
+  it('reads the opening day up to today', () => {
+    const opened = (openedOn: string) =>
+      startTracking(entry({ answer: 'opening-day', openedOn }), today)
+    expect(opened('15.12')).toEqual({ startingPoint: 'new', openedOn: '2026-12-15' })
+    expect(opened('16.12')).toEqual({ startingPoint: 'new', openedOn: '2025-12-16' })
+    expect(opened('tomorrow')).toEqual({ startingPoint: 'new', openedOn: '2026-12-16' })
+  })
+
+  /** The balance's date reads up to today: tomorrow's day and month are last year's. */
+  it('reads the date of a balance up to today', () => {
+    expect(startTracking(entry({ date: '16.12' }), today)).toEqual({
+      startingPoint: 'existing',
+      date: '2025-12-16',
+      balance: '2,450.00',
+    })
+  })
+
+  /** components.md, Date field: what it cannot read is said at the field, nothing sent. */
+  it('points at the date field it cannot read, with its reason', () => {
+    expect(startTracking(entry({ date: 'xyz' }), today)).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: "Can't read “xyz” as a date. Try 30.9 or 30 Sep.",
+    })
+    expect(startTracking(entry({ answer: 'opening-day', openedOn: '31.9.2025' }), today)).toEqual({
+      kind: 'invalid',
+      field: 'openedOn',
+      message: 'September has 30 days.',
+    })
+  })
+
+  it('asks for a date when the date field is empty', () => {
+    expect(startTracking(entry({ date: '  ' }), today)).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: 'Enter a date.',
+    })
+    expect(startTracking(entry({ answer: 'opening-day' }), today)).toEqual({
+      kind: 'invalid',
+      field: 'openedOn',
+      message: 'Enter a date.',
+    })
+  })
+
+  it('reads no date for "Later" or no answer', () => {
+    expect(startTracking(entry({ answer: 'later', date: 'xyz' }), today)).toBe('later')
+    expect(startTracking(entry({ answer: null, date: 'xyz' }), today)).toBeNull()
+  })
 })
 
 describe('AccountRow.openingBalance', () => {
@@ -727,9 +812,8 @@ describe('recordOpeningBalance', () => {
   })
 
   /**
-   * ADR-0030 decision 2: the date is not after today in the household's time zone. For a
-   * new account that date is the day before it opened (ADR-0015, decision 2), so "Opened
-   * on" may be tomorrow at the latest.
+   * ADR-0030 decision 2: the date is not after today in the household's time zone, and
+   * an account opens today at the latest (ADR-0058, decision 5).
    */
   it('points a date after today at the field the member entered it in', async () => {
     server.use(
@@ -752,7 +836,7 @@ describe('recordOpeningBalance', () => {
     ).toEqual({
       kind: 'invalid',
       field: 'openedOn',
-      message: 'Choose tomorrow or an earlier date.',
+      message: 'Choose today or an earlier date.',
     })
   })
 

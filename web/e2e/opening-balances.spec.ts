@@ -9,6 +9,7 @@
 // session. Each test sets up its own household (ADR-0047), with the joint current
 // account and Alex's cash wallet registered through the API, without a starting point.
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { addDays, dateLabel } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
 const joint = 'Joint current account'
@@ -33,13 +34,6 @@ async function session(request: APIRequestContext) {
 /** Today in the household's time zone (ADR-0030), `YYYY-MM-DD`. */
 async function today(request: APIRequestContext) {
   return (await session(request)).today
-}
-
-/** The civil date `days` after `date`, both `YYYY-MM-DD`. */
-function addDays(date: string, days: number) {
-  const day = new Date(`${date}T00:00:00Z`)
-  day.setUTCDate(day.getUTCDate() + days)
-  return day.toISOString().slice(0, 10)
 }
 
 /** The reference household's joint current account and Alex's cash wallet. */
@@ -288,8 +282,8 @@ test('asks for an answer before recording, without sending anything', async ({ p
 
 /**
  * From a balance: an amount field (inputmode decimal, EUR suffix) and the date it
- * holds at, today by default and at most today (docs/design/patterns.md, Entering data;
- * ADR-0030). The hint says what the answer means.
+ * holds at, a date field starting on today (docs/design/patterns.md, Entering data;
+ * ADR-0057, ADR-0058). The hint says what the answer means.
  */
 test("asks from a balance for the balance at the end of a date, today's by default", async ({
   page,
@@ -305,16 +299,14 @@ test("asks from a balance for the balance at the end of a date, today's by defau
   await expect(balance(page)).toHaveValue('')
   await expect(balance(page)).toHaveAttribute('inputmode', 'decimal')
   await expect(form(page).getByText('EUR', { exact: true })).toBeVisible()
-  await expect(atTheEndOf(page)).toHaveAttribute('type', 'date')
-  await expect(atTheEndOf(page)).toHaveValue(now)
-  await expect(atTheEndOf(page)).toHaveAttribute('max', now)
+  await expect(atTheEndOf(page)).toHaveAttribute('type', 'text')
+  await expect(atTheEndOf(page)).toHaveValue(dateLabel(now))
   await expect(openedOn(page)).toHaveCount(0)
 })
 
 /**
- * From its opening day: the day it opened, today by default and tomorrow at the
- * latest, since the day before is at most today (ADR-0015, ADR-0030). Switching
- * answers switches what is asked, and the hint with it.
+ * From its opening day: the day it opened, a date field starting on today (ADR-0057).
+ * Switching answers switches what is asked, and the hint with it.
  */
 test('asks from its opening day for the day it opened, and switches answers', async ({
   page,
@@ -328,9 +320,8 @@ test('asks from its opening day for the day it opened, and switches answers', as
 
   await expect(form(page).getByText(hints['From its opening day'])).toBeVisible()
   await expect(openedOn(page)).toBeVisible()
-  await expect(openedOn(page)).toHaveAttribute('type', 'date')
-  await expect(openedOn(page)).toHaveValue(now)
-  await expect(openedOn(page)).toHaveAttribute('max', addDays(now, 1))
+  await expect(openedOn(page)).toHaveAttribute('type', 'text')
+  await expect(openedOn(page)).toHaveValue(dateLabel(now))
   await expect(balance(page)).toHaveCount(0)
   await expect(atTheEndOf(page)).toHaveCount(0)
 
@@ -359,7 +350,7 @@ test('rejects a balance that is not in whole cents at the balance field', async 
   ).toBeVisible()
   await expect(dialog(page)).toBeVisible()
   await expect(balance(page)).toHaveValue('2450.005')
-  await expect(atTheEndOf(page)).toHaveValue('2026-09-30')
+  await expect(atTheEndOf(page)).toHaveValue(dateLabel('2026-09-30'))
 })
 
 /** Contract: a balance that is not an amount is rejected in the browser, and nothing is sent. */
@@ -394,15 +385,15 @@ test('rejects a date after today at the date field', async ({ page, request }) =
 
   await expect(form(page).getByText('Choose today or an earlier date.')).toBeVisible()
   await expect(dialog(page)).toBeVisible()
-  await expect(atTheEndOf(page)).toHaveValue(later)
+  await expect(atTheEndOf(page)).toHaveValue(dateLabel(later))
   await expect(balance(page)).toHaveValue('2450.00')
 })
 
 /**
- * ADR-0030 decision 2 and ADR-0015 decision 2: a new account's opening balance is dated
- * the day before it opened, so "Opened on" may be tomorrow at the latest.
+ * ADR-0058 decision 5: an account opens today at the latest. The date is a month ahead,
+ * so the test does not depend on the time of day it runs.
  */
-test('rejects an opening day after tomorrow at the opened-on field', async ({ page, request }) => {
+test('rejects an opening day after today at the opened-on field', async ({ page, request }) => {
   const later = addDays(await today(request), 30)
   await page.goto('/')
   await recordButton(page, joint).click()
@@ -411,9 +402,9 @@ test('rejects an opening day after tomorrow at the opened-on field', async ({ pa
   await openedOn(page).fill(later)
   await submit(page)
 
-  await expect(form(page).getByText('Choose tomorrow or an earlier date.')).toBeVisible()
+  await expect(form(page).getByText('Choose today or an earlier date.')).toBeVisible()
   await expect(dialog(page)).toBeVisible()
-  await expect(openedOn(page)).toHaveValue(later)
+  await expect(openedOn(page)).toHaveValue(dateLabel(later))
 })
 
 /** docs/design/components.md, Dialog: closing it records nothing (Cancel or Escape). */
@@ -449,7 +440,7 @@ test('opens afresh after it was cancelled', async ({ page, request }) => {
   await expect(answer(page, 'From its opening day')).not.toBeChecked()
   await answer(page, 'From a balance').check()
   await expect(balance(page)).toHaveValue('')
-  await expect(atTheEndOf(page)).toHaveValue(now)
+  await expect(atTheEndOf(page)).toHaveValue(dateLabel(now))
 })
 
 // --- Registering with a starting point ---------------------------------------------
@@ -604,7 +595,7 @@ test('registers nothing when the starting point is rejected, and keeps what was 
 
   await expect(within.getByText('Choose today or an earlier date.')).toBeVisible()
   await expect(account(page, "Alex's current account")).toHaveCount(0)
-  await expect(atTheEndOf(page, within)).toHaveValue(later)
+  await expect(atTheEndOf(page, within)).toHaveValue(dateLabel(later))
 })
 
 // --- Layout ------------------------------------------------------------------------

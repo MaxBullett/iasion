@@ -17,7 +17,8 @@ is built with the first story that needs it, following its section here.
 | Ownership split | `UiOwnershipSplit` |
 | Error box (States) | `UiErrorBox` |
 | Pill | `UiPill` |
-| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Date field, Empty and Loading (States), Flow chart | not yet |
+| Date field | `UiDateField`, its calendar `UiDateCalendar` |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
@@ -340,7 +341,8 @@ Use:
   a field.
 - While typing, the reading below in `ink-2`: "Wed 30 Sep 2026", or "Thu 1 Oct – Sat
   31 Oct 2026 · 31 days" for an interval. It sits where a message goes; a message
-  replaces it.
+  replaces it. The field keeps that line under it even when empty, so nothing below
+  moves as the reading appears and goes.
 - On leaving the field or on Enter, the text becomes the reading ("Tue 15 Dec 2026")
   and the reading below goes. Nothing is shown beside it: the weekday and date say
   which day it is ([ADR-0058](../adr/0058-date-field-after-review.md)).
@@ -358,7 +360,8 @@ more: "sep", "sept", "september"):
   "sep 30", "30 september 2025", "30 sep 25". Beside a month name, one or two digits
   are the day and four the year; with two numbers, the first is the day.
 - **Words:** "today", "yesterday", "tomorrow" (read, then refused as after today), and a
-  weekday name: "fri", "friday".
+  weekday name: "fri", "friday". A weekday before a date is checked against it, never
+  used to pick another date: "Tue 15 Dec 2026".
 - **A missing year** (and a two-digit year, and a weekday) means the latest matching
   date on or before the latest date: on Tue 15 Dec 2026, "30.12" is 30 Dec 2025, "fri"
   is Fri 11 Dec, "tue" is today and "1.1.99" is 1 Jan 1999.
@@ -366,17 +369,29 @@ more: "sep", "sept", "september"):
   month; a year alone ("2025") the whole year; two dates joined by "to", "–" or a
   hyphen with spaces around it ("1.10 to 15.10", "1.10 - 15.10") a start and an end;
   one date is one day. Either end takes what it leaves out from the other: "1 to 15
-  oct", "1.10 to 15". Both ends count.
+  oct", "1.10 to 15"; a start without a year takes the end's, so an interval across
+  the new year needs the start's year: "1.12.25 to 15.1". A month as the start is its
+  first day and as the end its last: "sep to nov". Both ends count.
 
 It rejects, saying what to type instead:
 
-- What it cannot read: "Can't read “xyz” as a date. Try 30.9 or 30 Sep."
-- A date that does not exist: "September has 30 days." Never rolled over to 1 Oct.
+- Nothing typed, on saving: "Enter a date."
+- What it cannot read, a day alone ("15") included: "Can't read “xyz” as a date. Try
+  30.9 or 30 Sep."
+- A date that does not exist: "September has 30 days.", "February 2025 has 28 days.",
+  "February has 28 or 29 days." without a year. Never rolled over to 1 Oct. Beyond any
+  month: "No month has 32 days.", "Days start at 1.", "There are only 12 months.",
+  "Months start at 1."
+- A weekday that does not match the date: "15 Dec 2026 is a Tuesday."
 - "last" before a weekday: "Type just the weekday: fri."
-- A month without a day in a date field: "Add a day, e.g. 30 Sep."
+- A month or a year without a day in a date field: "Add a day, e.g. 15 Sep." and "Add
+  a day and month, e.g. 30 Sep 2025."
+- Two dates in a date field: "Enter one date, not two."
 - An interval that ends before it starts: "It ends before it starts."
 - The month still running, as a whole month: "December isn't over yet: 1 Dec to 15 Dec,
-  or Dec 2025?", both offered as buttons that fill the field.
+  or Dec 2025?", both offered as buttons that fill the field. With its year typed, only
+  the first ("December 2026 isn't over yet: 1 Dec to 15 Dec?"); the year still running
+  likewise ("2026 isn't over yet: 1 Jan to 15 Dec?").
 
 The calendar, with a fine pointer (mouse, trackpad):
 
@@ -407,7 +422,9 @@ Provide:
 - The field: a labelled text input with `aria-describedby` on the reading or message,
   and `aria-invalid="true"` when rejected.
 - The calendar: the WAI-ARIA Authoring Practices date picker dialog. A dialog labelled
-  by its month and year, holding a grid of days. The arrow keys move by day and week,
+  by its month and year, holding a grid of days, each named by its reading ("Tue 15 Dec
+  2026"), today with `aria-current="date"`, the chosen day `aria-selected`, later days
+  `aria-disabled`. The arrow keys move by day and week,
   Home and End to the start and end of the week, Page Up and Page Down by month, Shift
   with them by year (Ctrl with them is the browser's, for switching tabs); Enter or
   Space chooses; Escape closes; focus goes back to the button. In the months and years,
