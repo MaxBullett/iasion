@@ -342,8 +342,8 @@ async fn a_date_after_today_names_today() {
     assert_eq!(*at, date(2026, 11, 30));
 }
 
-/// An unknown account or party names the ID that is unknown, as the problems of
-/// registering an account do.
+/// An unknown account or party names the ID that is unknown, in `accounts` or
+/// `parties`, as the problems of registering an account do.
 #[tokio::test]
 async fn an_unknown_account_or_party_names_it() {
     let (app, _, _) = household();
@@ -355,11 +355,11 @@ async fn an_unknown_account_or_party_names_it() {
 
     let reply = api.send(record(SETUP_EMAIL, unknown_account)).await;
     reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem::UNKNOWN_ACCOUNT);
-    assert_eq!(reply.json()["account"], json!(account_id(7)));
+    assert_eq!(reply.json()["accounts"], json!([account_id(7)]));
 
     let reply = api.send(record(SETUP_EMAIL, unknown_party)).await;
     reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem::UNKNOWN_PARTY);
-    assert_eq!(reply.json()["party"], json!(counterparty_id(7)));
+    assert_eq!(reply.json()["parties"], json!([counterparty_id(7)]));
 }
 
 /// ADR-0061, decision 3: the amount has no sign. A minus makes the body malformed, and

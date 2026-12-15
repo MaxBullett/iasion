@@ -347,9 +347,13 @@ async fn the_counterpartys_flow_is_visible_and_counts_as_in(
 }
 
 /// Given any recorded transaction, then it carries a valid time (the date entered) and
-/// a recorded time (when it was saved): the clock's instant, in its first version, with
-/// the acting member (ADR-0010, ADR-0028).
+/// a recorded time (when it was saved): the database transaction's timestamp
+/// (ADR-0033, decision 10), so between the moments before and after the command, in
+/// its first version, with the acting member (ADR-0010, ADR-0028).
 #[sqlx::test(migrations = "../migrations/migrations")]
+// The recorded time is the database's, not the app clock's: the test reads the real
+// clock to bound it.
+#[allow(clippy::disallowed_methods)]
 async fn a_transaction_carries_its_valid_time_and_recorded_time(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
@@ -357,14 +361,20 @@ async fn a_transaction_carries_its_valid_time_and_recorded_time(
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
 
+    let before = Timestamp::now();
     let recorded = app
         .record_transaction(household.sam, salary(&household))
         .await
         .unwrap();
+    let after = Timestamp::now();
 
     assert_eq!(recorded.valid_time, ValidTime::Date(october_28()));
     assert_eq!(recorded.version.number, 1);
-    assert_eq!(recorded.version.recorded_at, noon());
+    assert!(
+        before <= recorded.version.recorded_at && recorded.version.recorded_at <= after,
+        "recorded at {}, not between {before} and {after}",
+        recorded.version.recorded_at
+    );
     assert_eq!(recorded.version.recorded_by, household.sam);
     let stored = app.transaction(recorded.id).await.unwrap().unwrap();
     assert_eq!(stored.version, recorded.version);
