@@ -319,6 +319,8 @@ test('pages by month with Page Up, and closes with Escape inside the dialog', as
   await fromABalance(page)
   await atTheEndOf(page).fill('15.9.2025')
   await chooseDate(page).click()
+  // Focus moves to the day once the calendar is open, a task after the click.
+  await expect(day(page, '2025-09-15')).toBeFocused()
 
   await page.keyboard.press('PageUp')
 
