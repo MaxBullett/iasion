@@ -855,7 +855,8 @@ Status: open, parked until the multi-currency release
 
 ## OQ-048: Where forms live: in the section or in a dialog
 
-Raised in review of S-003. Decide with S-015, before more forms are added.
+Raised in review of S-003. Decide with the app shell (OQ-049), or with S-015 if that
+comes first.
 
 The forms of S-001 to S-003 sit in their sections under the lists, and a party created
 from a picker opens a dialog with the same form (docs/design/components.md, Dialog).
@@ -872,4 +873,23 @@ for correcting an item (S-015). Open:
 - Does recording flows (S-005 to S-007), the most frequent task, follow the same
   pattern, or keep a form that stays open for the next entry?
 
-Status: open, parked until S-015
+Status: open, parked until the app shell (OQ-049) or S-015, whichever comes first
+
+## OQ-049: When the app gets its shell and navigation
+
+Raised while starting S-005.
+
+The walking skeleton and S-001 to S-004 put everything on one page: members,
+counterparties and accounts, each section with its form below its list. The page was
+never meant to last, but nothing schedules what replaces it. The design system
+describes navigation (docs/design/components.md, Navigation: a top bar on desktop, a
+tab bar on phone) and puts the primary action in the header (docs/design/patterns.md,
+Phone), but Navigation is not built yet. Open:
+
+- When in R1 does an app shell with navigation between views replace the page?
+- Which views does it navigate between, and where do forms go (OQ-048)?
+
+Status: first point resolved, recorded in [r1.md](releases/r1.md#enablers): an
+enabler of R1, built before the first view story (S-012, S-013, S-016) and starting
+from mockups. Until then each form is built so that it does not depend on where it is
+placed, and goes on the page. The second point is decided with the enabler, in an ADR.
