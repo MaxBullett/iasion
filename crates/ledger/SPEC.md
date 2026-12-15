@@ -49,7 +49,8 @@ An opening balance (S-004) is recorded under the account's lock (ADR-0051), with
 checks in this order: the balance (whole cents, below 10^18, `docs/conventions.md`), the
 account (a current registered account, not an implicit one, ADR-0056), the date (not
 after today in the household's time zone, ADR-0030), and no non-void opening balance
-already (ADR-0015). "New account, opened on D" is 0.00 at the end of D-1. The opening
+already (ADR-0015). "New account, opened on D" is 0.00 at the end of D-1, with D not
+after today (ADR-0058), so its date is before today. The opening
 balance, its checkpoint and its transaction are first versions with one recorded time
 and the acting member (ADR-0028, ADR-0033, decision 10). Its date and balance are its
 checkpoint's; nothing stores them twice.

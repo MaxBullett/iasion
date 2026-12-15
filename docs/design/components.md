@@ -342,11 +342,10 @@ Use:
   31 Oct 2026 · 31 days" for an interval. It sits where a message goes; a message
   replaces it.
 - On leaving the field or on Enter, the text becomes the reading ("Tue 15 Dec 2026")
-  and the reading below goes. Today and yesterday also show "Today" or "Yesterday" as a
-  suffix.
-- A latest date: today, unless the field allows later ("Opened on" allows tomorrow).
-  It decides what a missing year means and which calendar days are disabled; rejecting
-  a later date is the API's answer.
+  and the reading below goes. Nothing is shown beside it: the weekday and date say
+  which day it is ([ADR-0058](../adr/0058-date-field-after-review.md)).
+- The latest date is today. It decides what a missing year means and which calendar
+  days are disabled; rejecting a later date is the API's answer.
 - Where a flow is entered, today as the default (patterns.md, Entering data).
 
 It reads (English, any case; a name may be shortened to its first three letters or
@@ -358,8 +357,8 @@ more: "sep", "sept", "september"):
 - **Names:** a day and a month name in either order, with or without a year: "30 sep",
   "sep 30", "30 september 2025", "30 sep 25". Beside a month name, one or two digits
   are the day and four the year; with two numbers, the first is the day.
-- **Words:** "today", "yesterday", "tomorrow" (only where the latest date allows it),
-  and a weekday name: "fri", "friday".
+- **Words:** "today", "yesterday", "tomorrow" (read, then refused as after today), and a
+  weekday name: "fri", "friday".
 - **A missing year** (and a two-digit year, and a weekday) means the latest matching
   date on or before the latest date: on Tue 15 Dec 2026, "30.12" is 30 Dec 2025, "fri"
   is Fri 11 Dec, "tue" is today and "1.1.99" is 1 Jan 1999.
@@ -379,18 +378,29 @@ It rejects, saying what to type instead:
 - The month still running, as a whole month: "December isn't over yet: 1 Dec to 15 Dec,
   or Dec 2025?", both offered as buttons that fill the field.
 
-The calendar:
+The calendar, with a fine pointer (mouse, trackpad):
 
 - Opened by an icon button at the end of the field ("Choose date", "Choose dates"),
-  never on focus; below the field, the field's width on phone.
+  never on focus. Below the field if it fits there, above if not, and moved into the
+  window if it fits neither; at least 16rem wide, the field's width if wider.
 - Opens on the month of the field's value, or of today; today and the chosen date or
   interval are marked; days after the latest date are shown, disabled.
-- Previous and next month buttons and the month and year as its title; no year
-  control.
+- Its title, the month and year, is a button ("Choose month and year"): from the days
+  it shows the twelve months of the year, from the months twelve years, ending with
+  the latest date's year when that is among them. Choosing a year shows its months,
+  choosing a month its days. Previous and next buttons page by month, year or twelve
+  years ("Previous month", "Previous year", "Previous years"); months and years that
+  start after the latest date are disabled, and so is "Next" when what it would show
+  starts after it.
 - Weeks start on Monday.
 - Choosing a day writes it into the field and closes the calendar. An interval: the
   first day chosen is the start and the second the end, with the range shown as the
   pointer moves; a second day before the start becomes the new start.
+
+With a coarse pointer (touch, `pointer: coarse`), the button opens the system's date
+picker instead, through a date input behind it (`showPicker()`, `max` the latest date),
+and writes the date picked into the field as if it had been typed. Typing works the
+same on every device.
 
 Provide:
 
@@ -399,8 +409,9 @@ Provide:
 - The calendar: the WAI-ARIA Authoring Practices date picker dialog. A dialog labelled
   by its month and year, holding a grid of days. The arrow keys move by day and week,
   Home and End to the start and end of the week, Page Up and Page Down by month, Shift
-  with them by year; Enter or Space chooses; Escape closes; focus goes back to the
-  button.
+  with them by year (Ctrl with them is the browser's, for switching tabs); Enter or
+  Space chooses; Escape closes; focus goes back to the button. In the months and years,
+  the arrow keys move between them and Enter chooses.
 - The grammar as a plain TypeScript module, from text and a latest date to a date, an
   interval or a reason, unit- and property-tested (e.g. every date's reading reads back
   as the same date).
