@@ -75,6 +75,8 @@ Three levels, decided by the backend and shown where the input is:
 - Phone: one column, controls `control-lg`, the primary button at the bottom within
   thumb reach.
 - A draft survives a failed save and a dropped connection.
+- Recording a flow keeps the form after a save: every field goes back to its default,
+  focus goes to the first field, and a Status line says what was saved (ADR-0059).
 - Nothing moves while you type or leave a field: what appears as you type keeps its
   room, such as the line under a date field for its reading. A button that moves
   between press and release loses the click.

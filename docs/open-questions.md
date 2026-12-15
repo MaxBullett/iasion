@@ -871,7 +871,9 @@ for correcting an item (S-015). Open:
   or turn the second dialog into a step of the first?
 - Phone: a sheet over the view, or a page of its own with the browser's back button?
 - Does recording flows (S-005 to S-007), the most frequent task, follow the same
-  pattern, or keep a form that stays open for the next entry?
+  pattern, or keep a form that stays open for the next entry? Decided:
+  [ADR-0059](adr/0059-flow-form-resets-after-save.md), a form that stays after a save and
+  resets to its defaults.
 
 Status: open, parked until the app shell (OQ-049) or S-015, whichever comes first
 
