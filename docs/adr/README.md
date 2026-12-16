@@ -72,3 +72,4 @@ supersedes the old one and update the old one's status.
 | [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted |
 | [0063](0063-message-line-closer-to-its-control.md) | The message line sits closer to its control than to the next one | Accepted |
 | [0064](0064-interval-in-two-steps.md) | An interval is picked in two steps, start then end, the same on every device | Accepted |
+| [0065](0065-interval-in-the-api.md) | A transaction is recorded with a date or an interval, and money out mirrors money in | Accepted |
