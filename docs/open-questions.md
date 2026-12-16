@@ -917,3 +917,25 @@ docs/design/charts.md), so this waits for the first one. Options:
 - **Spread over its days:** ruled out by ADR-0009, decision 2.
 
 Status: open, decide with the first chart over time
+
+## OQ-051: How an expected flow from a scheduled generator becomes a realized one
+
+Raised while starting S-006.
+
+A recurring flow, such as rent by standing order or a monthly fee, is a scheduled
+generator: it produces expected flows (docs/primitives.md, Generator). The ledger
+records only what happened, so an expected flow never books itself: a standing order
+that bounced, or a fee that changed, would otherwise stand as a fact nobody saw
+(ADR-0007). A realized flow "may be linked to the generator that predicted it", but
+nothing says how that link is made.
+
+Generators are out of scope for R1 (docs/releases/r1.md, Later), and once import
+exists (R2) a standing order arrives as a statement line like any other. Options:
+
+- **Confirmed by hand:** the expected flow is offered for recording with one action
+  ("Rent, EUR 1,150.00, due 1 Nov: record it"), and the recorded flow is linked.
+- **Matched on import:** an imported flow that fits an expected one is linked to it.
+- **Both:** confirming by hand for accounts without import, matching for those with
+  it. Preferred so far.
+
+Status: open, decide with the first story on scheduled generators (A1.14)

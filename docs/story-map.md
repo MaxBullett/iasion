@@ -42,6 +42,7 @@ Onboarding follows [ADR-0007](adr/0007-onboarding-present-first.md).
 | A1.11 | Attach documents | | later |
 | A1.12 | Maintain contracts over time | Rate resets, prepayments, end dates. | later |
 | A1.13 | Import & confirm | | R2 |
+| A1.14 | Set up recurring flows | A scheduled generator from a fixed recurrence, e.g. rent by standing order. Its expected flows become realized ones by confirmation or matching (OQ-051). | later |
 
 ### A2: Understand the present
 
