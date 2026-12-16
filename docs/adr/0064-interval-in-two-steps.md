@@ -4,6 +4,7 @@
 - Date: 2026-12-16
 - Refines: ADR-0057, ADR-0058
 - Related: ADR-0009, ADR-0060, ADR-0062
+- Refined by: ADR-0066
 
 ## Context
 
