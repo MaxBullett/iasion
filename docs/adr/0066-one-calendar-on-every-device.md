@@ -4,6 +4,7 @@
 - Date: 2026-12-16
 - Supersedes: ADR-0058, decision 4
 - Refines: ADR-0057, ADR-0064
+- Refined by: ADR-0068
 - Related: ADR-0062, ADR-0067
 
 ## Context
