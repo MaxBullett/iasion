@@ -1,11 +1,14 @@
 <script setup lang="ts">
 // The start screen: who is signed in, first setup while no household exists (S-001),
 // and afterwards the household's members (S-001), counterparties (S-002) and accounts
-// with their starting points (S-003, S-004). The sections share one party directory.
+// with their starting points (S-003, S-004), and recording a flow on them (S-005). The
+// sections share one party directory; the flow form takes the accounts as listed.
 import { onMounted, ref } from 'vue'
+import type { AccountRow } from '../accounts/accounts'
 import AccountsSection from '../accounts/AccountsSection.vue'
 import { createApiClient } from '../api/client'
 import CounterpartiesSection from '../counterparties/CounterpartiesSection.vue'
+import FlowSection from '../flows/FlowSection.vue'
 import { createPartyDirectory, providePartyDirectory } from '../household/directory'
 import MembersSection from '../members/MembersSection.vue'
 import SetupForm from '../setup/SetupForm.vue'
@@ -16,6 +19,7 @@ import { loadSession, type SessionState } from './session'
 const client = createApiClient()
 providePartyDirectory(createPartyDirectory(client))
 const state = ref<SessionState>({ kind: 'loading' })
+const accounts = ref<AccountRow[] | null>(null)
 
 async function load() {
   state.value = await loadSession(client)
@@ -36,7 +40,12 @@ onMounted(load)
         </div>
         <MembersSection :client="client" />
         <CounterpartiesSection :client="client" />
-        <AccountsSection :client="client" :today="state.household.today" />
+        <AccountsSection
+          :client="client"
+          :today="state.household.today"
+          @accounts="accounts = $event"
+        />
+        <FlowSection :client="client" :today="state.household.today" :accounts="accounts" />
       </template>
       <template v-else>
         <p>Signed in as {{ state.email }}</p>
