@@ -268,6 +268,11 @@ Acceptance criteria:
   first day of the interval, then it is marked approximate as well (ADR-0014).
 - Given that aggregate flow, when I view the derived position as of 2026-10-31 or
   later, then it includes the full EUR 640.00 and is not marked approximate.
+- Given an account and aggregate party "Tips", when I record an aggregate flow of
+  money in of EUR 120.00 for 2026-10-01 to 2026-10-31, then it is stored as one
+  transaction with that interval and two flows, EUR +120.00 on the account and
+  EUR -120.00 on the implicit account of Tips. Money in and money out take an
+  interval alike.
 - Given an interval whose end is before its start, when I record the flow, then it is
   rejected.
 - Given Alex's cash wallet with a derived position of EUR 20.00, when I record spending
