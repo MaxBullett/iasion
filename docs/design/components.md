@@ -402,13 +402,19 @@ It rejects, saying what to type instead:
   the first ("December 2026 isn't over yet: 1 Dec to 15 Dec?"); the year still running
   likewise ("2026 isn't over yet: 1 Jan to 15 Dec?").
 
-The calendar, with a fine pointer (mouse, trackpad):
+The calendar, the same on every device
+([ADR-0066](../adr/0066-one-calendar-on-every-device.md)):
 
 - Opened by an icon button at the end of the field ("Choose date", "Choose dates"),
   never on focus. Below the field if it fits there, above if not, and moved into the
-  window if it fits neither; at least 16rem wide, the field's width if wider.
-- Opens on the month of the field's value, or of today; today and the chosen date or
-  interval are marked; days after the latest date are shown, disabled.
+  window if it fits neither; at least 16rem wide, the field's width if wider. With a
+  coarse pointer (touch, `pointer: coarse`) its days, months and years are at least
+  `control-lg` tall and wide.
+- Opens on the month of what the field holds: its date, or its period's first day;
+  on today's month when it holds neither. Today and the chosen date or interval are
+  marked; days after the latest date are shown, disabled.
+- A "Today" button shows today's month and puts the focus on today, without choosing
+  it; disabled while today's month is shown with the focus on today.
 - Its title, the month and year, is a button ("Choose month and year"): from the days
   it shows the twelve months of the year, from the months twelve years, ending with
   the latest date's year when that is among them. Choosing a year shows its months,
@@ -420,10 +426,7 @@ The calendar, with a fine pointer (mouse, trackpad):
 - Choosing a day writes it into the field and closes the calendar. An interval is
   picked in two steps, below.
 
-With a coarse pointer (touch, `pointer: coarse`), the button opens the system's date
-picker instead, through a date input behind it (`showPicker()`, `max` the latest date),
-and writes the date picked into the field as if it had been typed. Typing works the
-same on every device.
+Typing works the same on every device.
 
 An interval is picked with the button in two steps, start then end, the same on every
 device ([ADR-0064](../adr/0064-interval-in-two-steps.md)). What the field holds decides
@@ -431,17 +434,18 @@ the step:
 
 - Start: the calendar icon, "Choose dates". The date picked is written followed by
   " to " ("Thu 1 Oct 2026 to "), the cursor at its end.
-- End: the button shows the label "End date" beside a calendar icon with an end marker
-  (accessible name "Choose the end date"), with a `signal` outline. The line reads
-  "From Thu 1 Oct 2026. Choose the end date, or leave it for one day." The date picked
-  completes the interval and the button is back to the start.
-- Clearing the field or deleting " to " is the start step again; Escape closes a picker
-  without changing the step. Leaving the field in the end step takes the start alone.
+- End: the button's icon is a calendar with an end mark (accessible name "Choose the
+  end date"); nothing else about it changes, so nothing moves (ADR-0066). The line
+  under the field reads the start alone, as for any text. The date picked completes
+  the interval and the button is back to the start.
+- Clearing the field or deleting " to " is the start step again; Escape closes the
+  calendar without changing the step. Leaving the field in the end step takes the
+  start alone.
 - The calendar names the step above its title ("Choose the start date", "Choose the
   end date") and stays open after the start, which is marked; the range follows the
-  pointer, and a day before the start becomes the new start.
-- The system picker opens once per tap, in the end step limited to on or after the
-  start (`min`).
+  pointer, and a day before the start becomes the new start. In the end step a button
+  below the step, named for the start alone ("Only Thu 1 Oct"), closes it with that
+  one day.
 
 Provide:
 
