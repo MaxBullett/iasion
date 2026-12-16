@@ -59,15 +59,24 @@ const describedBy = computed(
         <span>{{ option.label }}</span>
       </label>
     </div>
-    <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
-    <p v-if="message" :id="messageId" class="message" role="alert">
-      <UiValidationIcon :level="message.level" />
-      <span>{{ message.text }}</span>
-    </p>
+    <div class="slot">
+      <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
+      <p v-if="message" :id="messageId" class="message" role="alert">
+        <UiValidationIcon :level="message.level" />
+        <span>{{ message.text }}</span>
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The line kept for the help text and the message, said or not (ADR-0062). */
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-block-size: var(--message-line);
+}
 .toggle-group {
   display: flex;
   flex-direction: column;

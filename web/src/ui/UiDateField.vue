@@ -3,8 +3,8 @@
 // as text, read as it is typed with the grammar in readDate.ts. While typing, the
 // reading shows below; on leaving the field or on Enter the text becomes the reading,
 // so what is saved is what is shown. What cannot be read is said at the field once it
-// is left, and kept as typed. The line below is kept even when empty, so nothing moves
-// under the pointer as the reading comes and goes. A button at its end opens a calendar
+// is left, and kept as typed. The line below is kept even when empty, as under every
+// control (ADR-0062), so nothing moves under the pointer as the reading comes and goes. A button at its end opens a calendar
 // for the dates near today, or on touch devices the system's date picker; nothing
 // steps the date. Today, the latest date, only decides what a missing year means and
 // which days can be picked: a date after it is still the API's to refuse (ADR-0030).
@@ -161,13 +161,15 @@ function onPicked(event: Event) {
       @choose="choose"
       @closed="button?.focus()"
     />
-    <p v-if="shown" :id="messageId" class="message" role="alert">
-      <UiValidationIcon :level="shown.level" />
-      <span>{{ shown.text }}</span>
-    </p>
-    <!-- The line is kept when empty, so nothing below moves as the reading comes and goes
+    <div class="slot">
+      <p v-if="shown" :id="messageId" class="message" role="alert">
+        <UiValidationIcon :level="shown.level" />
+        <span>{{ shown.text }}</span>
+      </p>
+      <!-- The line is kept when empty, so nothing below moves as the reading comes and goes
          (docs/design/patterns.md, Entering data). -->
-    <p v-else :id="noteId" class="note">{{ note }}</p>
+      <p v-else-if="note" :id="noteId" class="note">{{ note }}</p>
+    </div>
   </div>
 </template>
 
@@ -261,9 +263,9 @@ function onPicked(event: Event) {
   padding: 0 calc(var(--space-3) - 1px);
 }
 
-.note,
-.message {
-  min-block-size: calc(var(--label-size) * var(--label-line));
+/* The line kept for the reading or the message, said or not (ADR-0062). */
+.slot {
+  min-block-size: var(--message-line);
 }
 
 .note {

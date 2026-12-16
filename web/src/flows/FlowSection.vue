@@ -218,7 +218,8 @@ void directory.load()
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  /* Each control keeps a line for its message; that line does the rest (ADR-0062). */
+  gap: var(--space-2);
 }
 
 .actions {

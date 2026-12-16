@@ -6,7 +6,8 @@
 // value, handed what was typed. The WAI-ARIA combobox pattern with a listbox popup:
 // focus stays in the field, arrow keys move the active option, Enter picks it, Escape
 // closes the list, Backspace in an empty field removes the last chip. Like a field, its
-// label sits above and at most one message below (docs/design/patterns.md, Validation).
+// label sits above and at most one message below (docs/design/patterns.md, Validation),
+// in a line kept for it (ADR-0062).
 import { computed, ref, watch } from 'vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
@@ -270,14 +271,20 @@ function onKeydown(event: KeyboardEvent) {
         </li>
       </ul>
     </div>
-    <p v-if="message" :id="messageId" class="message" role="alert">
-      <UiValidationIcon :level="message.level" />
-      <span>{{ message.text }}</span>
-    </p>
+    <div class="slot">
+      <p v-if="message" :id="messageId" class="message" role="alert">
+        <UiValidationIcon :level="message.level" />
+        <span>{{ message.text }}</span>
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The line kept for the message, said or not (ADR-0062). */
+.slot {
+  min-block-size: var(--message-line);
+}
 .combobox {
   display: flex;
   flex-direction: column;
@@ -367,7 +374,8 @@ function onKeydown(event: KeyboardEvent) {
   flex: 1 1 6rem;
   align-self: stretch;
   min-inline-size: 0;
-  min-block-size: var(--control-md);
+  /* As tall as a chip: with the box's padding and border, the box is control-lg. */
+  min-block-size: var(--control-sm);
   padding: 0;
   border: 0;
   background: transparent;

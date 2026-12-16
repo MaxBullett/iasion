@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // A field (docs/design/components.md, Field): one value, its label above and at most one
 // message below, at one of the three validation levels the backend decides
-// (docs/design/patterns.md, Validation). Attributes such as type, autocomplete and list
+// (docs/design/patterns.md, Validation), in a line kept for it whether there is one or
+// not, so nothing below moves when it appears (ADR-0062). Attributes such as type, autocomplete and list
 // go to the input. An amount field names its unit once, as a suffix, and right-aligns
 // its figures (docs/design/patterns.md, Entering data).
 import { ref } from 'vue'
@@ -49,14 +50,20 @@ defineExpose({
         <span v-if="suffix" class="suffix">{{ suffix }}</span>
       </span>
     </label>
-    <p v-if="message" :id="messageId" class="message" role="alert">
-      <UiValidationIcon :level="message.level" />
-      <span>{{ message.text }}</span>
-    </p>
+    <div class="slot">
+      <p v-if="message" :id="messageId" class="message" role="alert">
+        <UiValidationIcon :level="message.level" />
+        <span>{{ message.text }}</span>
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The line kept for the message, said or not (ADR-0062). */
+.slot {
+  min-block-size: var(--message-line);
+}
 .field {
   display: flex;
   flex-direction: column;
