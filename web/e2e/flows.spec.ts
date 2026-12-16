@@ -14,7 +14,7 @@
 // sets up its own household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner
 // Grocer, the joint current account and Alex's cash wallet, registered through the
 // API.
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 import { addDays, dateLabel } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
@@ -781,14 +781,16 @@ test('picks a period in the calendar, start then end', async ({ page, request })
 })
 
 /**
- * ADR-0064, decision 3: closed after the start, the field is in the end step: the
- * button shows "End date", and the line says what is missing.
+ * ADR-0066, decision 2: closed after the start, the field is in the end step: the
+ * button changes its icon and name only, keeps its size, and the line under the field
+ * reads the start alone.
  */
 test('shows the end step when the calendar closes after the start', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
   await enterGroceries(page)
   await dateField(page).fill('1.10.2026')
+  const before = (await chooseDates(page).boundingBox())!
   await chooseDates(page).click()
   await day(page, '2026-10-01').click()
 
@@ -796,10 +798,55 @@ test('shows the end step when the calendar closes after the start', async ({ pag
 
   await expect(calendar(page)).toHaveCount(0)
   await expect(chooseEndDate(page)).toBeVisible()
-  await expect(chooseEndDate(page)).toHaveText('End date')
-  await expect(
-    form(page).getByText('From Thu 1 Oct 2026. Choose the end date, or leave it for one day.'),
-  ).toBeVisible()
+  await expect(chooseEndDate(page)).toHaveText('')
+  const after = (await chooseEndDate(page).boundingBox())!
+  expect(after.width).toBeCloseTo(before.width, 1)
+  expect(after.x).toBeCloseTo(before.x, 1)
+  await expect(form(page).getByText('Thu 1 Oct 2026', { exact: true })).toBeVisible()
+})
+
+/**
+ * ADR-0066, decision 3: in the end step the calendar offers the start alone, named for
+ * it, and closes with that one day.
+ */
+test('keeps the start alone with the button the calendar offers for it', async ({
+  page,
+  request,
+}) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('1.10.2026')
+  await chooseDates(page).click()
+  await expect(calendar(page).getByRole('button', { name: /^Only / })).toHaveCount(0)
+  await day(page, '2026-10-01').click()
+
+  await calendar(page).getByRole('button', { name: 'Only Thu 1 Oct' }).click()
+
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(dateField(page)).toHaveValue('Thu 1 Oct 2026')
+  const answer = await submit(page)
+  expect(answer.request().postDataJSON()).toMatchObject({ date: '2026-10-01' })
+})
+
+/**
+ * ADR-0066, decision 4: the calendar opens on the month of the period's first day, with
+ * the period marked.
+ */
+test('opens the calendar on the period in the field', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('5.9.2026 to 20.9.2026')
+  await dateField(page).press('Tab')
+
+  await chooseDates(page).click()
+
+  await expect(calendar(page)).toHaveAccessibleName('September 2026')
+  await expect(day(page, '2026-09-05')).toHaveAttribute('aria-selected', 'true')
+  await expect(day(page, '2026-09-20')).toHaveAttribute('aria-selected', 'true')
+  await expect(day(page, '2026-09-12')).toHaveClass(/in-range/)
+  await expect(day(page, '2026-09-21')).not.toHaveClass(/in-range/)
 })
 
 /** ADR-0064, decision 4: leaving the end out records the start as one day. */
@@ -834,51 +881,22 @@ test('follows what the field holds: typing a start puts it in the end step', asy
 test.describe('periods with a coarse pointer', () => {
   test.use({ hasTouch: true })
 
-  type Opened = { type: string; min: string; max: string; value: string }
-
-  /** Records the pickers opened, instead of opening the system's, which a test cannot use. */
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      const opened: { type: string; min: string; max: string; value: string }[] = []
-      Object.assign(window, { openedPickers: opened })
-      HTMLInputElement.prototype.showPicker = function (this: HTMLInputElement) {
-        opened.push({ type: this.type, min: this.min, max: this.max, value: this.value })
-      }
-    })
-  })
-
-  async function openedPickers(page: Page): Promise<Opened[]> {
-    return page.evaluate(() => (window as unknown as { openedPickers: Opened[] }).openedPickers)
-  }
-
-  function pickerInput(page: Page): Locator {
-    return form(page).locator('input[type="date"]')
-  }
-
   /**
-   * ADR-0064, decisions 3 and 5: each tap opens the system's picker once; the first
-   * picks the start, the second the end, on or after the start and up to today.
+   * ADR-0066, decision 1: on touch the same calendar picks a period, start then end,
+   * staying open for the end.
    */
-  test('picks a period with two taps, start then end', async ({ page, request }) => {
+  test('picks a period in the calendar, start then end', async ({ page, request }) => {
     await trackJoint(request)
-    const now = await today(request)
     await page.goto('/')
     await enterGroceries(page)
-    await dateField(page).fill('')
+    await dateField(page).fill('1.10.2026')
 
     await chooseDates(page).click()
-    await pickerInput(page).fill('2026-10-01', { force: true })
+    await day(page, '2026-10-01').click()
+    await expect(calendar(page).getByText('Choose the end date')).toBeVisible()
+    await day(page, '2026-10-31').click()
 
-    await expect(dateField(page)).toHaveValue('Thu 1 Oct 2026 to ')
-    await expect(chooseEndDate(page)).toHaveText('End date')
-    await chooseEndDate(page).click()
-    await pickerInput(page).fill('2026-10-31', { force: true })
-
-    await expect(chooseDates(page)).toBeVisible()
-    const opened = await openedPickers(page)
-    expect(opened).toHaveLength(2)
-    expect(opened[0]).toMatchObject({ type: 'date', min: '', max: now })
-    expect(opened[1]).toMatchObject({ type: 'date', min: '2026-10-01', max: now })
+    await expect(calendar(page)).toHaveCount(0)
     const answer = await submit(page)
     expect(answer.request().postDataJSON()).toMatchObject({
       interval: { first: '2026-10-01', last: '2026-10-31' },
