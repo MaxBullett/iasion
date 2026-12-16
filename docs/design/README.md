@@ -47,6 +47,11 @@ spec says what each token is for.
   Warned (`attention`): it can be saved, but look first. Noted (`info`): shown, nothing
   blocked. The backend decides; the frontend asks it and shows the answer
   (`docs/conventions.md`, Where logic lives).
+- **Say it where the person is looking.** Hints, messages, confirmations and follow-up
+  actions appear next to what they are about: at the field, at the save button, inside
+  the picker that is open. Nothing over the page uses what it covers, no toasts, no
+  banners elsewhere; when something closes, what follows is said where the focus goes
+  back (ADR-0067).
 - **Entering data is a chore, so it is fast.** Sensible defaults (today, the last
   account used, the sign that fits), keyboard first on desktop, one thumb and the
   number pad on phone, and input is never lost.
