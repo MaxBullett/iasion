@@ -57,8 +57,9 @@ the three validation levels ([patterns.md](patterns.md), Validation).
 Use:
 
 - Every field is `control-lg` tall on every screen.
-- One line kept under the control for the message, `space-2` below it, whether there
-  is a message or not; it grows only for text longer than a line (ADR-0062).
+- One line kept under the control for the message, `space-1` below it, whether there
+  is a message or not; it grows only for text longer than a line (ADR-0062,
+  ADR-0063).
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
   suffix.
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
