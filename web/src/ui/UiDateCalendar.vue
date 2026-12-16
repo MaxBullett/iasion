@@ -11,10 +11,10 @@
 // months and years after the latest date are shown but cannot be chosen. In an interval
 // field it picks a period in two steps, start then end, naming the step above its title
 // and staying open after the start, the range following the pointer (ADR-0064); in the
-// end step it offers the start alone itself (ADR-0066, decision 3). It opens on what
-// the field holds, and Today brings back today's month without choosing it. The same
-// calendar serves every device, its targets touch-sized with a coarse pointer
-// (ADR-0066).
+// end step the step name says that the start chosen again keeps that one day. It opens
+// on what the field holds, and Today, at the end of the same top row, brings back
+// today's month without choosing it (ADR-0068). The same calendar serves every device,
+// its targets touch-sized with a coarse pointer (ADR-0066).
 import { computed, nextTick, ref } from 'vue'
 import { calendarPlace, calendarWidth, yearsFrom } from './calendar'
 import { dateLabel } from './readDate'
@@ -62,16 +62,26 @@ const titleId = `${props.id}-title`
 /** The day under the pointer, for the range shown in the end step. */
 const hovered = ref<string | null>(null)
 
+/** The step's name; in the end step it says how to keep one day (ADR-0068, decision 2). */
 const prompt = computed(() => {
   switch (props.phase) {
     case 'start':
       return 'Choose the start date'
     case 'end':
-      return 'Choose the end date'
+      return props.start
+        ? `Choose the end date, or ${dayAndMonth(props.start)} again for one day`
+        : 'Choose the end date'
     default:
       return null
   }
 })
+
+/** "1 Oct": the day and month of a date's label, without its weekday and year. */
+function dayAndMonth(date: string): string {
+  return dateLabel(date)
+    .replace(/^\S+ /, '')
+    .replace(/ \d{4}$/, '')
+}
 
 /**
  * In the end step, the days from the start to the one pointed at or focused; otherwise
@@ -92,13 +102,6 @@ function isSelected(date: string): boolean {
   if (props.phase === 'end' && date === props.start) return true
   return !!props.period && (date === props.period.first || date === props.period.last)
 }
-
-/** In the end step, the start alone, offered as one day: "Only Thu 1 Oct". */
-const onlyStart = computed(() =>
-  props.phase === 'end' && props.start
-    ? `Only ${dateLabel(props.start).replace(/ \d{4}$/, '')}`
-    : null,
-)
 
 const monthNames = [
   'January',
@@ -533,7 +536,10 @@ function onKeydown(event: KeyboardEvent) {
     @toggle="onToggle"
     @focusout="onFocusout"
   >
-    <p v-if="prompt" class="prompt">{{ prompt }}</p>
+    <div class="top" :class="{ stepped: prompt }">
+      <p v-if="prompt" class="prompt">{{ prompt }}</p>
+      <button type="button" class="today" :disabled="atToday" @click="goToToday">Today</button>
+    </div>
     <div class="head">
       <button type="button" class="step" :aria-label="stepLabels[view][0]" @click="step(-1)">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
@@ -634,14 +640,6 @@ function onKeydown(event: KeyboardEvent) {
         </tbody>
       </table>
     </div>
-    <div class="foot">
-      <button v-if="onlyStart" type="button" class="action" @click="choose(start!)">
-        {{ onlyStart }}
-      </button>
-      <button type="button" class="action today" :disabled="atToday" @click="goToToday">
-        Today
-      </button>
-    </div>
   </div>
 </template>
 
@@ -662,8 +660,24 @@ function onKeydown(event: KeyboardEvent) {
   visibility: visible;
 }
 
+/* The step's name and Today, in every mode, so the calendar keeps its shape (ADR-0068,
+   decision 1). */
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-md);
+  margin-block-end: var(--space-1);
+}
+
+/* Room for the step's name on two lines, which it takes in the end step at phone width,
+   in both steps, so the days never move between them. */
+.top.stepped {
+  min-block-size: max(var(--control-md), calc(2 * var(--message-line)));
+}
+
 .prompt {
-  margin-block-end: var(--space-2);
+  min-inline-size: 0;
   color: var(--ink-2);
   font-size: var(--label-size);
   line-height: var(--label-line);
@@ -790,43 +804,32 @@ th {
   outline-offset: 1px;
 }
 
-/* Below the days: the start alone in the end step, and Today, always there, so the
-   calendar keeps its size between the steps. */
-.foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block-start: var(--space-2);
-}
-
-.action {
-  min-block-size: var(--control-md);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--control);
-  border-radius: var(--radius-md);
-  background: var(--bg);
+/* An action link (components.md, Button; ADR-0068, decision 3). */
+.today {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--ink);
   font: inherit;
   font-weight: var(--label-weight);
+  text-decoration: underline;
+  text-decoration-color: var(--signal);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.action:hover:not(:disabled) {
-  background: var(--surface-2);
-}
-
-.action:disabled {
+.today:disabled {
   color: var(--ink-3);
+  text-decoration: none;
   cursor: default;
 }
 
-.action:focus-visible {
+.today:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-
-.today {
-  margin-inline-start: auto;
 }
 
 /* Touch-sized targets with a coarse pointer (ADR-0066, decision 1). */
@@ -844,9 +847,15 @@ th {
     block-size: var(--control-lg);
   }
 
-  .zoom,
-  .action {
+  .top,
+  .top.stepped,
+  .zoom {
+    min-block-size: max(var(--control-lg), calc(2 * var(--message-line)));
+  }
+
+  .today {
     min-block-size: var(--control-lg);
+    padding-inline: var(--space-2);
   }
 }
 </style>
