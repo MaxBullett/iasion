@@ -107,6 +107,9 @@ pub const BEFORE_OPENING_BALANCE: &str = "/problems/before-opening-balance";
 /// 422: an amount of zero (ADR-0030).
 pub const ZERO_AMOUNT: &str = "/problems/zero-amount";
 
+/// 422: an interval whose last day is before its first (ADR-0065, decision 6).
+pub const ENDS_BEFORE_IT_STARTS: &str = "/problems/ends-before-it-starts";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
@@ -211,11 +214,13 @@ pub enum ProblemType {
     BeforeOpeningBalance,
     #[serde(rename = "/problems/zero-amount")]
     ZeroAmount,
+    #[serde(rename = "/problems/ends-before-it-starts")]
+    EndsBeforeItStarts,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 29] = [
+    pub const ALL: [ProblemType; 30] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -245,6 +250,7 @@ impl ProblemType {
         Self::NotTracked,
         Self::BeforeOpeningBalance,
         Self::ZeroAmount,
+        Self::EndsBeforeItStarts,
     ];
 
     /// The type's URI, as its constant above.
@@ -279,6 +285,7 @@ impl ProblemType {
             Self::NotTracked => NOT_TRACKED,
             Self::BeforeOpeningBalance => BEFORE_OPENING_BALANCE,
             Self::ZeroAmount => ZERO_AMOUNT,
+            Self::EndsBeforeItStarts => ENDS_BEFORE_IT_STARTS,
         }
     }
 }

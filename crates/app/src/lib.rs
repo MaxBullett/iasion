@@ -23,8 +23,8 @@ use uuid::Uuid;
 pub use iasion_access::LoginIdentity;
 pub use iasion_household::{CounterpartyKind, Household, Party, PartyKind};
 pub use iasion_ledger::{
-    Account, Checkpoint, Flow, OpeningBalance, Owner, OwnershipShare, ShareSum, Transaction,
-    ValidTime,
+    Account, Checkpoint, Flow, OpeningBalance, Owner, OwnershipShare, Position, ShareSum,
+    Transaction, ValidTime,
 };
 pub use iasion_shared_kernel::{
     AccountId, CheckpointId, FlowId, MemberId, Money, OpeningBalanceId, PartyId, TimeZone,
@@ -249,15 +249,24 @@ pub struct RecordTransaction {
 }
 
 /// What the form records, as the API's `recording` tag names it (ADR-0061, decision 1).
-/// Money out comes with S-006, transfers with S-007.
+/// Transfers come with S-007.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Recording {
-    /// Money in from `counterparty` into the registered `account`, on `date`. The amount
-    /// has no sign and is more than zero; in EUR in R1 (ADR-0061, decisions 2 and 3).
+    /// Money in from `counterparty` into the registered `account`, over `valid_time`, a
+    /// date or an interval (ADR-0065). The amount has no sign and is more than zero; in
+    /// EUR in R1 (ADR-0061, decisions 2 and 3).
     MoneyIn {
         account: AccountId,
         counterparty: PartyId,
-        date: Date,
+        valid_time: ValidTime,
+        amount: Decimal,
+    },
+    /// Money out of the registered `account` to `counterparty`: the fields of money in,
+    /// its flows the other way round (ADR-0065, decision 1).
+    MoneyOut {
+        account: AccountId,
+        counterparty: PartyId,
+        valid_time: ValidTime,
         amount: Decimal,
     },
 }
@@ -288,8 +297,12 @@ pub enum RecordTransactionError {
     NotTracked,
     /// The date is on or before the account's opening balance (ADR-0014).
     BeforeOpeningBalance { opening_balance: Date },
-    /// The date is after `today` in the household's time zone (ADR-0030).
+    /// The date, or an interval's last day, is after `today` in the household's time zone
+    /// (ADR-0030; ADR-0065, decision 6).
     AfterToday { today: Date },
+    /// The interval's last day is before its first (ADR-0065, decision 6). Checked first
+    /// among the dates.
+    EndsBeforeItStarts,
     /// Also before first setup: there is no account yet.
     Unavailable,
 }
@@ -891,8 +904,8 @@ impl PgApp {
         Ok(id)
     }
 
-    /// Records money in (S-005) under the account's lock (ADR-0051), with the checks in
-    /// the order of [`RecordTransactionError`]. The transaction and its flows are first
+    /// Records money in or money out (S-005, S-006) under the account's lock
+    /// (ADR-0051), with the checks in the order of [`RecordTransactionError`]. The transaction and its flows are first
     /// versions with one recorded time and the acting member (ADR-0028, ADR-0033,
     /// decision 10).
     pub async fn record_transaction(
@@ -900,12 +913,20 @@ impl PgApp {
         acting: MemberId,
         command: RecordTransaction,
     ) -> Result<RecordedTransaction, RecordTransactionError> {
-        let Recording::MoneyIn {
-            account,
-            counterparty,
-            date,
-            amount,
-        } = command.recording;
+        let (into, account, counterparty, valid_time, amount) = match command.recording {
+            Recording::MoneyIn {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            } => (true, account, counterparty, valid_time, amount),
+            Recording::MoneyOut {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            } => (false, account, counterparty, valid_time, amount),
+        };
         let mut transaction = self.pool.begin().await.map_err(transaction_unavailable)?;
         let Some(household) = household::household(&mut transaction)
             .await
@@ -948,15 +969,15 @@ impl PgApp {
             .map_err(transaction_unavailable)?
             .map(|opening| opening.date);
         let today = self.today_in(&household.time_zone);
-        iasion_ledger::check_flow_date(date, opening_balance, today).map_err(
-            |error| match error {
+        let valid_time = iasion_ledger::check_valid_time(valid_time, opening_balance, today)
+            .map_err(|error| match error {
                 FlowDateError::NotTracked => RecordTransactionError::NotTracked,
                 FlowDateError::OnOrBeforeOpeningBalance { opening_balance } => {
                     RecordTransactionError::BeforeOpeningBalance { opening_balance }
                 }
                 FlowDateError::AfterToday { today } => RecordTransactionError::AfterToday { today },
-            },
-        )?;
+                FlowDateError::EndsBeforeItStarts => RecordTransactionError::EndsBeforeItStarts,
+            })?;
         let Some(counterparty_account) = ledger::implicit_accounts(&mut transaction, counterparty)
             .await
             .map_err(transaction_unavailable)?
@@ -966,9 +987,13 @@ impl PgApp {
             // Registering a counterparty creates its implicit account (S-002).
             return Err(RecordTransactionError::Unavailable);
         };
-        let flows = iasion_ledger::money_in_flows(account, counterparty_account, amount);
+        let flows = if into {
+            iasion_ledger::money_in_flows(account, counterparty_account, amount)
+        } else {
+            iasion_ledger::money_out_flows(account, counterparty_account, amount)
+        };
         if iasion_ledger::check_flows(&flows).is_err() {
-            // Money in nets to zero by construction (ADR-0013); never written otherwise.
+            // Both net to zero by construction (ADR-0013); never written otherwise.
             return Err(RecordTransactionError::Unavailable);
         }
         let note = command
@@ -985,7 +1010,7 @@ impl PgApp {
             &mut transaction,
             ledger::NewTransaction {
                 id,
-                date,
+                valid_time,
                 note,
                 flows: &flows,
                 recorded_by: acting,
@@ -1062,16 +1087,31 @@ impl PgApp {
             .map_err(unavailable)
     }
 
-    /// The derived position of `account` at the end of `as_of` (ADR-0014). `None` for a
-    /// registered account that is not tracked then, without an opening balance or before
-    /// its date: unknown, never zero (ADR-0007, ADR-0020). An implicit account needs no
-    /// opening balance (ADR-0013): its position is the sum of its flows. `None` as well
-    /// for an account that does not exist.
+    /// The derived position of `account` at the end of `as_of` (ADR-0014): the amount of
+    /// [`PgApp::position`].
     pub async fn derived_position(
         &self,
         account: AccountId,
         as_of: Date,
     ) -> Result<Option<Money>, Unavailable> {
+        Ok(self
+            .position(account, as_of)
+            .await?
+            .map(|position| position.amount))
+    }
+
+    /// The derived position of `account` at the end of `as_of` as a figure (ADR-0021):
+    /// its amount, an aggregate flow counting from its last day, and whether it is
+    /// approximate (ADR-0009, ADR-0014). `None` for a registered account that is not
+    /// tracked then, without an opening balance or before its date: unknown, never zero
+    /// (ADR-0007, ADR-0020). An implicit account needs no opening balance (ADR-0013): its
+    /// position is the sum of its flows. `None` as well for an account that does not
+    /// exist.
+    pub async fn position(
+        &self,
+        account: AccountId,
+        as_of: Date,
+    ) -> Result<Option<Position>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
         match ledger::account_kind(&mut connection, account)
             .await
@@ -1091,11 +1131,7 @@ impl PgApp {
         let flows = ledger::flows_on(&mut connection, account)
             .await
             .map_err(unavailable)?;
-        Ok(Some(iasion_ledger::derived_position(
-            &flows,
-            as_of,
-            Unit::Eur,
-        )))
+        Ok(Some(iasion_ledger::position(&flows, as_of, Unit::Eur)))
     }
 
     /// The flows of `transaction` that count in in and out, in the order of its flows

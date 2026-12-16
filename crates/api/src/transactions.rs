@@ -1,5 +1,5 @@
-//! Recording what the flow form records (S-005): `POST /api/transactions`, tagged with
-//! what is recorded (ADR-0060, ADR-0061). The rules are the application layer's; this
+//! Recording what the flow form records (S-005, S-006): `POST /api/transactions`, tagged
+//! with what is recorded (ADR-0060, ADR-0061, ADR-0065). The rules are the application layer's; this
 //! maps its answers to responses and its errors to problem types (ADR-0036, decision 9).
 
 use axum::extract::State;
@@ -21,26 +21,46 @@ use crate::household::{acting_member, first_setup_pending, invalid_body};
 use crate::problem::{self, ProblemType};
 use crate::{AppState, Caller};
 
-/// What the flow form records (ADR-0061, decision 1). `money_out` comes with S-006 and
-/// `transfer` with S-007. The client sends no flows: the backend builds them
-/// (decision 4).
+/// What the flow form records (ADR-0061, decision 1). `transfer` comes with S-007. The
+/// client sends no flows: the backend builds them (decision 4).
 #[derive(Deserialize, ToSchema)]
 #[serde(tag = "recording", rename_all = "snake_case")]
 pub(crate) enum NewTransaction {
     /// Money in from `counterparty`, a party outside the boundary that is not a system
-    /// party, into the registered `account` on `date` (decision 2). The amount has no
-    /// sign and is more than zero (decision 3).
-    MoneyIn {
-        account: String,
-        counterparty: String,
-        #[schema(format = Date)]
-        date: String,
-        amount: Money,
-        /// Optional; stored trimmed, and one that is empty after trimming is none
-        /// (decision 7).
-        #[serde(default)]
-        note: Option<String>,
-    },
+    /// party, into the registered `account` (decision 2). The amount has no sign and is
+    /// more than zero (decision 3).
+    MoneyIn(NewFlow),
+    /// Money out of the registered `account` to `counterparty`: the fields of money in,
+    /// its flows the other way round (ADR-0065, decision 1).
+    MoneyOut(NewFlow),
+}
+
+/// The fields of money in and money out (ADR-0061, decision 2; ADR-0065, decision 2).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewFlow {
+    account: String,
+    counterparty: String,
+    /// One day. A request has `date` or `interval`, never both and never neither.
+    #[schema(format = Date)]
+    #[serde(default)]
+    date: Option<String>,
+    /// For an aggregate flow: a period whose first and last day both count (ADR-0009).
+    #[serde(default)]
+    interval: Option<NewInterval>,
+    amount: Money,
+    /// Optional; stored trimmed, and one that is empty after trimming is none
+    /// (decision 7).
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// An interval of civil dates, `YYYY-MM-DD`, both ends counting (ADR-0065, decision 3).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewInterval {
+    #[schema(format = Date)]
+    first: String,
+    #[schema(format = Date)]
+    last: String,
 }
 
 /// Why a body is not a command.
@@ -51,13 +71,27 @@ enum BodyError {
 
 impl NewTransaction {
     fn command(self) -> Result<RecordTransaction, BodyError> {
-        let Self::MoneyIn {
+        let (into, flow) = match self {
+            Self::MoneyIn(flow) => (true, flow),
+            Self::MoneyOut(flow) => (false, flow),
+        };
+        let NewFlow {
             account,
             counterparty,
             date,
+            interval,
             amount: money,
             note,
-        } = self;
+        } = flow;
+        let valid_time = match (date, interval) {
+            (Some(date), None) => ValidTime::Date(civil_date(&date).ok_or(BodyError::Malformed)?),
+            // Passed on as given: whether it ends before it starts is the app's to say.
+            (None, Some(NewInterval { first, last })) => ValidTime::Interval {
+                first: civil_date(&first).ok_or(BodyError::Malformed)?,
+                last: civil_date(&last).ok_or(BodyError::Malformed)?,
+            },
+            _ => return Err(BodyError::Malformed),
+        };
         // No sign: the direction comes from what is recorded (decision 3).
         if money.amount.starts_with(['-', '+']) {
             return Err(BodyError::Malformed);
@@ -66,15 +100,24 @@ impl NewTransaction {
             AmountError::Malformed => BodyError::Malformed,
             AmountError::OutOfRange => BodyError::OutOfRange,
         })?;
-        Ok(RecordTransaction {
-            recording: Recording::MoneyIn {
-                account: account.parse().map_err(|_| BodyError::Malformed)?,
-                counterparty: counterparty.parse().map_err(|_| BodyError::Malformed)?,
-                date: civil_date(&date).ok_or(BodyError::Malformed)?,
+        let account = account.parse().map_err(|_| BodyError::Malformed)?;
+        let counterparty = counterparty.parse().map_err(|_| BodyError::Malformed)?;
+        let recording = if into {
+            Recording::MoneyIn {
+                account,
+                counterparty,
+                valid_time,
                 amount,
-            },
-            note,
-        })
+            }
+        } else {
+            Recording::MoneyOut {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            }
+        };
+        Ok(RecordTransaction { recording, note })
     }
 }
 
@@ -104,12 +147,22 @@ pub(crate) struct TransactionVersion {
     recorded_by: String,
 }
 
-/// A civil date, `YYYY-MM-DD` (ADR-0014). Intervals for aggregate flows come with
-/// S-006.
+/// A transaction's valid time (ADR-0065, decision 5): a civil date, `YYYY-MM-DD`
+/// (ADR-0014), or for an aggregate flow an interval whose first and last day both count
+/// (ADR-0009).
 #[derive(Serialize, ToSchema)]
-pub(crate) struct TransactionValidTime {
-    #[schema(format = Date)]
-    date: String,
+#[serde(untagged)]
+pub(crate) enum TransactionValidTime {
+    Date {
+        #[schema(format = Date)]
+        date: String,
+    },
+    Interval {
+        #[schema(format = Date)]
+        first: String,
+        #[schema(format = Date)]
+        last: String,
+    },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -139,7 +192,15 @@ pub(crate) struct FlowParty {
 
 impl From<RecordedTransaction> for Transaction {
     fn from(recorded: RecordedTransaction) -> Self {
-        let ValidTime::Date(date) = recorded.valid_time;
+        let valid_time = match recorded.valid_time {
+            ValidTime::Date(date) => TransactionValidTime::Date {
+                date: date.to_string(),
+            },
+            ValidTime::Interval { first, last } => TransactionValidTime::Interval {
+                first: first.to_string(),
+                last: last.to_string(),
+            },
+        };
         Self {
             id: recorded.id.to_string(),
             version: TransactionVersion {
@@ -147,9 +208,7 @@ impl From<RecordedTransaction> for Transaction {
                 recorded_at: recorded.version.recorded_at.to_string(),
                 recorded_by: recorded.version.recorded_by.to_string(),
             },
-            valid_time: TransactionValidTime {
-                date: date.to_string(),
-            },
+            valid_time,
             note: recorded.note,
             flows: recorded
                 .flows
@@ -187,7 +246,8 @@ impl From<RecordedTransaction> for Transaction {
         (status = CREATED, body = Transaction, description = "The transaction recorded, with its flows"),
         (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Not something the form records, e.g. an amount with a sign, a date \
-                that is not `YYYY-MM-DD` or an ID that is not one (`invalid-body`)"),
+                that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID \
+                that is not one (`invalid-body`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No household exists yet (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
@@ -195,8 +255,10 @@ impl From<RecordedTransaction> for Transaction {
                 party (`unknown-party`, in `parties`); an implicit account as the account \
                 (`implicit-account`); a member or system party as the counterparty \
                 (`not-a-counterparty`, in `parties`); an account without an opening balance \
-                (`not-tracked`); a date on or before it (`before-opening-balance`, naming \
-                `opening_balance_date`) or after today (`after-today`, naming `today`); an \
+                (`not-tracked`); an interval that ends before it starts \
+                (`ends-before-it-starts`); a date or an interval's first day on or before \
+                it (`before-opening-balance`, naming `opening_balance_date`); a date or an \
+                interval's last day after today (`after-today`, naming `today`); an \
                 amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) \
                 or of 10^18 or more (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
@@ -216,11 +278,16 @@ pub(crate) async fn record_transaction(
         Ok(Err(BodyError::OutOfRange)) => return amount_out_of_range(),
         Ok(Err(BodyError::Malformed)) | Err(_) => return invalid_body(),
     };
-    let Recording::MoneyIn {
+    let (Recording::MoneyIn {
         account,
         counterparty,
         ..
-    } = command.recording;
+    }
+    | Recording::MoneyOut {
+        account,
+        counterparty,
+        ..
+    }) = command.recording;
     match state.app.record_transaction(acting, command).await {
         Ok(recorded) => (StatusCode::CREATED, Json(Transaction::from(recorded))).into_response(),
         Err(error) => transaction_problem(error, account, counterparty),
@@ -266,6 +333,10 @@ fn transaction_problem(
             problem::before_opening_balance(opening_balance.to_string())
         }
         RecordTransactionError::AfterToday { today } => problem::after_today(today.to_string()),
+        RecordTransactionError::EndsBeforeItStarts => unprocessable(
+            ProblemType::EndsBeforeItStarts,
+            "The interval ends before it starts",
+        ),
         RecordTransactionError::Unavailable => crate::database_unavailable(),
     }
 }

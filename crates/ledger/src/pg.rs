@@ -98,7 +98,7 @@ pub async fn record_opening_balance(
         connection,
         NewTransaction {
             id: new.transaction,
-            date: new.date,
+            valid_time: ValidTime::Date(new.date),
             note: None,
             flows: &new.flows,
             recorded_by: new.recorded_by,
@@ -152,14 +152,17 @@ pub async fn record_opening_balance(
 /// and not empty (ADR-0061, decision 7).
 pub struct NewTransaction<'a> {
     pub id: TransactionId,
-    pub date: Date,
+    /// Checked already: an interval does not end before it starts, and one of a single
+    /// day is a date (`check_valid_time`).
+    pub valid_time: ValidTime,
     pub note: Option<&'a str>,
     /// Each flow with its ID, in the order given; their IDs keep it (UUIDv7).
     pub flows: &'a [(FlowId, AccountId, Money)],
     pub recorded_by: MemberId,
 }
 
-/// Records a transaction (S-005): a first version of one date, and its flows.
+/// Records a transaction (S-005, S-006): a first version with its valid time, a date or
+/// an interval, and its flows.
 pub async fn record_transaction(
     connection: &mut PgConnection,
     new: NewTransaction<'_>,
@@ -171,7 +174,8 @@ async fn insert_transaction(
     connection: &mut PgConnection,
     new: NewTransaction<'_>,
 ) -> sqlx::Result<()> {
-    let date = jiff_sqlx::Date::from(new.date);
+    let first = jiff_sqlx::Date::from(new.valid_time.first());
+    let last = jiff_sqlx::Date::from(new.valid_time.last());
     sqlx::query!(
         "INSERT INTO ledger.transactions (id) VALUES ($1)",
         new.id.as_uuid()
@@ -181,10 +185,11 @@ async fn insert_transaction(
     sqlx::query!(
         "INSERT INTO ledger.transaction_versions
              (transaction_id, version, recorded_by, valid_first, valid_last, note)
-         VALUES ($1, 1, $2, $3, $3, $4)",
+         VALUES ($1, 1, $2, $3, $4, $5)",
         new.id.as_uuid(),
         new.recorded_by.party().as_uuid(),
-        date as _,
+        first as _,
+        last as _,
         new.note
     )
     .execute(&mut *connection)
@@ -363,11 +368,12 @@ pub async fn transaction(
                   current.recorded_at AS "recorded_at!: jiff_sqlx::Timestamp",
                   current.recorded_by AS "recorded_by!",
                   current.valid_first AS "valid_first!: jiff_sqlx::Date",
+                  current.valid_last AS "valid_last!: jiff_sqlx::Date",
                   current.note AS "note?",
                   f.flow_id, f.account_id, f.amount, f.unit
            FROM ledger.transactions t
            JOIN LATERAL (
-               SELECT version, recorded_at, recorded_by, voids, valid_first, note
+               SELECT version, recorded_at, recorded_by, voids, valid_first, valid_last, note
                FROM ledger.transaction_versions v
                WHERE v.transaction_id = t.id
                ORDER BY v.version DESC LIMIT 1
@@ -384,7 +390,7 @@ pub async fn transaction(
         return Ok(None);
     };
     let version = version(first.version, first.recorded_at, first.recorded_by)?;
-    let valid_time = ValidTime::Date(first.valid_first.to_jiff());
+    let valid_time = valid_time(first.valid_first.to_jiff(), first.valid_last.to_jiff());
     let note = first.note.clone();
     let flows = rows
         .into_iter()
@@ -405,17 +411,19 @@ pub async fn transaction(
     }))
 }
 
-/// The flows on `account` in current, non-void transactions, each with the date it
-/// counts from: the last day of its transaction's valid time (ADR-0009, ADR-0014).
+/// The flows on `account` in current, non-void transactions, each with its
+/// transaction's valid time (ADR-0009, ADR-0014).
 pub async fn flows_on(
     connection: &mut PgConnection,
     account: AccountId,
-) -> sqlx::Result<Vec<(Date, Money)>> {
+) -> sqlx::Result<Vec<(ValidTime, Money)>> {
     let rows = sqlx::query!(
-        r#"SELECT current.valid_last AS "valid_last!: jiff_sqlx::Date", f.amount, f.unit
+        r#"SELECT current.valid_first AS "valid_first!: jiff_sqlx::Date",
+                  current.valid_last AS "valid_last!: jiff_sqlx::Date",
+                  f.amount, f.unit
            FROM ledger.transactions t
            JOIN LATERAL (
-               SELECT version, voids, valid_last
+               SELECT version, voids, valid_first, valid_last
                FROM ledger.transaction_versions v
                WHERE v.transaction_id = t.id
                ORDER BY v.version DESC LIMIT 1
@@ -428,8 +436,22 @@ pub async fn flows_on(
     .fetch_all(connection)
     .await?;
     rows.into_iter()
-        .map(|row| Ok((row.valid_last.to_jiff(), money(row.amount, &row.unit)?)))
+        .map(|row| {
+            Ok((
+                valid_time(row.valid_first.to_jiff(), row.valid_last.to_jiff()),
+                money(row.amount, &row.unit)?,
+            ))
+        })
         .collect()
+}
+
+/// A stored valid time: one date when both ends are the same (crates/ledger/SPEC.md).
+fn valid_time(first: Date, last: Date) -> ValidTime {
+    if first == last {
+        ValidTime::Date(first)
+    } else {
+        ValidTime::Interval { first, last }
+    }
 }
 
 /// A stored amount as `Money`. It was checked before it was written.

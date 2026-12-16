@@ -162,11 +162,32 @@ where
     a
 }
 
-/// A transaction's valid time: a civil date. Intervals for aggregate flows come with
-/// S-006 (ADR-0009, ADR-0014).
+/// A transaction's valid time: a civil date, or for an aggregate flow an interval of
+/// dates whose ends both count (ADR-0009, ADR-0014). An interval of one day is a date
+/// (ADR-0065, decision 4): `check_valid_time` makes it one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidTime {
     Date(Date),
+    Interval { first: Date, last: Date },
+}
+
+impl ValidTime {
+    /// The first day: the date itself, or the interval's first.
+    pub fn first(&self) -> Date {
+        match *self {
+            Self::Date(date) => date,
+            Self::Interval { first, .. } => first,
+        }
+    }
+
+    /// The last day: the date itself, or the interval's last. A flow counts from the end
+    /// of it (ADR-0009, ADR-0014).
+    pub fn last(&self) -> Date {
+        match *self {
+            Self::Date(date) => date,
+            Self::Interval { last, .. } => last,
+        }
+    }
 }
 
 /// A signed change to the position of one account (ADR-0013).
@@ -256,6 +277,17 @@ pub fn money_in_flows(
     [(account, amount), (counterparty_account, amount.negated())]
 }
 
+/// The flows of money out (S-006, ADR-0065, decision 1): money in the other way round,
+/// the amount's negation on the household account and the amount on the counterparty's
+/// implicit account (ADR-0013).
+pub fn money_out_flows(
+    account: AccountId,
+    counterparty_account: AccountId,
+    amount: Money,
+) -> [(AccountId, Money); 2] {
+    [(account, amount.negated()), (counterparty_account, amount)]
+}
+
 /// Why an amount entered is not one a flow is recorded with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AmountError {
@@ -287,6 +319,8 @@ pub enum FlowDateError {
     OnOrBeforeOpeningBalance { opening_balance: Date },
     /// No fact is dated after today (ADR-0030).
     AfterToday { today: Date },
+    /// The interval's last day is before its first (ADR-0065, decision 6).
+    EndsBeforeItStarts,
 }
 
 /// The dates a flow on a registered account may have: after the date of its opening
@@ -307,6 +341,36 @@ pub fn check_flow_date(
         return Err(FlowDateError::AfterToday { today });
     }
     Ok(())
+}
+
+/// The valid times a flow on a registered account may have (ADR-0065, decision 6): an
+/// interval that does not end before it starts, then as `check_flow_date` checks a date,
+/// with the first day against the opening balance and the last against today, so the
+/// whole interval is tracked and over. An interval of one day comes back as that date
+/// (ADR-0065, decision 4).
+pub fn check_valid_time(
+    valid_time: ValidTime,
+    opening_balance: Option<Date>,
+    today: Date,
+) -> Result<ValidTime, FlowDateError> {
+    let (first, last) = (valid_time.first(), valid_time.last());
+    if last < first {
+        return Err(FlowDateError::EndsBeforeItStarts);
+    }
+    let Some(opening_balance) = opening_balance else {
+        return Err(FlowDateError::NotTracked);
+    };
+    if first <= opening_balance {
+        return Err(FlowDateError::OnOrBeforeOpeningBalance { opening_balance });
+    }
+    if last > today {
+        return Err(FlowDateError::AfterToday { today });
+    }
+    Ok(if first == last {
+        ValidTime::Date(first)
+    } else {
+        valid_time
+    })
 }
 
 /// Whose account a flow is on, as far as in and out goes (ADR-0011, ADR-0013, ADR-0056).
@@ -342,6 +406,35 @@ pub fn derived_position(flows: &[(Date, Money)], as_of: Date, unit: Unit) -> Mon
             .filter(|(date, _)| *date <= as_of)
             .map(|(_, money)| money),
     )
+}
+
+/// A derived position as a figure (ADR-0021): its amount, and whether it is approximate
+/// (glossary, Approximate (position)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    pub amount: Money,
+    pub approximate: bool,
+}
+
+/// The derived position in `unit` as of the end of `as_of`: the sum of the flows whose
+/// last day is on or before it, an aggregate flow counting from the end of its last day
+/// (ADR-0009, ADR-0014). Approximate when `as_of` is on or after the first day and
+/// before the last day of an interval (glossary, Approximate (position)).
+pub fn position(flows: &[(ValidTime, Money)], as_of: Date, unit: Unit) -> Position {
+    let amount = Money::total(
+        unit,
+        flows
+            .iter()
+            .filter(|(valid_time, _)| valid_time.last() <= as_of)
+            .map(|(_, money)| money),
+    );
+    let approximate = flows
+        .iter()
+        .any(|(valid_time, _)| valid_time.first() <= as_of && as_of < valid_time.last());
+    Position {
+        amount,
+        approximate,
+    }
 }
 
 #[cfg(test)]
