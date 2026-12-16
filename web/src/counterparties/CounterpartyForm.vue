@@ -160,7 +160,14 @@ function cancel() {
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  /* Each control keeps a line for its message; that line does the rest (ADR-0062,
+     ADR-0063). */
+  gap: var(--space-3);
+}
+
+/* A heading passed in sits a little apart from the first control. */
+.form > :slotted(h3) {
+  margin-block-end: var(--space-2);
 }
 
 .actions {

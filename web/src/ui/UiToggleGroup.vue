@@ -59,23 +59,34 @@ const describedBy = computed(
         <span>{{ option.label }}</span>
       </label>
     </div>
-    <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
-    <p v-if="message" :id="messageId" class="message" role="alert">
-      <UiValidationIcon :level="message.level" />
-      <span>{{ message.text }}</span>
-    </p>
+    <div class="slot">
+      <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
+      <p v-if="message" :id="messageId" class="message" role="alert">
+        <UiValidationIcon :level="message.level" />
+        <span>{{ message.text }}</span>
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The line kept for the help text and the message, said or not, space-1 under the
+   options; the two space-1 apart within it (ADR-0062, ADR-0063). */
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-block-size: var(--message-line);
+  margin-block-start: var(--space-1);
+}
 .toggle-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   container-type: inline-size;
 }
 
 .label-text {
+  margin-block-end: var(--space-2);
   font-weight: var(--body-strong-weight);
 }
 

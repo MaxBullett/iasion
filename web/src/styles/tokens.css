@@ -94,6 +94,8 @@
     --label-size: 0.8125rem;
     --label-line: 1.4;
     --label-weight: 600;
+    /* The line every control keeps under it for its message (ADR-0062). */
+    --message-line: calc(var(--label-size) * var(--label-line));
 
     --pill-size: 0.78125rem;
     --pill-line: 1;

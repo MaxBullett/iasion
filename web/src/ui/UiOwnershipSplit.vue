@@ -36,14 +36,22 @@ const segments = computed(() => {
         :style="{ '--width': segment.width }"
       />
     </div>
-    <p v-if="message" class="message" role="alert">
-      <UiValidationIcon :level="message.level" />
-      <span>{{ message.text }}</span>
-    </p>
+    <div class="slot">
+      <p v-if="message" class="message" role="alert">
+        <UiValidationIcon :level="message.level" />
+        <span>{{ message.text }}</span>
+      </p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The line kept for the message, said or not, space-1 under the bar (ADR-0062,
+   ADR-0063). */
+.slot {
+  min-block-size: var(--message-line);
+  margin-block-start: calc(var(--space-1) - var(--space-2));
+}
 .split {
   display: flex;
   flex-direction: column;
