@@ -254,6 +254,14 @@ test('keeps the status line until the next save replaces it', async ({ page, req
   )
 })
 
+/** Where `button` sits in the page, not the window: clicking it may scroll the page. */
+async function placeInPage(button: ReturnType<typeof recordButton>) {
+  return button.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return { x: box.left + window.scrollX, y: box.top + window.scrollY }
+  })
+}
+
 /**
  * docs/design/patterns.md, Entering data: nothing moves while entering. The status
  * line's room is reserved, so the save button stays where it was when it appears.
@@ -262,14 +270,12 @@ test('keeps the save button still as the status line appears', async ({ page, re
   await trackJoint(request)
   await page.goto('/')
   await enterSalary(page)
-  const before = (await recordButton(page).boundingBox())!
+  const before = await placeInPage(recordButton(page))
 
   await submit(page)
   await expect(statusLine(page)).toHaveText(salaryStatus)
 
-  const after = (await recordButton(page).boundingBox())!
-  expect(after.y).toBe(before.y)
-  expect(after.x).toBe(before.x)
+  expect(await placeInPage(recordButton(page))).toEqual(before)
 })
 
 /** Before any save, the status line is there and says nothing. */
