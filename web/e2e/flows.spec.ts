@@ -806,27 +806,48 @@ test('shows the end step when the calendar closes after the start', async ({ pag
 })
 
 /**
- * ADR-0066, decision 3: in the end step the calendar offers the start alone, named for
- * it, and closes with that one day.
+ * ADR-0068, decision 2: in the end step the step name says how to keep one day, and
+ * choosing the start again closes the calendar with that one day.
  */
-test('keeps the start alone with the button the calendar offers for it', async ({
-  page,
-  request,
-}) => {
+test('keeps the start alone when it is chosen again', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
   await enterGroceries(page)
   await dateField(page).fill('1.10.2026')
   await chooseDates(page).click()
-  await expect(calendar(page).getByRole('button', { name: /^Only / })).toHaveCount(0)
   await day(page, '2026-10-01').click()
+  await expect(
+    calendar(page).getByText('Choose the end date, or 1 Oct again for one day'),
+  ).toBeVisible()
+  await expect(calendar(page).getByRole('button', { name: /^Only / })).toHaveCount(0)
 
-  await calendar(page).getByRole('button', { name: 'Only Thu 1 Oct' }).click()
+  await day(page, '2026-10-01').click()
 
   await expect(calendar(page)).toHaveCount(0)
   await expect(dateField(page)).toHaveValue('Thu 1 Oct 2026')
   const answer = await submit(page)
   expect(answer.request().postDataJSON()).toMatchObject({ date: '2026-10-01' })
+})
+
+/** ADR-0068, decision 1: the step name and Today share one row, and nothing moves between steps. */
+test('keeps the calendar still between the steps', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('1.10.2026')
+  await chooseDates(page).click()
+  const todayLink = calendar(page).getByRole('button', { name: 'Today' })
+  const start = calendar(page).getByText('Choose the start date')
+  expect((await start.boundingBox())!.y).toBeCloseTo((await todayLink.boundingBox())!.y, -1)
+  const before = (await day(page, '2026-10-15').boundingBox())!
+
+  await day(page, '2026-10-01').click()
+
+  const after = (await day(page, '2026-10-15').boundingBox())!
+  expect(after.y).toBeCloseTo(before.y, 1)
+  const end = calendar(page).getByText('Choose the end date, or 1 Oct again for one day')
+  const top = (await end.boundingBox())!
+  expect(top.y + top.height).toBeLessThanOrEqual((await day(page, '2026-10-01').boundingBox())!.y)
 })
 
 /**

@@ -497,7 +497,8 @@ test('keeps the calendar in the window, clear of the field', async ({ page }) =>
 // --- Opening on what the field holds, and Today ------------------------------------
 
 /**
- * ADR-0066, decision 5: Today shows today's month and puts the focus on today, without
+ * ADR-0066, decision 5, with ADR-0068, decision 1: Today, in the top row of a date
+ * field's calendar too, shows today's month and puts the focus on today, without
  * choosing it; it is disabled while that is already so.
  */
 test("goes back to today's month with Today, without choosing it", async ({ page, request }) => {
@@ -507,6 +508,8 @@ test("goes back to today's month with Today, without choosing it", async ({ page
   await chooseDate(page).click()
   const todayButton = calendar(page).getByRole('button', { name: 'Today' })
   await expect(todayButton).toBeEnabled()
+  const link = (await todayButton.boundingBox())!
+  expect(link.y + link.height).toBeLessThanOrEqual((await title(page).boundingBox())!.y)
 
   await todayButton.click()
 
