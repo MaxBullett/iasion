@@ -145,3 +145,17 @@ test('keeps the line under a control that says nothing', async ({ page }) => {
 
   expect(underNote).toBe(underDate)
 })
+
+/** ADR-0063: a message sits nearer its own control than the next control's label. */
+test('puts a message nearer its own control than the next', async ({ page }) => {
+  await open(page)
+  const form = flowForm(page)
+
+  await form.getByRole('button', { name: 'Record', exact: true }).click()
+  const message = form.getByText('Choose an account.')
+  await expect(message).toBeVisible()
+
+  const above = await spaceBelow(form.getByRole('combobox', { name: 'Account' }), message)
+  const below = await spaceBelow(message, form.getByText('From', { exact: true }))
+  expect(above).toBeLessThan(below)
+})
