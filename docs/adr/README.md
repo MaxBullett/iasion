@@ -70,3 +70,4 @@ supersedes the old one and update the old one's status.
 | [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted |
 | [0061](0061-recording-a-transaction-api.md) | A flow is recorded with one request to the transactions, tagged with what is recorded | Accepted |
 | [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted |
+| [0063](0063-message-line-closer-to-its-control.md) | The message line sits closer to its control than to the next one | Accepted |

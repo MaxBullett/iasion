@@ -156,7 +156,8 @@ Each style is a group of tokens: `--<style>-size`, `--<style>-line`,
 
 - Spacing steps `space-1` to `space-7`. Page gutter `space-7` on desktop, `space-4` on
   phone. Sections `space-6` apart on desktop, `space-5` on phone. Controls in a form
-  `space-2` apart: the line each keeps for its message does the rest (ADR-0062).
+  `space-3` apart: the line each keeps for its message, `space-1` under it, does the
+  rest (ADR-0062, ADR-0063).
 - Radii: `radius-md` for buttons, inputs and segments; `radius-lg` for surfaces;
   `radius-pill` for pills and bar segments only; `radius-sm` for swatches and chart
   nodes.
