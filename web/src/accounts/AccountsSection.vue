@@ -476,8 +476,9 @@ onMounted(() => {
 .form {
   display: flex;
   flex-direction: column;
-  /* Each control keeps a line for its message; that line does the rest (ADR-0062). */
-  gap: var(--space-2);
+  /* Each control keeps a line for its message; that line does the rest (ADR-0062,
+     ADR-0063). */
+  gap: var(--space-3);
   margin-block-start: var(--space-4);
 }
 
@@ -488,7 +489,7 @@ onMounted(() => {
 .shares {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-3);
 }
 
 .actions {

@@ -281,18 +281,20 @@ function onKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-/* The line kept for the message, said or not (ADR-0062). */
+/* The line kept for the message, said or not, space-1 under the control (ADR-0062,
+   ADR-0063); the label sits space-2 above it. */
 .slot {
   min-block-size: var(--message-line);
+  margin-block-start: var(--space-1);
 }
 .combobox {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   min-inline-size: 0;
 }
 
 .label-text {
+  margin-block-end: var(--space-2);
   font-weight: var(--body-strong-weight);
 }
 

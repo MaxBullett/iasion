@@ -177,7 +177,7 @@ function onPicked(event: Event) {
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
 .row {
@@ -263,7 +263,8 @@ function onPicked(event: Event) {
   padding: 0 calc(var(--space-3) - 1px);
 }
 
-/* The line kept for the reading or the message, said or not (ADR-0062). */
+/* The line kept for the reading or the message, said or not, space-1 under the control
+   (ADR-0062, ADR-0063). */
 .slot {
   min-block-size: var(--message-line);
 }

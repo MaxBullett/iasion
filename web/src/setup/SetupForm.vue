@@ -95,8 +95,9 @@ async function submit() {
 .form {
   display: flex;
   flex-direction: column;
-  /* Each control keeps a line for its message; that line does the rest (ADR-0062). */
-  gap: var(--space-2);
+  /* Each control keeps a line for its message; that line does the rest (ADR-0062,
+     ADR-0063). */
+  gap: var(--space-3);
   max-inline-size: 22.5rem;
 }
 </style>

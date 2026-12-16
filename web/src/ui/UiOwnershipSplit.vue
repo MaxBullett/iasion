@@ -46,9 +46,11 @@ const segments = computed(() => {
 </template>
 
 <style scoped>
-/* The line kept for the message, said or not (ADR-0062). */
+/* The line kept for the message, said or not, space-1 under the bar (ADR-0062,
+   ADR-0063). */
 .slot {
   min-block-size: var(--message-line);
+  margin-block-start: calc(var(--space-1) - var(--space-2));
 }
 .split {
   display: flex;
