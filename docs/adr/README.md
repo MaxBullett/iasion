@@ -75,3 +75,4 @@ supersedes the old one and update the old one's status.
 | [0065](0065-interval-in-the-api.md) | A transaction is recorded with a date or an interval, and money out mirrors money in | Accepted |
 | [0066](0066-one-calendar-on-every-device.md) | The date field's own calendar on every device, naming the step and opening on what the field holds | Accepted |
 | [0067](0067-say-it-where-the-eye-is.md) | Hints, messages and follow-up actions appear where the person is looking | Accepted |
+| [0068](0068-calendar-says-it-in-its-top-row.md) | The calendar's top row names the step, says how to keep one day, and holds Today | Accepted |
