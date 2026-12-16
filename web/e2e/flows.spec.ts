@@ -523,7 +523,9 @@ test('offers money in and money out, nothing chosen at first', async ({ page, re
   await trackJoint(request)
   await page.goto('/')
 
-  await expect(recording(page).getByRole('radio')).toHaveText(['Money in', 'Money out'])
+  await expect(recording(page).getByRole('radio')).toHaveCount(2)
+  await expect(moneyIn(page)).toBeVisible()
+  await expect(moneyOut(page)).toBeVisible()
   await expect(moneyIn(page)).not.toBeChecked()
   await expect(moneyOut(page)).not.toBeChecked()
   await expect(account(page)).toBeVisible()
