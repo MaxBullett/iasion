@@ -413,8 +413,11 @@ The calendar, the same on every device
 - Opens on the month of what the field holds: its date, or its period's first day;
   on today's month when it holds neither. Today and the chosen date or interval are
   marked; days after the latest date are shown, disabled.
-- A "Today" button shows today's month and puts the focus on today, without choosing
-  it; disabled while today's month is shown with the focus on today.
+- A top row above the title, in every mode: the step's name on the left in an interval
+  field, and on the right "Today", an action link that shows today's month and puts the
+  focus on today, without choosing it; disabled while today's month is shown with the
+  focus on today. `control-lg` tall with a coarse pointer
+  ([ADR-0068](../adr/0068-calendar-says-it-in-its-top-row.md)).
 - Its title, the month and year, is a button ("Choose month and year"): from the days
   it shows the twelve months of the year, from the months twelve years, ending with
   the latest date's year when that is among them. Choosing a year shows its months,
@@ -441,11 +444,10 @@ the step:
 - Clearing the field or deleting " to " is the start step again; Escape closes the
   calendar without changing the step. Leaving the field in the end step takes the
   start alone.
-- The calendar names the step above its title ("Choose the start date", "Choose the
-  end date") and stays open after the start, which is marked; the range follows the
-  pointer, and a day before the start becomes the new start. In the end step a button
-  below the step, named for the start alone ("Only Thu 1 Oct"), closes it with that
-  one day.
+- The calendar names the step in its top row ("Choose the start date", "Choose the end
+  date, or 1 Oct again for one day") and stays open after the start, which is marked;
+  the range follows the pointer, a day before the start becomes the new start, and the
+  start chosen again closes it with that one day (ADR-0068).
 
 Provide:
 
