@@ -895,3 +895,25 @@ Status: first point resolved, recorded in [r1.md](releases/r1.md#enablers): an
 enabler of R1, built before the first view story (S-012, S-013, S-016) and starting
 from mockups. Until then each form is built so that it does not depend on where it is
 placed, and goes on the page. The second point is decided with the enabler, in an ADR.
+
+## OQ-050: How charts over time show aggregate flows
+
+Raised while starting S-006.
+
+An aggregate flow is never spread across its interval (ADR-0009, decision 2). A figure
+over a period counts it in full if the period contains its interval, leaves it out and
+is flagged partial if the period overlaps it only in part, and ignores it otherwise
+(ADR-0009, decision 4; ADR-0021). A chart over time, such as income per week, is one
+period per bar: a month of tips recorded as one aggregate lands in no weekly bar at
+all, and every week it overlaps is flagged partial. Honest, but it hides the money.
+
+R1 has no chart over time (its chart is the in and out Sankey over one period,
+docs/design/charts.md), so this waits for the first one. Options:
+
+- **The aggregate as a mark of its own,** spanning the bars it covers, outside their
+  stacks ("Tips, Oct · EUR 120"): shows it without inventing a split. Preferred so far.
+- **Bars no shorter than the aggregates in view:** simple, but one monthly aggregate
+  forces the whole chart to months.
+- **Spread over its days:** ruled out by ADR-0009, decision 2.
+
+Status: open, decide with the first chart over time
