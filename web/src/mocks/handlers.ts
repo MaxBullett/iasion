@@ -272,12 +272,20 @@ export function recordOpeningBalanceUnreachableHandler(baseUrl: string) {
  * amount on the account, its opposite on the counterparty's implicit account. Accounts
  * and counterparties are the reference household's, named as the API names them.
  */
-export function moneyInAnswer(body: NewTransaction): Transaction {
+/**
+ * The transaction the API answers for `body`: money in is the amount on the account and
+ * its opposite on the counterparty's implicit account, money out the other way round
+ * (ADR-0065, decision 1); the valid time is the date or the interval sent.
+ */
+export function transactionAnswer(body: NewTransaction): Transaction {
   const account = householdAccounts.find(({ id }) => id === body.account) ?? householdAccounts[0]!
   const counterparty =
     householdCounterparties.find(({ id }) => id === body.counterparty) ??
     householdCounterparties[0]!
-  const amount = body.amount.amount
+  const entered = body.amount.amount
+  const into = body.recording === 'money_in'
+  const amount = into ? entered : `-${entered}`
+  const opposite = into ? `-${entered}` : entered
   return {
     id: '019acb3e-0000-7000-f000-000000000001',
     version: {
@@ -285,7 +293,10 @@ export function moneyInAnswer(body: NewTransaction): Transaction {
       recorded_at: '2026-11-29T03:00:00Z',
       recorded_by: householdMembers[0]!.id,
     },
-    valid_time: { date: body.date },
+    valid_time:
+      body.interval && body.interval.first !== body.interval.last
+        ? { first: body.interval.first, last: body.interval.last }
+        : { date: body.date ?? body.interval!.first },
     note: body.note?.trim() ? body.note.trim() : null,
     flows: [
       {
@@ -300,11 +311,14 @@ export function moneyInAnswer(body: NewTransaction): Transaction {
           id: '019acb3e-0000-7000-e000-000000000001',
           party: { id: counterparty.id, name: counterparty.name },
         },
-        amount: { amount: `-${amount}`, unit: 'EUR' },
+        amount: { amount: opposite, unit: 'EUR' },
       },
     ],
   }
 }
+
+/** S-005's name for `transactionAnswer`. */
+export const moneyInAnswer = transactionAnswer
 
 /** Recording succeeds with the money in sent; `received` sees each request body. */
 export function recordTransactionHandler(
@@ -316,7 +330,7 @@ export function recordTransactionHandler(
     async ({ request }) => {
       const body = await request.json()
       received?.(body)
-      return HttpResponse.json(moneyInAnswer(body), { status: 201 })
+      return HttpResponse.json(transactionAnswer(body), { status: 201 })
     },
   )
 }

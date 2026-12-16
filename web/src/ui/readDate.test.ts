@@ -9,6 +9,7 @@ import {
   dateLabel,
   intervalLabel,
   intervalLength,
+  intervalStep,
   readDate,
   readingText,
   type DateReading,
@@ -499,5 +500,48 @@ describe('readDate, properties', () => {
         expect((back as { end: string }).end <= last).toBe(true)
       }
     }
+  })
+})
+
+describe('readDate, an interval picked in two steps', () => {
+  /**
+   * ADR-0064, decision 4: in an interval field, a start followed by a joining word and
+   * nothing after it is that one day, so stopping after the start records a date.
+   */
+  it('reads a start with nothing after its joining word as that day', () => {
+    expect(readInterval('1.10 to')).toEqual(interval('2026-10-01', '2026-10-01'))
+    expect(readInterval('1.10 to ')).toEqual(interval('2026-10-01', '2026-10-01'))
+    expect(readInterval('Thu 1 Oct 2026 to ')).toEqual(interval('2026-10-01', '2026-10-01'))
+    expect(readInterval('1.10 –')).toEqual(interval('2026-10-01', '2026-10-01'))
+    expect(readInterval('1 oct TO')).toEqual(interval('2026-10-01', '2026-10-01'))
+  })
+
+  /** What the start cannot be is still said: the start is read as any date is. */
+  it('rejects a start it cannot read, with or without its joining word', () => {
+    expect(readInterval('31.9 to')).toEqual(rejected('September has 30 days.'))
+    expect(readInterval('xyz to')).toEqual(unreadable('xyz'))
+  })
+})
+
+describe('intervalStep', () => {
+  /**
+   * ADR-0064, decision 3: what the field holds decides the step. A start followed by a
+   * joining word and nothing after it is the end step; anything else is the start step.
+   */
+  it('is the end step after a start and its joining word', () => {
+    expect(intervalStep('Thu 1 Oct 2026 to ')).toBe('end')
+    expect(intervalStep('Thu 1 Oct 2026 to')).toBe('end')
+    expect(intervalStep('1.10 –')).toBe('end')
+    expect(intervalStep('1.10 - ')).toBe('end')
+  })
+
+  it('is the start step for nothing, one date, an interval or a period', () => {
+    expect(intervalStep('')).toBe('start')
+    expect(intervalStep('Thu 1 Oct 2026')).toBe('start')
+    expect(intervalStep('1.10 to 31.10')).toBe('start')
+    expect(intervalStep('Thu 1 Oct – Sat 31 Oct 2026')).toBe('start')
+    expect(intervalStep('oct')).toBe('start')
+    // "to" alone is no start.
+    expect(intervalStep('to')).toBe('start')
   })
 })

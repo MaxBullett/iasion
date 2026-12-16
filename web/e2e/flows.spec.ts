@@ -1,15 +1,20 @@
-// S-005: recording money in (ADR-0059, ADR-0060, ADR-0061). One form, "Record a flow",
-// in a section of its own on the page until the app shell exists (OQ-049); S-005
-// builds it with money in only, without the toggle S-006 adds. It offers the accounts
-// with a starting point and every counterparty, with a way to register a new one.
-// After a save the form stays: every field goes back to its default (today, the
-// account used last, the rest empty), focus goes to the first field, and a status line
-// in room reserved for it says what was saved until the next save. A failed save
-// clears nothing. The account used last is remembered in the browser. The instance
-// runs on the real clock, so the tests take today from the session. Each test sets up
-// its own household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, the joint
-// current account and Alex's cash wallet, registered through the API.
-import type { APIRequestContext, Page } from '@playwright/test'
+// S-005 and S-006: recording money in and money out (ADR-0059, ADR-0060, ADR-0061,
+// ADR-0064, ADR-0065). One form, "Record a flow", in a section of its own on the page
+// until the app shell exists (OQ-049), with a toggle at its top, "Recording": Money in
+// or Money out (transfers come with S-007). Nothing is chosen at first nor after a
+// save. Every field is there from the start, so nothing moves when a choice is made;
+// the counterparty is "From" for money in and "To" for money out. The date field,
+// "When", takes a date or a period, picked in two steps, start then end. It offers the
+// accounts with a starting point and every counterparty, with a way to register a new
+// one. After a save the form stays: every field goes back to its default (nothing
+// chosen, today, the account used last, the rest empty), focus goes to the toggle, and
+// a status line in room reserved for it says what was saved until the next save. A
+// failed save clears nothing. The account used last is remembered in the browser. The
+// instance runs on the real clock, so the tests take today from the session. Each test
+// sets up its own household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner
+// Grocer, the joint current account and Alex's cash wallet, registered through the
+// API.
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { addDays, dateLabel } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
@@ -47,6 +52,10 @@ async function registerHousehold(request: APIRequestContext) {
     name: 'Example Bank',
     party_kind: 'institution',
   })
+  await create(request, '/api/counterparties', {
+    name: 'Corner Grocer',
+    party_kind: 'legal_entity',
+  })
   const jointAccount = await create(request, '/api/accounts', {
     name: joint,
     owners: [
@@ -83,12 +92,35 @@ function account(page: Page) {
   return form(page).getByRole('combobox', { name: 'Account' })
 }
 
+/** The toggle at the form's top (ADR-0060, decision 1). */
+function recording(page: Page) {
+  return form(page).getByRole('radiogroup', { name: 'Recording' })
+}
+
+function moneyIn(page: Page) {
+  return recording(page).getByRole('radio', { name: 'Money in' })
+}
+
+function moneyOut(page: Page) {
+  return recording(page).getByRole('radio', { name: 'Money out' })
+}
+
 function from(page: Page) {
   return form(page).getByRole('combobox', { name: 'From' })
 }
 
+function to(page: Page) {
+  return form(page).getByRole('combobox', { name: 'To' })
+}
+
+/** The counterparty before anything is chosen. */
+function counterparty(page: Page) {
+  return form(page).getByRole('combobox', { name: 'Counterparty' })
+}
+
+/** The date field, an interval field (ADR-0064, decision 1). */
 function dateField(page: Page) {
-  return form(page).getByRole('textbox', { name: 'Date' })
+  return form(page).getByRole('textbox', { name: 'When' })
 }
 
 function amount(page: Page) {
@@ -122,6 +154,7 @@ async function choose(page: Page, combobox: ReturnType<typeof account>, name: st
 
 /** Enters S-005's salary: EUR 3,800.00 from ACME GmbH into the joint account at 28 Oct. */
 async function enterSalary(page: Page) {
+  await moneyIn(page).check()
   await choose(page, account(page), joint)
   await choose(page, from(page), 'ACME GmbH')
   await dateField(page).fill('28.10.2026')
@@ -215,8 +248,8 @@ test('records with Enter', async ({ page, request }) => {
 
 /**
  * ADR-0059, decisions 1, 2 and 4: the form stays, every field goes back to its
- * default (today, the account used last, the rest empty), and focus goes to the first
- * field.
+ * default (today, the account used last, the rest empty). ADR-0060, decision 4: nothing
+ * is chosen after a save, and focus goes to the toggle.
  */
 test('resets to its defaults after a save, ready for the next entry', async ({ page, request }) => {
   await trackJoint(request)
@@ -228,12 +261,14 @@ test('resets to its defaults after a save, ready for the next entry', async ({ p
 
   await expect(statusLine(page)).toHaveText(salaryStatus)
   await expect(form(page)).toBeVisible()
+  await expect(moneyIn(page)).not.toBeChecked()
+  await expect(moneyOut(page)).not.toBeChecked()
   await expect(account(page)).toHaveValue(joint)
-  await expect(from(page)).toHaveValue('')
+  await expect(counterparty(page)).toHaveValue('')
   await expect(dateField(page)).toHaveValue(dateLabel(now))
   await expect(amount(page)).toHaveValue('')
   await expect(note(page)).toHaveValue('')
-  await expect(account(page)).toBeFocused()
+  await expect(moneyIn(page)).toBeFocused()
 })
 
 /** ADR-0059, decision 3: the status line stays until the next save replaces it. */
@@ -243,6 +278,7 @@ test('keeps the status line until the next save replaces it', async ({ page, req
   await enterSalary(page)
   await submit(page)
 
+  await moneyIn(page).check()
   await choose(page, from(page), 'Example Bank')
   await amount(page).fill('1.20')
   await expect(statusLine(page)).toHaveText(salaryStatus)
@@ -364,8 +400,14 @@ test('registers a new counterparty from the picker and chooses it', async ({ pag
   await trackJoint(request)
   await page.goto('/')
 
+  await moneyIn(page).check()
   await from(page).click()
-  await expect(options(page)).toHaveText(['ACME GmbH', 'Example Bank', 'New counterparty…'])
+  await expect(options(page)).toHaveText([
+    'ACME GmbH',
+    'Example Bank',
+    'Corner Grocer',
+    'New counterparty…',
+  ])
   await options(page).filter({ hasText: 'New counterparty…' }).click()
   const dialog = page.getByRole('dialog', { name: 'New counterparty' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Tax office')
@@ -457,4 +499,387 @@ test('fits the form and its status line in the window at phone width', async ({
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow).toBe(0)
+})
+
+// --- S-006: money out ---------------------------------------------------------------
+
+/** Enters S-006's spending: EUR 54.20 to Corner Grocer from the joint account at 14 Oct. */
+async function enterGroceries(page: Page) {
+  await moneyOut(page).check()
+  await choose(page, account(page), joint)
+  await choose(page, to(page), 'Corner Grocer')
+  await dateField(page).fill('14.10.2026')
+  await amount(page).fill('54.20')
+}
+
+const groceriesStatus =
+  'Recorded EUR 54.20 to Corner Grocer from Joint current account, Wed 14 Oct 2026'
+
+/**
+ * ADR-0060, decisions 1 and 4: the toggle offers Money in and Money out, nothing chosen
+ * at first. Every field is there from the start, so nothing moves when a choice is made.
+ */
+test('offers money in and money out, nothing chosen at first', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+
+  await expect(recording(page).getByRole('radio')).toHaveText(['Money in', 'Money out'])
+  await expect(moneyIn(page)).not.toBeChecked()
+  await expect(moneyOut(page)).not.toBeChecked()
+  await expect(account(page)).toBeVisible()
+  await expect(counterparty(page)).toBeVisible()
+  await expect(dateField(page)).toBeVisible()
+  await expect(amount(page)).toBeVisible()
+})
+
+/** ADR-0060, decision 4: nothing is recorded until a choice is made; said at the toggle. */
+test('asks what is recorded before sending', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await choose(page, account(page), joint)
+  await choose(page, counterparty(page), 'Corner Grocer')
+  await amount(page).fill('54.20')
+  let sent = false
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/transactions')) sent = true
+  })
+
+  await recordButton(page).click()
+
+  await expect(form(page).getByText('Choose what you are recording.')).toBeVisible()
+  expect(sent).toBe(false)
+})
+
+/**
+ * ADR-0060, decision 2: the counterparty is who it is from for money in and who it is
+ * to for money out, and changing the choice keeps what was entered.
+ */
+test('names the counterparty after the choice, keeping what was entered', async ({
+  page,
+  request,
+}) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+
+  await moneyIn(page).check()
+
+  await expect(from(page)).toHaveValue('Corner Grocer')
+  await expect(to(page)).toHaveCount(0)
+  await expect(account(page)).toHaveValue(joint)
+  await expect(dateField(page)).toHaveValue('Wed 14 Oct 2026')
+  await expect(amount(page)).toHaveValue('54.20')
+})
+
+/**
+ * S-006: "Given an account and party "Corner Grocer", when I record spending of EUR
+ * 54.20 at Corner Grocer at 2026-10-14, then one transaction is stored with two flows,
+ * EUR -54.20 on the account and EUR +54.20 on Corner Grocer's implicit account". The
+ * status line names where it went (ADR-0059, decision 3).
+ */
+test('records spending and says what was saved', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+
+  const answer = await submit(page)
+
+  expect(answer.status()).toBe(201)
+  expect(answer.request().postDataJSON()).toMatchObject({
+    recording: 'money_out',
+    account: accountIds.joint,
+    date: '2026-10-14',
+    amount: { amount: '54.20', unit: 'EUR' },
+  })
+  const transaction = (await answer.json()) as { flows: { amount: { amount: string } }[] }
+  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-54.20', '54.20'])
+  await expect(statusLine(page)).toHaveText(groceriesStatus)
+})
+
+/** ADR-0060, decision 4: after a save of money out too, nothing is chosen. */
+test('chooses nothing after recording spending', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+
+  await submit(page)
+
+  await expect(statusLine(page)).toHaveText(groceriesStatus)
+  await expect(moneyOut(page)).not.toBeChecked()
+  await expect(moneyIn(page)).toBeFocused()
+})
+
+/**
+ * S-006: "Given Alex's cash wallet with a derived position of EUR 20.00, when I record
+ * spending of EUR 30.00 from it, then it is accepted" (ADR-0030).
+ */
+test('records spending of more than the account holds', async ({ page, request }) => {
+  await create(request, `/api/accounts/${accountIds.wallet}/opening-balance`, {
+    starting_point: 'existing_account',
+    date: '2026-09-30',
+    balance: { amount: '20.00', unit: 'EUR' },
+  })
+  await page.goto('/')
+  await moneyOut(page).check()
+  await choose(page, account(page), wallet)
+  await choose(page, to(page), 'Corner Grocer')
+  await dateField(page).fill('14.10.2026')
+  await amount(page).fill('30.00')
+
+  const answer = await submit(page)
+
+  expect(answer.status()).toBe(201)
+})
+
+// --- S-006: periods ------------------------------------------------------------------
+
+/** The button at the end of the date field, in the start step (ADR-0064, decision 3). */
+function chooseDates(page: Page) {
+  return form(page).getByRole('button', { name: 'Choose dates' })
+}
+
+/** The same button in the end step: a visible "End date". */
+function chooseEndDate(page: Page) {
+  return form(page).getByRole('button', { name: 'Choose the end date' })
+}
+
+/** The calendar: a dialog named by its title, such as "October 2026". */
+function calendar(page: Page) {
+  return page.getByRole('dialog', { name: /^(?:[A-Z][a-z]+ )?\d{4}(?: – \d{4})?$/ })
+}
+
+function day(page: Page, date: string) {
+  return calendar(page).getByRole('gridcell', { name: dateLabel(date) })
+}
+
+const periodHint = 'A date, or a period like “oct”'
+
+/**
+ * S-006: "Given an account and aggregate party "Grocery merchants", when I record an
+ * aggregate flow of EUR 640.00 for 2026-10-01 to 2026-10-31, then it is stored as one
+ * transaction with that valid-time interval". ADR-0064, decision 1: the date field
+ * takes a period; ADR-0065: it is sent as an interval.
+ */
+test('records spending over a period typed as a month', async ({ page, request }) => {
+  await trackJoint(request)
+  await create(request, '/api/counterparties', {
+    name: 'Grocery merchants',
+    party_kind: 'aggregate',
+  })
+  await page.goto('/')
+  await moneyOut(page).check()
+  await choose(page, account(page), joint)
+  await choose(page, to(page), 'Grocery merchants')
+  await dateField(page).fill('oct 2026')
+  await amount(page).fill('640.00')
+
+  const answer = await submit(page)
+
+  expect(answer.status()).toBe(201)
+  expect(answer.request().postDataJSON()).toMatchObject({
+    recording: 'money_out',
+    interval: { first: '2026-10-01', last: '2026-10-31' },
+  })
+  expect(answer.request().postDataJSON()).not.toHaveProperty('date')
+  expect(((await answer.json()) as { valid_time: unknown }).valid_time).toEqual({
+    first: '2026-10-01',
+    last: '2026-10-31',
+  })
+  await expect(statusLine(page)).toHaveText(
+    'Recorded EUR 640.00 to Grocery merchants from Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
+  )
+})
+
+/**
+ * S-006: "an aggregate flow of money in of EUR 120.00 for 2026-10-01 to 2026-10-31":
+ * money in takes a period too.
+ */
+test('records money in over a period', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await dateField(page).fill('1.10.2026 to 31.10.2026')
+
+  const answer = await submit(page)
+
+  expect(answer.status()).toBe(201)
+  expect(answer.request().postDataJSON()).toMatchObject({
+    recording: 'money_in',
+    interval: { first: '2026-10-01', last: '2026-10-31' },
+  })
+})
+
+/** ADR-0064, decision 2: an interval field says that it takes a period. */
+test('says that the date field takes a period', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+
+  await expect(form(page).getByText(periodHint)).toBeVisible()
+})
+
+/**
+ * S-006: "Given an interval whose end is before its start, when I record the flow, then
+ * it is rejected." The field says so itself, and nothing is sent.
+ */
+test('refuses a period that ends before it starts at the date', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('31.10.2026 to 1.10.2026')
+  let sent = false
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/transactions')) sent = true
+  })
+
+  await recordButton(page).click()
+
+  await expect(dateField(page)).toHaveAttribute('aria-invalid', 'true')
+  await expect(form(page).getByText('It ends before it starts.')).toBeVisible()
+  expect(sent).toBe(false)
+})
+
+/** S-005, ADR-0065: a period ending after today is refused, said of its end. */
+test('refuses a period ending after today at the date', async ({ page, request }) => {
+  await trackJoint(request)
+  const now = await today(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill(`${now} to ${addDays(now, 1)}`)
+
+  await submit(page)
+
+  await expect(form(page).getByText('End the period today or earlier.')).toBeVisible()
+})
+
+/**
+ * ADR-0064, decisions 3 and 5, with a fine pointer: the calendar names the step, takes
+ * the start, stays open for the end, and closes with the period in the field.
+ */
+test('picks a period in the calendar, start then end', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('1.10.2026')
+
+  await chooseDates(page).click()
+  await expect(calendar(page).getByText('Choose the start date')).toBeVisible()
+  await day(page, '2026-10-01').click()
+
+  await expect(calendar(page)).toBeVisible()
+  await expect(calendar(page).getByText('Choose the end date')).toBeVisible()
+  await expect(dateField(page)).toHaveValue('Thu 1 Oct 2026 to ')
+  await day(page, '2026-10-31').click()
+
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(chooseDates(page)).toBeVisible()
+  const answer = await submit(page)
+  expect(answer.request().postDataJSON()).toMatchObject({
+    interval: { first: '2026-10-01', last: '2026-10-31' },
+  })
+})
+
+/**
+ * ADR-0064, decision 3: closed after the start, the field is in the end step: the
+ * button shows "End date", and the line says what is missing.
+ */
+test('shows the end step when the calendar closes after the start', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('1.10.2026')
+  await chooseDates(page).click()
+  await day(page, '2026-10-01').click()
+
+  await page.keyboard.press('Escape')
+
+  await expect(calendar(page)).toHaveCount(0)
+  await expect(chooseEndDate(page)).toBeVisible()
+  await expect(chooseEndDate(page)).toHaveText('End date')
+  await expect(
+    form(page).getByText('From Thu 1 Oct 2026. Choose the end date, or leave it for one day.'),
+  ).toBeVisible()
+})
+
+/** ADR-0064, decision 4: leaving the end out records the start as one day. */
+test('records the start alone when the end is left out', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+  await dateField(page).fill('Thu 1 Oct 2026 to ')
+
+  const answer = await submit(page)
+
+  expect(answer.request().postDataJSON()).toMatchObject({ date: '2026-10-01' })
+  expect(answer.request().postDataJSON()).not.toHaveProperty('interval')
+})
+
+/** ADR-0064, decision 3: the field decides the step, typed or picked. */
+test('follows what the field holds: typing a start puts it in the end step', async ({
+  page,
+  request,
+}) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterGroceries(page)
+
+  await dateField(page).fill('1.10.2026 to ')
+  await expect(chooseEndDate(page)).toBeVisible()
+
+  await dateField(page).fill('')
+  await expect(chooseDates(page)).toBeVisible()
+})
+
+test.describe('periods with a coarse pointer', () => {
+  test.use({ hasTouch: true })
+
+  type Opened = { type: string; min: string; max: string; value: string }
+
+  /** Records the pickers opened, instead of opening the system's, which a test cannot use. */
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const opened: { type: string; min: string; max: string; value: string }[] = []
+      Object.assign(window, { openedPickers: opened })
+      HTMLInputElement.prototype.showPicker = function (this: HTMLInputElement) {
+        opened.push({ type: this.type, min: this.min, max: this.max, value: this.value })
+      }
+    })
+  })
+
+  async function openedPickers(page: Page): Promise<Opened[]> {
+    return page.evaluate(() => (window as unknown as { openedPickers: Opened[] }).openedPickers)
+  }
+
+  function pickerInput(page: Page): Locator {
+    return form(page).locator('input[type="date"]')
+  }
+
+  /**
+   * ADR-0064, decisions 3 and 5: each tap opens the system's picker once; the first
+   * picks the start, the second the end, on or after the start and up to today.
+   */
+  test('picks a period with two taps, start then end', async ({ page, request }) => {
+    await trackJoint(request)
+    const now = await today(request)
+    await page.goto('/')
+    await enterGroceries(page)
+    await dateField(page).fill('')
+
+    await chooseDates(page).click()
+    await pickerInput(page).fill('2026-10-01', { force: true })
+
+    await expect(dateField(page)).toHaveValue('Thu 1 Oct 2026 to ')
+    await expect(chooseEndDate(page)).toHaveText('End date')
+    await chooseEndDate(page).click()
+    await pickerInput(page).fill('2026-10-31', { force: true })
+
+    await expect(chooseDates(page)).toBeVisible()
+    const opened = await openedPickers(page)
+    expect(opened).toHaveLength(2)
+    expect(opened[0]).toMatchObject({ type: 'date', min: '', max: now })
+    expect(opened[1]).toMatchObject({ type: 'date', min: '2026-10-01', max: now })
+    const answer = await submit(page)
+    expect(answer.request().postDataJSON()).toMatchObject({
+      interval: { first: '2026-10-01', last: '2026-10-31' },
+    })
+  })
 })

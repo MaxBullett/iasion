@@ -13,11 +13,13 @@ import {
   householdCounterparties,
   moneyInAnswer,
   recordTransactionHandler,
+  transactionAnswer,
   recordTransactionProblemHandler,
   recordTransactionUnreachableHandler,
 } from '../mocks/handlers'
 import {
   initialEntry,
+  recordFlow,
   recordMoneyIn,
   rememberAccount,
   rememberedAccount,
@@ -440,6 +442,215 @@ describe('statusText', () => {
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 1,234,567.89 from Grocery merchants into Joint current account, Sun 29 Nov 2026',
+    )
+  })
+})
+
+// --- S-006: money out, and intervals for both -----------------------------------------
+
+const merchants = householdCounterparties[1]!.id
+
+/** S-006's aggregate flow as entered: EUR 640.00 to Grocery merchants for October. */
+const aMonthOfGroceries: MoneyInEntry = {
+  account: joint,
+  counterparty: merchants,
+  date: 'oct',
+  amount: '640.00',
+  note: '',
+}
+
+async function sentForFlow(kind: 'money_in' | 'money_out', entry: MoneyInEntry) {
+  const received: unknown[] = []
+  server.use(recordTransactionHandler(baseUrl, (body) => received.push(body)))
+  await recordFlow(client, kind, entry, today)
+  return received
+}
+
+describe('recordFlow', () => {
+  /**
+   * S-006: "when I record spending of EUR 54.20 at Corner Grocer at 2026-10-14"
+   * (ADR-0065, decision 1: money out takes the fields of money in, tagged `money_out`).
+   */
+  it('sends money out with the fields of money in', async () => {
+    const entry = { ...aMonthOfGroceries, date: '14.10', amount: '54.20' }
+    expect(await sentForFlow('money_out', entry)).toEqual([
+      {
+        recording: 'money_out',
+        account: joint,
+        counterparty: merchants,
+        date: '2026-10-14',
+        amount: { amount: '54.20', unit: 'EUR' },
+        note: null,
+      },
+    ])
+  })
+
+  /** Money in is recorded the same way: `recordMoneyIn` is money in. */
+  it('sends money in as recordMoneyIn does', async () => {
+    expect(await sentForFlow('money_in', salary)).toEqual(await sentFor(salary))
+  })
+
+  /**
+   * S-006: "when I record an aggregate flow of EUR 640.00 for 2026-10-01 to 2026-10-31"
+   * (ADR-0064, decision 1; ADR-0065, decisions 2 and 3): what the field reads as an
+   * interval is sent as `interval`, with its first and last day, and no date.
+   */
+  it('sends an interval as its first and last day', async () => {
+    for (const typed of ['oct', '1.10 to 31.10', 'Thu 1 Oct – Sat 31 Oct 2026']) {
+      expect(await sentForFlow('money_out', { ...aMonthOfGroceries, date: typed })).toEqual([
+        {
+          recording: 'money_out',
+          account: joint,
+          counterparty: merchants,
+          interval: { first: '2026-10-01', last: '2026-10-31' },
+          amount: { amount: '640.00', unit: 'EUR' },
+          note: null,
+        },
+      ])
+    }
+  })
+
+  /** S-006: "an aggregate flow of money in … for 2026-10-01 to 2026-10-31". */
+  it('sends an interval for money in too', async () => {
+    const [sent] = (await sentForFlow('money_in', { ...salary, date: 'oct' })) as {
+      interval?: unknown
+      date?: unknown
+    }[]
+    expect(sent!.interval).toEqual({ first: '2026-10-01', last: '2026-10-31' })
+    expect(sent).not.toHaveProperty('date')
+  })
+
+  /**
+   * ADR-0064, decisions 1 and 4; ADR-0065, decision 4: one day is a date, whether typed
+   * as a date, as an interval of one day, or as a start the end was left out of.
+   */
+  it('sends one day as a date', async () => {
+    for (const typed of ['14.10', '14.10 to 14.10', 'Wed 14 Oct 2026 to ']) {
+      const [sent] = (await sentForFlow('money_out', { ...aMonthOfGroceries, date: typed })) as {
+        interval?: unknown
+        date?: unknown
+      }[]
+      expect(sent!.date, typed).toBe('2026-10-14')
+      expect(sent, typed).not.toHaveProperty('interval')
+    }
+  })
+
+  /** The field's own refusal of an interval, at the field, without asking the API. */
+  it('says at the date that an interval ends before it starts, without asking the API', async () => {
+    const entry = { ...aMonthOfGroceries, date: '31.10 to 1.10' }
+    expect(await recordFlow(client, 'money_out', entry, today)).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: 'It ends before it starts.',
+    })
+    expect(await sentForFlow('money_out', entry)).toEqual([])
+  })
+
+  /** ADR-0065, decision 6: the API's refusal says the same, at the date. */
+  it('says at the date what the API says of the interval', async () => {
+    refusing({
+      type: '/problems/ends-before-it-starts',
+      title: 'The interval ends before it starts',
+      status: 422,
+    })
+    expect(await recordFlow(client, 'money_out', aMonthOfGroceries, today)).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: 'It ends before it starts.',
+    })
+  })
+
+  /**
+   * S-005: "An aggregate flow whose interval ends after today is rejected the same way"
+   * (ADR-0065, decision 6): said of the period's end.
+   */
+  it('says at the date that a period ends after today', async () => {
+    refusing({
+      type: '/problems/after-today',
+      title: 'The date is after today',
+      status: 422,
+      today: '2026-11-29',
+    })
+    expect(
+      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, date: '1.11 to 29.11' }, today),
+    ).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: 'End the period today or earlier.',
+    })
+  })
+
+  /** ADR-0065, decision 6: the whole period is after the opening balance. */
+  it('says at the date which day a period must start after', async () => {
+    refusing({
+      type: '/problems/before-opening-balance',
+      title: 'The date is not after the account’s opening balance',
+      status: 422,
+      opening_balance_date: '2026-09-30',
+    })
+    expect(
+      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, date: 'sep to oct' }, today),
+    ).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: 'Start the period after 30 Sep 2026, the account’s opening balance.',
+    })
+  })
+
+  /** The counterparty of money out is who it went to (ADR-0060, decision 2). */
+  it('asks who money out went to', async () => {
+    expect(
+      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, counterparty: null }, today),
+    ).toEqual({ kind: 'invalid', field: 'counterparty', message: 'Choose who it is to.' })
+  })
+})
+
+describe('statusText, money out and periods', () => {
+  /** ADR-0059, decision 3: money out names where it went and where it came from. */
+  it('names money out: amount, counterparty, account and date', () => {
+    const transaction = transactionAnswer({
+      recording: 'money_out',
+      account: joint,
+      counterparty: merchants,
+      date: '2026-10-14',
+      amount: { amount: '54.20', unit: 'EUR' },
+      note: null,
+    })
+
+    expect(statusText(transaction)).toBe(
+      'Recorded EUR 54.20 to Grocery merchants from Joint current account, Wed 14 Oct 2026',
+    )
+  })
+
+  /** An aggregate flow names its period as the date field shows it. */
+  it('names the period of an aggregate flow', () => {
+    const transaction = transactionAnswer({
+      recording: 'money_out',
+      account: joint,
+      counterparty: merchants,
+      interval: { first: '2026-10-01', last: '2026-10-31' },
+      amount: { amount: '640.00', unit: 'EUR' },
+      note: null,
+    })
+
+    expect(statusText(transaction)).toBe(
+      'Recorded EUR 640.00 to Grocery merchants from Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
+    )
+  })
+
+  /** Money in over a period. */
+  it('names money in over a period', () => {
+    const transaction = transactionAnswer({
+      recording: 'money_in',
+      account: joint,
+      counterparty: merchants,
+      interval: { first: '2026-10-01', last: '2026-10-31' },
+      amount: { amount: '120.00', unit: 'EUR' },
+      note: null,
+    })
+
+    expect(statusText(transaction)).toBe(
+      'Recorded EUR 120.00 from Grocery merchants into Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
     )
   })
 })

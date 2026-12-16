@@ -23,8 +23,7 @@ use iasion_app::{
     RecordOpeningBalanceError, RecordTransaction, RecordTransactionError, RecordedFlow,
     RecordedTransaction, Recording, RegisterAccount, RegisterAccountError, RegisterCounterparty,
     RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
-    SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Unit, ValidTime,
-    Version,
+    SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Unit, Version,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -708,7 +707,8 @@ impl Application for FakeApp {
     /// Knows only that the account and the counterparty must exist; the other rules are
     /// scripted with `fail_record_transaction`. Money in is the amount on the account and
     /// its opposite on the counterparty's implicit account, as the app builds it
-    /// (ADR-0013, ADR-0061, decision 4).
+    /// (ADR-0013, ADR-0061, decision 4); money out the other way round (ADR-0065,
+    /// decision 1). The valid time is passed through as given.
     fn record_transaction(
         &self,
         acting: MemberId,
@@ -720,12 +720,21 @@ impl Application for FakeApp {
         let result = match state.record_transaction_error.take() {
             Some(error) => Err(error),
             None => {
-                let Recording::MoneyIn {
-                    account,
-                    counterparty,
-                    date,
-                    amount,
-                } = command.recording;
+                // Money out is money in the other way round (ADR-0065, decision 1).
+                let (account, counterparty, valid_time, amount, sign) = match command.recording {
+                    Recording::MoneyIn {
+                        account,
+                        counterparty,
+                        valid_time,
+                        amount,
+                    } => (account, counterparty, valid_time, amount, 1),
+                    Recording::MoneyOut {
+                        account,
+                        counterparty,
+                        valid_time,
+                        amount,
+                    } => (account, counterparty, valid_time, amount, -1),
+                };
                 let registered = state.accounts.iter().find(|known| known.id == account);
                 let party = state
                     .counterparties
@@ -736,11 +745,12 @@ impl Application for FakeApp {
                     (_, None, _) => Err(RecordTransactionError::UnknownParty),
                     // The app tells whole cents from the range; the fake needs neither.
                     (_, _, Err(_)) => Err(RecordTransactionError::NotWholeMinorUnits),
-                    (Some(registered), Some(position), Ok(amount)) => {
+                    (Some(registered), Some(position), Ok(entered)) => {
+                        let amount = if sign < 0 { entered.negated() } else { entered };
                         let id = |text: String| uuid::Uuid::parse_str(&text).unwrap();
                         Ok(RecordedTransaction {
                             id: TransactionId::from_uuid(id(transaction_id(index))),
-                            valid_time: ValidTime::Date(date),
+                            valid_time,
                             note: command.note.clone(),
                             flows: vec![
                                 RecordedFlow {
