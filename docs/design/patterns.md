@@ -79,8 +79,9 @@ Three levels, decided by the backend and shown where the input is:
 - A draft survives a failed save and a dropped connection.
 - Recording a flow keeps the form after a save: every field goes back to its default,
   focus goes to the first field, and a Status line says what was saved (ADR-0059).
-- Nothing moves while you type or leave a field: what appears as you type keeps its
-  room, such as the line under a date field for its reading. A button that moves
+- Nothing moves while you type or leave a field: every control that can carry a
+  message keeps one line for it, whether it says anything or not, so a date field's
+  reading or a refusal fills room that was there (ADR-0062). A button that moves
   between press and release loses the click.
 
 ## Empty, loading and error

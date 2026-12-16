@@ -57,6 +57,8 @@ the three validation levels ([patterns.md](patterns.md), Validation).
 Use:
 
 - Every field is `control-lg` tall on every screen.
+- One line kept under the control for the message, `space-2` below it, whether there
+  is a message or not; it grows only for text longer than a line (ADR-0062).
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
   suffix.
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
@@ -281,7 +283,7 @@ Use:
 - Help text, in `ink-2` at label size below the options, only where an option's label
   leaves a real question about what choosing it means: "From a balance" says that
   earlier transactions are left out. It follows the chosen option and comes before the
-  message.
+  message. Both sit in the line kept under the options, as on a field (ADR-0062).
 
 Provide:
 
@@ -304,7 +306,7 @@ Use:
 
 - More than five options, or options the household adds to: owners, an institution.
 - `control-lg` tall, the width of its column, label above and at most one message
-  below, as on a field. Rejected: a 2px `error` border.
+  below in the line kept for it, as on a field. Rejected: a 2px `error` border.
 - Several values: each chosen one is a chip in the field, `surface-2`, with a button to
   remove it; chosen values leave the list. One value: its name in the field, with a
   button to clear it, so that an empty field means none ("Institution" of a cash
@@ -341,9 +343,9 @@ Use:
 - A text input, `control-lg` tall, the label above and at most one message below, as on
   a field.
 - While typing, the reading below in `ink-2`: "Wed 30 Sep 2026", or "Thu 1 Oct – Sat
-  31 Oct 2026 · 31 days" for an interval. It sits where a message goes; a message
-  replaces it. The field keeps that line under it even when empty, so nothing below
-  moves as the reading appears and goes.
+  31 Oct 2026 · 31 days" for an interval. It sits in the line kept for the message,
+  as on every field (ADR-0062); a message replaces it, so nothing below moves as the
+  reading appears and goes.
 - On leaving the field or on Enter, the text becomes the reading ("Tue 15 Dec 2026")
   and the reading below goes. Nothing is shown beside it: the weekday and date say
   which day it is ([ADR-0058](../adr/0058-date-field-after-review.md)).
@@ -506,7 +508,8 @@ Use:
 - The text in `ink` when the shares make the whole, `ink-2` while some is left, and
   `error` when they exceed it; then the bar is drawn full, scaled, with an `error`
   outline.
-- The backend's message about the shares below it, as on a field.
+- The backend's message about the shares below it, in a line kept for it, as on a
+  field (ADR-0062).
 
 Provide:
 
