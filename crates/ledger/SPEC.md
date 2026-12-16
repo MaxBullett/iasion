@@ -25,7 +25,8 @@ to members.
   its opposite on the opening party's implicit account (`opening_flows`, ADR-0013).
 - **Transaction:** flows net to zero per unit (ADR-0013); flows on registered accounts
   dated after the account's opening balance (ADR-0014, ADR-0015, ADR-0056); flows not
-  after today (ADR-0030).
+  after today (ADR-0030); a note, if any, part of its version, stored trimmed and never
+  empty (ADR-0061, decision 7).
 - **Checkpoint:** an end-of-day balance (ADR-0014).
 
 Every party outside the boundary gets one implicit account, owned by it alone with a
@@ -62,6 +63,20 @@ balance, those on the parties and the institution, the date, and last the warnin
 a name that exists, so that confirming the warning never ends in an error that could
 have been fixed first. A new account needs no lock of its own: nobody else knows its ID
 until the transaction commits.
+
+Money in (S-005) is recorded from what the flow form records, never from flows the
+client sends (ADR-0060, ADR-0061): this context builds its two flows, the amount on the
+registered account and its opposite on the counterparty's implicit account
+(`money_in_flows`, ADR-0013), in that order, which their UUIDv7 IDs keep. It is recorded
+under the account's lock (ADR-0051), with the checks in this order: the amount (whole
+cents, below 10^18, then more than zero and without a sign, `check_amount`, ADR-0030,
+ADR-0060), the account (a current registered account, not an implicit one), the
+counterparty (a current party outside the boundary that is not a system party), and
+the date (`check_flow_date`: the account has an opening balance, the date is after it,
+and not after today in the household's time zone, ADR-0014, ADR-0015, ADR-0030). The
+transaction and its flows are first versions with one recorded time and the acting
+member (ADR-0028, ADR-0033, decision 10). Writing an opening balance's transaction and
+recording one share the same storage.
 
 A transaction's valid time is stored as a closed interval of dates, one date when both
 ends are the same; a flow counts from the last day (ADR-0009, ADR-0014). The derived

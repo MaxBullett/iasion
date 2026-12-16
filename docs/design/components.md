@@ -18,7 +18,8 @@ is built with the first story that needs it, following its section here.
 | Error box (States) | `UiErrorBox` |
 | Pill | `UiPill` |
 | Date field | `UiDateField`, its calendar `UiDateCalendar` |
-| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Status line, Empty and Loading (States), Flow chart | not yet |
+| Status line | `UiStatusLine` |
+| Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
 
