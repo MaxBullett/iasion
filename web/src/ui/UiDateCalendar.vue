@@ -8,7 +8,9 @@
 // whichever it fits, and stays in the window (calendar.ts). The keyboard follows the
 // WAI-ARIA Authoring Practices date picker dialog. Weeks start on Monday on every device,
 // and every month shows six weeks, so the calendar keeps its size as it pages. Days,
-// months and years after the latest date are shown but cannot be chosen.
+// months and years after the latest date are shown but cannot be chosen. In an interval
+// field it picks a period in two steps, start then end, naming the step above its title
+// and staying open after the start, the range following the pointer (ADR-0064).
 import { computed, nextTick, ref } from 'vue'
 import { calendarPlace, calendarWidth, yearsFrom } from './calendar'
 import { dateLabel } from './readDate'
@@ -23,6 +25,10 @@ const props = defineProps<{
   latest: string
   /** `YYYY-MM-DD`, the field's date, or `null`. */
   value: string | null
+  /** In an interval field, the step the field is in (ADR-0064, decision 3). */
+  phase?: 'start' | 'end' | null
+  /** In the end step, the start already chosen, `YYYY-MM-DD`. */
+  start?: string | null
 }>()
 
 const emit = defineEmits<{ choose: [date: string]; closed: [] }>()
@@ -47,6 +53,26 @@ const placed = ref(false)
 /** The height of the six weeks, kept by the months and the years. */
 const bodyHeight = ref<number | null>(null)
 const titleId = `${props.id}-title`
+/** The day under the pointer, for the range shown in the end step. */
+const hovered = ref<string | null>(null)
+
+const prompt = computed(() => {
+  switch (props.phase) {
+    case 'start':
+      return 'Choose the start date'
+    case 'end':
+      return 'Choose the end date'
+    default:
+      return null
+  }
+})
+
+/** In the end step, the days from the start to the one pointed at or focused. */
+function inRange(date: string): boolean {
+  if (props.phase !== 'end' || !props.start) return false
+  const end = hovered.value ?? focusDate.value
+  return end > props.start && date > props.start && date <= end
+}
 
 const monthNames = [
   'January',
@@ -219,8 +245,10 @@ function dayOf(date: string): number {
 
 function onBeforeToggle(event: Event) {
   if ((event as ToggleEvent).newState !== 'open') return
-  const start = props.value ?? (props.today > props.latest ? props.latest : props.today)
+  const start =
+    props.value ?? props.start ?? (props.today > props.latest ? props.latest : props.today)
   view.value = 'days'
+  hovered.value = null
   focusDate.value = start
   month.value = firstOf(start)
   placed.value = false
@@ -278,10 +306,16 @@ function focusCell() {
 
 // --- Days ------------------------------------------------------------------------------
 
+/**
+ * Choosing a day writes it into the field. A start, or in the end step a day before the
+ * start (the new start), keeps the calendar open for the end (ADR-0064, decision 5).
+ */
 function choose(date: string) {
   if (date > props.latest) return
   emit('choose', date)
-  hide()
+  const startChosen =
+    props.phase === 'start' || (props.phase === 'end' && !!props.start && date < props.start)
+  if (!startChosen) hide()
 }
 
 function moveTo(date: string) {
@@ -453,6 +487,7 @@ function onKeydown(event: KeyboardEvent) {
     @toggle="onToggle"
     @focusout="onFocusout"
   >
+    <p v-if="prompt" class="prompt">{{ prompt }}</p>
     <div class="head">
       <button type="button" class="step" :aria-label="stepLabels[view][0]" @click="step(-1)">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
@@ -514,10 +549,13 @@ function onKeydown(event: KeyboardEvent) {
                 :data-key="date"
                 :tabindex="date === focusKey ? 0 : -1"
                 :aria-label="dateLabel(date)"
-                :aria-selected="date === value"
+                :class="{ 'in-range': inRange(date) }"
+                :aria-selected="date === value || (phase === 'end' && date === start)"
                 :aria-current="date === today ? 'date' : undefined"
                 :aria-disabled="date > latest ? 'true' : undefined"
                 @click="choose(date)"
+                @pointerenter="hovered = date"
+                @pointerleave="hovered = null"
               >
                 {{ dayOf(date) }}
               </td>
@@ -568,6 +606,14 @@ function onKeydown(event: KeyboardEvent) {
 
 .calendar.placed {
   visibility: visible;
+}
+
+.prompt {
+  margin-block-end: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
 }
 
 .head {
@@ -669,6 +715,10 @@ th {
 .day[aria-current='date'] {
   font-weight: var(--body-strong-weight);
   box-shadow: inset 0 0 0 1px var(--control);
+}
+
+.day.in-range {
+  background: var(--surface-3);
 }
 
 .day[aria-selected='true'] {

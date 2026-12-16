@@ -1,14 +1,17 @@
-// Recording what the flow form records (S-005, ADR-0059, ADR-0060, ADR-0061): money in
-// for now; money out comes with S-006 and transfers with S-007. The rules are the
-// backend's. This turns what was entered into the request, the refusals into messages
+// Recording what the flow form records (S-005, S-006, ADR-0059, ADR-0060, ADR-0061,
+// ADR-0064, ADR-0065): money in and money out, on a date or over a period; transfers
+// come with S-007. The rules are the backend's. This turns what was entered into the request, the refusals into messages
 // at the fields they are about, and the recorded transaction into the status line. The
 // account used last is a preference of this browser, not a fact, so it is kept in the
 // browser's storage, never in the database (ADR-0028).
-import { amountText, dateText, readDateField, type AccountRow } from '../accounts/accounts'
+import { amountText, dateText, type AccountRow } from '../accounts/accounts'
 import type { ApiClient, NewTransaction, Transaction } from '../api/client'
-import { dateLabel } from '../ui/readDate'
+import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
 
-/** Money in as entered: the chosen IDs, the date and amount as typed. */
+/** What the form records, as the toggle chooses it (ADR-0060, decision 1). */
+export type FlowKind = 'money_in' | 'money_out'
+
+/** A flow as entered: the chosen IDs, the date or period and the amount as typed. */
 export type MoneyInEntry = {
   account: string | null
   counterparty: string | null
@@ -17,7 +20,8 @@ export type MoneyInEntry = {
   note: string
 }
 
-export type FlowField = 'account' | 'counterparty' | 'date' | 'amount'
+/** The fields a message can be about; `kind` is the toggle (ADR-0060). */
+export type FlowField = 'kind' | 'account' | 'counterparty' | 'date' | 'amount'
 
 export type RecordMoneyInResult =
   | { kind: 'recorded'; transaction: Transaction }
@@ -85,18 +89,25 @@ function readAmount(typed: string): string | { message: string } {
 /** A refusal pointed at the field it is about, or `null` for one about no field. */
 function fieldRefusal(
   error: { type?: string; opening_balance_date?: string | null } | undefined,
+  period: boolean,
 ): { kind: 'invalid'; field: FlowField; message: string } | null {
   const at = (field: FlowField, message: string) => ({ kind: 'invalid' as const, field, message })
   switch (error?.type) {
     case '/problems/before-opening-balance':
-      return error.opening_balance_date
-        ? at(
-            'date',
-            `Choose a date after ${dateText(error.opening_balance_date)}, the account’s opening balance.`,
-          )
-        : at('date', 'Choose a later date.')
+      if (!error.opening_balance_date) return at('date', 'Choose a later date.')
+      return at(
+        'date',
+        period
+          ? `Start the period after ${dateText(error.opening_balance_date)}, the account’s opening balance.`
+          : `Choose a date after ${dateText(error.opening_balance_date)}, the account’s opening balance.`,
+      )
     case '/problems/after-today':
-      return at('date', 'Choose today or an earlier date.')
+      return at(
+        'date',
+        period ? 'End the period today or earlier.' : 'Choose today or an earlier date.',
+      )
+    case '/problems/ends-before-it-starts':
+      return at('date', 'It ends before it starts.')
     case '/problems/not-tracked':
       return at('account', 'Record a starting point for this account first.')
     case '/problems/zero-amount':
@@ -111,12 +122,34 @@ function fieldRefusal(
   return null
 }
 
+/** The date or period the field reads, as the API takes it (ADR-0065, decisions 2 and 4). */
+function readWhen(
+  typed: string,
+  today: string,
+): { date: string } | { interval: { first: string; last: string } } | { message: string } {
+  const reading = readDate(typed, today, 'interval', today)
+  switch (reading.kind) {
+    case 'empty':
+      return { message: 'Enter a date.' }
+    case 'rejected':
+      return { message: reading.reason }
+    case 'date':
+      return { date: reading.date }
+    case 'interval':
+      return reading.start === reading.end
+        ? { date: reading.start }
+        : { interval: { first: reading.start, last: reading.end } }
+  }
+}
+
 /**
- * Records money in (ADR-0061). What the form can tell before asking (a choice missing,
- * a date or amount it cannot read) is said at the field without a request.
+ * Records money in or money out (ADR-0061, ADR-0065). What the form can tell before
+ * asking (a choice missing, a date, period or amount it cannot read) is said at the
+ * field without a request.
  */
-export async function recordMoneyIn(
+export async function recordFlow(
   client: ApiClient,
+  kind: FlowKind,
   entry: MoneyInEntry,
   today: string,
 ): Promise<RecordMoneyInResult> {
@@ -124,26 +157,27 @@ export async function recordMoneyIn(
     return { kind: 'invalid', field: 'account', message: 'Choose an account.' }
   }
   if (entry.counterparty === null) {
-    return { kind: 'invalid', field: 'counterparty', message: 'Choose who it is from.' }
+    const message = kind === 'money_in' ? 'Choose who it is from.' : 'Choose who it is to.'
+    return { kind: 'invalid', field: 'counterparty', message }
   }
-  const date = readDateField(entry.date, today, today)
-  if (typeof date !== 'string') return { kind: 'invalid', field: 'date', message: date.message }
+  const when = readWhen(entry.date, today)
+  if ('message' in when) return { kind: 'invalid', field: 'date', message: when.message }
   const amount = readAmount(entry.amount)
   if (typeof amount !== 'string') {
     return { kind: 'invalid', field: 'amount', message: amount.message }
   }
   const body: NewTransaction = {
-    recording: 'money_in',
+    recording: kind,
     account: entry.account,
     counterparty: entry.counterparty,
-    date,
+    ...when,
     amount: { amount, unit: 'EUR' },
     note: entry.note === '' ? null : entry.note,
   }
   try {
     const { data, error, response } = await client.POST('/api/transactions', { body })
     if (data) return { kind: 'recorded', transaction: data }
-    const refusal = fieldRefusal(error)
+    const refusal = fieldRefusal(error, 'interval' in when)
     if (refusal) return refusal
     return {
       kind: 'refused',
@@ -155,13 +189,32 @@ export async function recordMoneyIn(
   }
 }
 
+/** Records money in (S-005): `recordFlow` for money in. */
+export function recordMoneyIn(
+  client: ApiClient,
+  entry: MoneyInEntry,
+  today: string,
+): Promise<RecordMoneyInResult> {
+  return recordFlow(client, 'money_in', entry, today)
+}
+
 /**
  * The status line after a save (ADR-0059, decision 3): "Recorded EUR 3,800.00 from
- * ACME GmbH into Joint current account, Wed 28 Oct 2026".
+ * ACME GmbH into Joint current account, Wed 28 Oct 2026", or for money out "Recorded
+ * EUR 54.20 to Corner Grocer from Joint current account, Wed 14 Oct 2026". A period is
+ * named as the date field shows it.
  */
 export function statusText(transaction: Transaction): string {
-  const [into, from] = transaction.flows
-  const account = into?.account.kind === 'registered' ? into.account.name : ''
-  const party = from?.account.kind === 'implicit' ? (from.account.party.name ?? '') : ''
-  return `Recorded EUR ${amountText(into?.amount.amount ?? '0')} from ${party} into ${account}, ${dateLabel(transaction.valid_time.date)}`
+  const [own, theirs] = transaction.flows
+  const account = own?.account.kind === 'registered' ? own.account.name : ''
+  const party = theirs?.account.kind === 'implicit' ? (theirs.account.party.name ?? '') : ''
+  const signed = own?.amount.amount ?? '0'
+  const out = signed.startsWith('-')
+  const amount = amountText(out ? signed.slice(1) : signed)
+  const validTime = transaction.valid_time
+  const when =
+    'date' in validTime ? dateLabel(validTime.date) : intervalLabel(validTime.first, validTime.last)
+  return out
+    ? `Recorded EUR ${amount} to ${party} from ${account}, ${when}`
+    : `Recorded EUR ${amount} from ${party} into ${account}, ${when}`
 }
