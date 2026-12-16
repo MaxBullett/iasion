@@ -275,7 +275,10 @@ test('keeps the save button still as the status line appears', async ({ page, re
   await submit(page)
   await expect(statusLine(page)).toHaveText(salaryStatus)
 
-  expect(await placeInPage(recordButton(page))).toEqual(before)
+  // Within a tenth of a pixel: Firefox places fractional positions with float noise.
+  const after = await placeInPage(recordButton(page))
+  expect(after.x).toBeCloseTo(before.x, 1)
+  expect(after.y).toBeCloseTo(before.y, 1)
 })
 
 /** Before any save, the status line is there and says nothing. */
