@@ -69,3 +69,4 @@ supersedes the old one and update the old one's status.
 | [0059](0059-flow-form-resets-after-save.md) | Flows are recorded in a form that stays after a save and resets for the next entry | Accepted |
 | [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted |
 | [0061](0061-recording-a-transaction-api.md) | A flow is recorded with one request to the transactions, tagged with what is recorded | Accepted |
+| [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted |
