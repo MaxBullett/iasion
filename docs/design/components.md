@@ -352,7 +352,11 @@ Use:
   which day it is ([ADR-0058](../adr/0058-date-field-after-review.md)).
 - The latest date is today. It decides what a missing year means and which calendar
   days are disabled; rejecting a later date is the API's answer.
-- Where a flow is entered, today as the default (patterns.md, Entering data).
+- Where a flow is entered, today as the default (patterns.md, Entering data). That
+  field is an interval field labelled "When": one date is an individual flow, an
+  interval an aggregate one ([ADR-0064](../adr/0064-interval-in-two-steps.md)).
+- An interval field holds the hint "A date, or a period like “oct”" in its line until
+  something is typed or picked (ADR-0064).
 
 It reads (English, any case; a name may be shortened to its first three letters or
 more: "sep", "sept", "september"):
@@ -375,7 +379,8 @@ more: "sep", "sept", "september"):
   one date is one day. Either end takes what it leaves out from the other: "1 to 15
   oct", "1.10 to 15"; a start without a year takes the end's, so an interval across
   the new year needs the start's year: "1.12.25 to 15.1". A month as the start is its
-  first day and as the end its last: "sep to nov". Both ends count.
+  first day and as the end its last: "sep to nov". Both ends count. A start followed
+  by a joining word and nothing after it is that one day: "1.10 to " (ADR-0064).
 
 It rejects, saying what to type instead:
 
@@ -412,14 +417,31 @@ The calendar, with a fine pointer (mouse, trackpad):
   start after the latest date are disabled, and so is "Next" when what it would show
   starts after it.
 - Weeks start on Monday.
-- Choosing a day writes it into the field and closes the calendar. An interval: the
-  first day chosen is the start and the second the end, with the range shown as the
-  pointer moves; a second day before the start becomes the new start.
+- Choosing a day writes it into the field and closes the calendar. An interval is
+  picked in two steps, below.
 
 With a coarse pointer (touch, `pointer: coarse`), the button opens the system's date
 picker instead, through a date input behind it (`showPicker()`, `max` the latest date),
 and writes the date picked into the field as if it had been typed. Typing works the
 same on every device.
+
+An interval is picked with the button in two steps, start then end, the same on every
+device ([ADR-0064](../adr/0064-interval-in-two-steps.md)). What the field holds decides
+the step:
+
+- Start: the calendar icon, "Choose dates". The date picked is written followed by
+  " to " ("Thu 1 Oct 2026 to "), the cursor at its end.
+- End: the button shows the label "End date" beside a calendar icon with an end marker
+  (accessible name "Choose the end date"), with a `signal` outline. The line reads
+  "From Thu 1 Oct 2026. Choose the end date, or leave it for one day." The date picked
+  completes the interval and the button is back to the start.
+- Clearing the field or deleting " to " is the start step again; Escape closes a picker
+  without changing the step. Leaving the field in the end step takes the start alone.
+- The calendar names the step above its title ("Choose the start date", "Choose the
+  end date") and stays open after the start, which is marked; the range follows the
+  pointer, and a day before the start becomes the new start.
+- The system picker opens once per tap, in the end step limited to on or after the
+  start (`min`).
 
 Provide:
 
