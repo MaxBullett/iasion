@@ -92,7 +92,11 @@ export function startTracking(
 }
 
 /** A date field's text as `YYYY-MM-DD`, or what to say at the field. */
-function readDateField(text: string, latest: string, today: string): string | { message: string } {
+export function readDateField(
+  text: string,
+  latest: string,
+  today: string,
+): string | { message: string } {
   const reading = readDate(text, latest, 'date', today)
   switch (reading.kind) {
     case 'date':
@@ -135,7 +139,7 @@ function row(account: Account): AccountRow {
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 /** A date given as `YYYY-MM-DD` as running text shows it: "30 Sep 2026". */
-function dateText(date: string): string {
+export function dateText(date: string): string {
   const [year, month, day] = date.split('-')
   return `${Number(day)} ${months[Number(month) - 1] ?? month} ${year}`
 }

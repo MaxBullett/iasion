@@ -545,6 +545,73 @@
           }
         }
       }
+    },
+    "/api/transactions": {
+      "post": {
+        "operationId": "record_transaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTransaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The transaction recorded, with its flows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD` or an ID that is not one (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); a date on or before it (`before-opening-balance`, naming `opening_balance_date`) or after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -716,6 +783,74 @@
           "member": {
             "$ref": "#/components/schemas/MemberRef",
             "description": "The first member, mapped to the email that ran first setup."
+          }
+        }
+      },
+      "FlowAccount": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "registered"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "party",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "implicit"
+                ]
+              },
+              "party": {
+                "$ref": "#/components/schemas/FlowParty"
+              }
+            }
+          }
+        ],
+        "description": "The account a flow is on: a registered account by its name, an implicit account by\nits party (ADR-0055: implicit accounts have no name)."
+      },
+      "FlowParty": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for a system party (ADR-0048)."
           }
         }
       },
@@ -923,6 +1058,50 @@
           }
         }
       },
+      "NewTransaction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Money in from `counterparty`, a party outside the boundary that is not a system\nparty, into the registered `account` on `date` (decision 2). The amount has no\nsign and is more than zero (decision 3).",
+            "required": [
+              "account",
+              "counterparty",
+              "date",
+              "amount",
+              "recording"
+            ],
+            "properties": {
+              "account": {
+                "type": "string"
+              },
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "counterparty": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional; stored trimmed, and one that is empty after trimming is none\n(decision 7)."
+              },
+              "recording": {
+                "type": "string",
+                "enum": [
+                  "money_in"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What the flow form records (ADR-0061, decision 1). `money_out` comes with S-006 and\n`transfer` with S-007. The client sends no flows: the backend builds them\n(decision 4)."
+      },
       "PartyKindName": {
         "type": "string",
         "description": "What sort of party it is.",
@@ -960,6 +1139,14 @@
               "null"
             ],
             "description": "`opening-balance-exists` only: the opening balance the account has."
+          },
+          "opening_balance_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`before-opening-balance` only: the date of the account's opening balance,\n`YYYY-MM-DD`; the first date a flow may have is the day after (ADR-0014)."
           },
           "parties": {
             "type": [
@@ -1032,7 +1219,12 @@
           "/problems/not-whole-minor-units",
           "/problems/amount-out-of-range",
           "/problems/unknown-party",
-          "/problems/duplicate-owner"
+          "/problems/duplicate-owner",
+          "/problems/unknown-account",
+          "/problems/not-a-counterparty",
+          "/problems/not-tracked",
+          "/problems/before-opening-balance",
+          "/problems/zero-amount"
         ]
       },
       "Session": {
@@ -1145,6 +1337,101 @@
           "numerator": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "Transaction": {
+        "type": "object",
+        "description": "A recorded transaction (ADR-0061, decision 5): what the status line names and what a\ncorrection refers to (ADR-0031).",
+        "required": [
+          "id",
+          "version",
+          "valid_time",
+          "note",
+          "flows"
+        ],
+        "properties": {
+          "flows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionFlow"
+            },
+            "description": "In the order of the transaction's flows; they net to zero (ADR-0013)."
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without a note."
+          },
+          "valid_time": {
+            "$ref": "#/components/schemas/TransactionValidTime"
+          },
+          "version": {
+            "$ref": "#/components/schemas/TransactionVersion"
+          }
+        }
+      },
+      "TransactionFlow": {
+        "type": "object",
+        "required": [
+          "id",
+          "account",
+          "amount"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/FlowAccount"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Signed: positive increases the account's position (ADR-0013)."
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "TransactionValidTime": {
+        "type": "object",
+        "description": "A civil date, `YYYY-MM-DD` (ADR-0014). Intervals for aggregate flows come with\nS-006.",
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "TransactionVersion": {
+        "type": "object",
+        "description": "One version of a fact (ADR-0010, ADR-0028).",
+        "required": [
+          "number",
+          "recorded_at",
+          "recorded_by"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 for the first version.",
+            "minimum": 0
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was recorded, an RFC 3339 instant in UTC."
+          },
+          "recorded_by": {
+            "type": "string",
+            "description": "The member who recorded it."
           }
         }
       },

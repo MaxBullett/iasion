@@ -136,6 +136,10 @@ function clear() {
   input.value?.focus()
 }
 
+defineExpose({
+  focus: () => input.value?.focus(),
+})
+
 /** What the field shows when nothing is being typed. */
 function resetText() {
   typed.value = false

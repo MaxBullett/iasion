@@ -11,7 +11,7 @@
 // form asks when to start tracking the account, with no answer chosen, and records its
 // starting point with it (S-004, ADR-0015). Each account shows its opening balance, or
 // that it has no starting point, not zero, with a button that records one in the
-// "Starting point" dialog.
+// "Starting point" dialog. The list goes out as it changes, for the flow form (S-005).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
@@ -45,6 +45,11 @@ const props = defineProps<{
   client: ApiClient
   /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
   today: string
+}>()
+
+const emit = defineEmits<{
+  /** The accounts as listed, each time the list changes. */
+  accounts: [accounts: AccountRow[]]
 }>()
 
 type Split = 'equal' | 'custom'
@@ -259,6 +264,10 @@ watch(
   },
   { deep: true },
 )
+
+watch(accounts, (rows) => {
+  if (rows) emit('accounts', rows)
+})
 
 onMounted(() => {
   void directory.load()

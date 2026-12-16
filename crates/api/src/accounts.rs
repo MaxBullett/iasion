@@ -60,8 +60,8 @@ pub(crate) struct AccountOpeningBalance {
 #[derive(Serialize, Deserialize, ToSchema)]
 pub(crate) struct Money {
     #[schema(examples("2450.00", "-120.50"))]
-    amount: String,
-    unit: UnitCode,
+    pub(crate) amount: String,
+    pub(crate) unit: UnitCode,
 }
 
 /// The units of R1: EUR only.
@@ -91,7 +91,7 @@ pub(crate) enum NewOpeningBalance {
 }
 
 /// Why a body is not a command: malformed, or an amount not even a `Decimal` can hold.
-enum AmountError {
+pub(crate) enum AmountError {
     Malformed,
     OutOfRange,
 }
@@ -111,7 +111,7 @@ impl NewOpeningBalance {
 }
 
 /// A date written `YYYY-MM-DD` and nothing else (ADR-0036, decision 13).
-fn civil_date(text: &str) -> Option<Date> {
+pub(crate) fn civil_date(text: &str) -> Option<Date> {
     let bytes = text.as_bytes();
     let shaped = bytes.len() == 10
         && bytes.iter().enumerate().all(|(index, byte)| match index {
@@ -126,7 +126,7 @@ fn civil_date(text: &str) -> Option<Date> {
 
 /// A decimal string: an optional minus, digits, and optionally a point and digits. No
 /// grouping, no exponent (ADR-0036, decision 12).
-fn amount(text: &str) -> Result<Decimal, AmountError> {
+pub(crate) fn amount(text: &str) -> Result<Decimal, AmountError> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let shaped = !whole.is_empty()
@@ -460,7 +460,7 @@ fn opening_balance_problem(error: RecordOpeningBalanceError) -> Response {
     }
 }
 
-fn not_whole_minor_units() -> Response {
+pub(crate) fn not_whole_minor_units() -> Response {
     problem::response(
         StatusCode::UNPROCESSABLE_ENTITY,
         ProblemType::NotWholeMinorUnits,
@@ -468,7 +468,7 @@ fn not_whole_minor_units() -> Response {
     )
 }
 
-fn amount_out_of_range() -> Response {
+pub(crate) fn amount_out_of_range() -> Response {
     problem::response(
         StatusCode::UNPROCESSABLE_ENTITY,
         ProblemType::AmountOutOfRange,
