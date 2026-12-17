@@ -53,6 +53,9 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   transaction: units moving between household accounts. Not in or out for the
   household. A transaction may combine a transfer with other flows, e.g. a cash
   withdrawal with a fee: current account -202.00, cash wallet +200.00, bank +2.00.
+- **Fee:** what is charged for a transfer, recorded with it: money out on the implicit
+  account of the party that charges it, taken from the account the transfer comes from
+  (ADR-0071).
 - **In, out:** the direction of a flow that counts for the household: a flow on the
   account of a party outside the boundary that is not a system party, in a transaction
   that has a flow on a household account. Positive there is out, negative is in.

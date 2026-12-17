@@ -316,6 +316,12 @@ Acceptance criteria:
   2026-10-01 to 2026-10-31, then it is accepted, and the derived positions of both
   accounts are approximate as of any date from 2026-10-01 up to, but not including,
   2026-10-31 (ADR-0009, ADR-0014).
+- Given that aggregate transfer, when I add a fee of EUR 6.00 charged by Example Bank,
+  then it is one transaction with that interval and three flows: EUR -406.00 on Alex's
+  current account, EUR +400.00 on the wallet and EUR +6.00 on Example Bank's implicit
+  account (ADR-0071).
+- Given Alex's current account, when I record a transfer from it to itself, then it is
+  rejected with a typed error (ADR-0071).
 
 ### S-008: Correct or void a flow
 
