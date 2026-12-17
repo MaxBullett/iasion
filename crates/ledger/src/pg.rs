@@ -22,9 +22,32 @@ const LOCK_ACCOUNT: i32 = 301;
 /// check one of its invariants, such as at most one opening balance (ADR-0015), take it
 /// before they read. The second key is a hash of the ID; a collision only serialises.
 pub async fn lock_account(connection: &mut PgConnection, id: AccountId) -> sqlx::Result<()> {
+    lock_key(connection, account_key(id)).await
+}
+
+/// Locks the Accounts `ids` for the rest of the transaction (ADR-0051), as
+/// `lock_account` does each, in the order of their keys, so that two commands locking
+/// the same accounts never wait for each other in a circle (S-007: a transfer locks
+/// both of its accounts).
+pub async fn lock_accounts(connection: &mut PgConnection, ids: &[AccountId]) -> sqlx::Result<()> {
+    let mut keys: Vec<i32> = ids.iter().copied().map(account_key).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    for key in keys {
+        lock_key(connection, key).await?;
+    }
+    Ok(())
+}
+
+/// The second key of an account's lock: a hash of its ID.
+fn account_key(id: AccountId) -> i32 {
     let bits = id.as_uuid().as_u128();
     #[allow(clippy::cast_possible_truncation)]
     let key = (bits ^ (bits >> 32) ^ (bits >> 64) ^ (bits >> 96)) as u32 as i32;
+    key
+}
+
+async fn lock_key(connection: &mut PgConnection, key: i32) -> sqlx::Result<()> {
     sqlx::query!(
         "SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock($1, $2)) AS lock",
         LOCK_ACCOUNT,

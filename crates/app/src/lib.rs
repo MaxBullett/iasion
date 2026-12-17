@@ -15,7 +15,9 @@ use sqlx::{PgConnection, PgPool};
 
 use iasion_access::{normalize_email, pg as access};
 use iasion_household::pg as household;
-use iasion_ledger::{AmountError, FlowAccount, FlowDateError, OwnersError, pg as ledger};
+use iasion_ledger::{
+    AmountError, AttributedFlow, Attribution, FlowAccount, FlowDateError, OwnersError, pg as ledger,
+};
 use iasion_shared_kernel::{HouseholdId, LoginIdentityId, MoneyError, Name};
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -23,8 +25,8 @@ use uuid::Uuid;
 pub use iasion_access::LoginIdentity;
 pub use iasion_household::{CounterpartyKind, Household, Party, PartyKind};
 pub use iasion_ledger::{
-    Account, Checkpoint, Flow, OpeningBalance, Owner, OwnershipShare, Position, ShareSum,
-    Transaction, ValidTime,
+    Account, Checkpoint, Flow, MemberMovement, OpeningBalance, Owner, OwnershipShare, Position,
+    ShareSum, Transaction, ValidTime,
 };
 pub use iasion_shared_kernel::{
     AccountId, CheckpointId, FlowId, MemberId, Money, OpeningBalanceId, PartyId, TimeZone,
@@ -247,7 +249,6 @@ pub struct RecordTransaction {
 }
 
 /// What the form records, as the API's `recording` tag names it (ADR-0061, decision 1).
-/// Transfers come with S-007.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Recording {
     /// Money in from `counterparty` into the registered `account`, over `valid_time`, a
@@ -267,10 +268,30 @@ pub enum Recording {
         valid_time: ValidTime,
         amount: Decimal,
     },
+    /// A transfer from the registered account `from` to the registered account `to`, of
+    /// the amount that arrives, with an optional fee charged on `from` (S-007, ADR-0071,
+    /// decisions 1 and 2).
+    Transfer {
+        from: AccountId,
+        to: AccountId,
+        valid_time: ValidTime,
+        amount: Decimal,
+        fee: Option<Fee>,
+    },
 }
 
-/// Why a recording is rejected (ADR-0061, decision 6), in the order of the checks: the
-/// amount, the account, the counterparty, then the date.
+/// A transfer's fee: its amount, without a sign and more than zero, and the counterparty
+/// that charges it, on whose implicit account it is (ADR-0071, decision 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fee {
+    pub amount: Decimal,
+    pub counterparty: PartyId,
+}
+
+/// Why a recording is rejected (ADR-0061, decision 6; ADR-0071, decision 7), in the order
+/// of the checks: the amount, a transfer's fee, the account (a transfer's `from`, then
+/// `to`, then that they differ), the counterparty (a transfer's fee's), then the dates
+/// (a transfer's `from`'s, then `to`'s). An error about an account names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordTransactionError {
     /// The amount is not in whole cents (ADR-0019, ADR-0033, decision 11).
@@ -282,19 +303,32 @@ pub enum RecordTransactionError {
     /// The amount is negative: the direction comes from what is recorded (ADR-0060,
     /// decision 3). The API never passes one on.
     NegativeAmount,
+    /// The fee is not in whole cents (ADR-0071, decision 3).
+    FeeNotWholeMinorUnits,
+    /// The fee is 10^18 or more in magnitude.
+    FeeOutOfRange,
+    /// The fee is zero (ADR-0030): no fee is none at all.
+    ZeroFee,
+    /// The fee is negative. The API never passes one on.
+    NegativeFee,
     /// No current account has this ID.
-    UnknownAccount,
+    UnknownAccount { account: AccountId },
     /// The account is an implicit account: flows are recorded on a registered one, and a
     /// counterparty's implicit account is found from the counterparty (ADR-0061).
-    ImplicitAccount,
+    ImplicitAccount { account: AccountId },
+    /// A transfer goes to the account it comes from (ADR-0071, decision 6).
+    SameAccount,
     /// No current party has this ID.
     UnknownParty,
     /// The party is a member or a system party (ADR-0013; glossary, System party).
     NotACounterparty,
     /// The account has no opening balance (ADR-0015).
-    NotTracked,
+    NotTracked { account: AccountId },
     /// The date is on or before the account's opening balance (ADR-0014).
-    BeforeOpeningBalance { opening_balance: Date },
+    BeforeOpeningBalance {
+        account: AccountId,
+        opening_balance: Date,
+    },
     /// The date, or an interval's last day, is after `today` in the household's time zone
     /// (ADR-0030; ADR-0065, decision 6).
     AfterToday { today: Date },
@@ -902,29 +936,15 @@ impl PgApp {
         Ok(id)
     }
 
-    /// Records money in or money out (S-005, S-006) under the account's lock
-    /// (ADR-0051), with the checks in the order of [`RecordTransactionError`]. The transaction and its flows are first
-    /// versions with one recorded time and the acting member (ADR-0028, ADR-0033,
-    /// decision 10).
+    /// Records money in, money out or a transfer (S-005 to S-007) under the lock of its
+    /// accounts (ADR-0051), with the checks in the order of [`RecordTransactionError`].
+    /// The transaction and its flows are first versions with one recorded time and the
+    /// acting member (ADR-0028, ADR-0033, decision 10).
     pub async fn record_transaction(
         &self,
         acting: MemberId,
         command: RecordTransaction,
     ) -> Result<RecordedTransaction, RecordTransactionError> {
-        let (into, account, counterparty, valid_time, amount) = match command.recording {
-            Recording::MoneyIn {
-                account,
-                counterparty,
-                valid_time,
-                amount,
-            } => (true, account, counterparty, valid_time, amount),
-            Recording::MoneyOut {
-                account,
-                counterparty,
-                valid_time,
-                amount,
-            } => (false, account, counterparty, valid_time, amount),
-        };
         let mut transaction = self.pool.begin().await.map_err(transaction_unavailable)?;
         let Some(household) = household::household(&mut transaction)
             .await
@@ -932,66 +952,76 @@ impl PgApp {
         else {
             return Err(RecordTransactionError::Unavailable);
         };
-        let amount = Money::eur(amount).map_err(|error| match error {
-            MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits,
-            MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange,
-        })?;
-        iasion_ledger::check_amount(&amount).map_err(|error| match error {
-            AmountError::Zero => RecordTransactionError::ZeroAmount,
-            AmountError::Negative => RecordTransactionError::NegativeAmount,
-        })?;
-        ledger::lock_account(&mut transaction, account)
-            .await
-            .map_err(transaction_unavailable)?;
-        match ledger::account_kind(&mut transaction, account)
-            .await
-            .map_err(transaction_unavailable)?
-        {
-            None => return Err(RecordTransactionError::UnknownAccount),
-            Some(ledger::AccountKind::Implicit { .. }) => {
-                return Err(RecordTransactionError::ImplicitAccount);
-            }
-            Some(ledger::AccountKind::Registered) => {}
-        }
-        let Some(party) = household::party(&mut transaction, counterparty)
-            .await
-            .map_err(transaction_unavailable)?
-        else {
-            return Err(RecordTransactionError::UnknownParty);
-        };
-        if party.inside_boundary || party.kind == PartyKind::System {
-            return Err(RecordTransactionError::NotACounterparty);
-        }
-        let opening_balance = ledger::opening_balance(&mut transaction, account)
-            .await
-            .map_err(transaction_unavailable)?
-            .map(|opening| opening.date);
         let today = self.today_in(&household.time_zone);
-        let valid_time = iasion_ledger::check_valid_time(valid_time, opening_balance, today)
-            .map_err(|error| match error {
-                FlowDateError::NotTracked => RecordTransactionError::NotTracked,
-                FlowDateError::OnOrBeforeOpeningBalance { opening_balance } => {
-                    RecordTransactionError::BeforeOpeningBalance { opening_balance }
+        let (valid_time, flows) = match command.recording {
+            Recording::MoneyIn {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            }
+            | Recording::MoneyOut {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            } => {
+                let into = matches!(command.recording, Recording::MoneyIn { .. });
+                let amount = entered_amount(amount)?;
+                ledger::lock_account(&mut transaction, account)
+                    .await
+                    .map_err(transaction_unavailable)?;
+                check_registered(&mut transaction, account).await?;
+                let counterparty_account =
+                    counterparty_account(&mut transaction, counterparty).await?;
+                let valid_time = check_dates(&mut transaction, account, valid_time, today).await?;
+                let flows = if into {
+                    iasion_ledger::money_in_flows(account, counterparty_account, amount)
+                } else {
+                    iasion_ledger::money_out_flows(account, counterparty_account, amount)
+                };
+                (valid_time, flows.to_vec())
+            }
+            Recording::Transfer {
+                from,
+                to,
+                valid_time,
+                amount,
+                fee,
+            } => {
+                let amount = entered_amount(amount)?;
+                let fee = match fee {
+                    Some(Fee {
+                        amount,
+                        counterparty,
+                    }) => Some((entered_fee(amount)?, counterparty)),
+                    None => None,
+                };
+                ledger::lock_accounts(&mut transaction, &[from, to])
+                    .await
+                    .map_err(transaction_unavailable)?;
+                check_registered(&mut transaction, from).await?;
+                check_registered(&mut transaction, to).await?;
+                if from == to {
+                    return Err(RecordTransactionError::SameAccount);
                 }
-                FlowDateError::AfterToday { today } => RecordTransactionError::AfterToday { today },
-                FlowDateError::EndsBeforeItStarts => RecordTransactionError::EndsBeforeItStarts,
-            })?;
-        let Some(counterparty_account) = ledger::implicit_accounts(&mut transaction, counterparty)
-            .await
-            .map_err(transaction_unavailable)?
-            .first()
-            .map(|implicit| implicit.id)
-        else {
-            // Registering a counterparty creates its implicit account (S-002).
-            return Err(RecordTransactionError::Unavailable);
-        };
-        let flows = if into {
-            iasion_ledger::money_in_flows(account, counterparty_account, amount)
-        } else {
-            iasion_ledger::money_out_flows(account, counterparty_account, amount)
+                let fee = match fee {
+                    Some((fee, counterparty)) => Some((
+                        counterparty_account(&mut transaction, counterparty).await?,
+                        fee,
+                    )),
+                    None => None,
+                };
+                check_dates(&mut transaction, from, valid_time, today).await?;
+                let valid_time = check_dates(&mut transaction, to, valid_time, today).await?;
+                (
+                    valid_time,
+                    iasion_ledger::transfer_flows(from, to, amount, fee),
+                )
+            }
         };
         if iasion_ledger::check_flows(&flows).is_err() {
-            // Both net to zero by construction (ADR-0013); never written otherwise.
+            // They net to zero by construction (ADR-0013); never written otherwise.
             return Err(RecordTransactionError::Unavailable);
         }
         let note = command
@@ -1016,46 +1046,29 @@ impl PgApp {
         )
         .await
         .map_err(transaction_unavailable)?;
-        let name = ledger::account(&mut transaction, account)
-            .await
-            .map_err(transaction_unavailable)?
-            .and_then(|registered| registered.name)
-            .unwrap_or_default();
         let Some(stored) = ledger::transaction(&mut transaction, id)
             .await
             .map_err(transaction_unavailable)?
         else {
             return Err(RecordTransactionError::Unavailable);
         };
+        let mut named = Vec::with_capacity(stored.flows.len());
+        for flow in stored.flows {
+            named.push(RecordedFlow {
+                id: flow.id,
+                account: transaction_account(&mut transaction, flow.account).await?,
+                amount: flow.amount,
+            });
+        }
         transaction
             .commit()
             .await
             .map_err(transaction_unavailable)?;
-        let flows = stored
-            .flows
-            .into_iter()
-            .map(|flow| RecordedFlow {
-                id: flow.id,
-                account: if flow.account == account {
-                    TransactionAccount::Registered {
-                        id: account,
-                        name: name.clone(),
-                    }
-                } else {
-                    TransactionAccount::Implicit {
-                        id: flow.account,
-                        party: counterparty,
-                        name: party.name.clone(),
-                    }
-                },
-                amount: flow.amount,
-            })
-            .collect();
         Ok(RecordedTransaction {
             id: stored.id,
             valid_time: stored.valid_time,
             note: stored.note,
-            flows,
+            flows: named,
             version: stored.version,
         })
     }
@@ -1172,6 +1185,60 @@ impl PgApp {
             .filter(|(_, counts)| *counts)
             .map(|(flow, _)| flow.id)
             .collect())
+    }
+
+    /// What `transaction` moves for each member who owns one of its household accounts
+    /// (ADR-0012, ADR-0018, ADR-0019, ADR-0020), in the order of the members' IDs. None
+    /// for a transaction that does not exist or is void. S-013 shows it; until then it
+    /// is read here (ADR-0071, Consequences).
+    pub async fn member_movements(
+        &self,
+        transaction: TransactionId,
+    ) -> Result<Vec<MemberMovement>, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let Some(transaction) = ledger::transaction(&mut connection, transaction)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Ok(Vec::new());
+        };
+        let parties = household::current_parties(&mut connection)
+            .await
+            .map_err(unavailable)?;
+        // The owners of each flow's account, `None` for an implicit account, with
+        // whether its party is a system party.
+        let mut accounts: Vec<Result<Vec<Owner>, bool>> =
+            Vec::with_capacity(transaction.flows.len());
+        for flow in &transaction.flows {
+            let kind = ledger::account_kind(&mut connection, flow.account)
+                .await
+                .map_err(unavailable)?;
+            accounts.push(match kind {
+                Some(ledger::AccountKind::Implicit { party }) => Err(parties
+                    .iter()
+                    .any(|known| known.id == party && known.kind == PartyKind::System)),
+                _ => Ok(ledger::account(&mut connection, flow.account)
+                    .await
+                    .map_err(unavailable)?
+                    .map(|account| account.owners)
+                    .unwrap_or_default()),
+            });
+        }
+        let flows: Vec<AttributedFlow<'_>> = transaction
+            .flows
+            .iter()
+            .zip(&accounts)
+            .map(|(flow, account)| AttributedFlow {
+                id: flow.id,
+                account: match account {
+                    Ok(owners) => Attribution::Household(owners),
+                    Err(true) => Attribution::SystemParty,
+                    Err(false) => Attribution::Counterparty,
+                },
+                amount: flow.amount,
+            })
+            .collect();
+        Ok(iasion_ledger::member_movements(&flows))
     }
 
     /// The household, or `None` before first setup.
@@ -1373,6 +1440,129 @@ fn opening_unavailable(error: sqlx::Error) -> RecordOpeningBalanceError {
 fn transaction_unavailable(error: sqlx::Error) -> RecordTransactionError {
     unavailable(error);
     RecordTransactionError::Unavailable
+}
+
+/// The amount entered as money in EUR, more than zero and without a sign (ADR-0030,
+/// ADR-0060, decision 3).
+fn entered_amount(amount: Decimal) -> Result<Money, RecordTransactionError> {
+    let amount = Money::eur(amount).map_err(|error| match error {
+        MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits,
+        MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange,
+    })?;
+    iasion_ledger::check_amount(&amount).map_err(|error| match error {
+        AmountError::Zero => RecordTransactionError::ZeroAmount,
+        AmountError::Negative => RecordTransactionError::NegativeAmount,
+    })?;
+    Ok(amount)
+}
+
+/// A transfer's fee, under the amount's rules, said of the fee (ADR-0071, decisions 3
+/// and 7).
+fn entered_fee(amount: Decimal) -> Result<Money, RecordTransactionError> {
+    let fee = Money::eur(amount).map_err(|error| match error {
+        MoneyError::NotWholeMinorUnits => RecordTransactionError::FeeNotWholeMinorUnits,
+        MoneyError::OutOfRange => RecordTransactionError::FeeOutOfRange,
+    })?;
+    iasion_ledger::check_amount(&fee).map_err(|error| match error {
+        AmountError::Zero => RecordTransactionError::ZeroFee,
+        AmountError::Negative => RecordTransactionError::NegativeFee,
+    })?;
+    Ok(fee)
+}
+
+/// `account` is a current registered account (ADR-0061, decision 2).
+async fn check_registered(
+    connection: &mut PgConnection,
+    account: AccountId,
+) -> Result<(), RecordTransactionError> {
+    match ledger::account_kind(connection, account)
+        .await
+        .map_err(transaction_unavailable)?
+    {
+        None => Err(RecordTransactionError::UnknownAccount { account }),
+        Some(ledger::AccountKind::Implicit { .. }) => {
+            Err(RecordTransactionError::ImplicitAccount { account })
+        }
+        Some(ledger::AccountKind::Registered) => Ok(()),
+    }
+}
+
+/// The implicit account of `counterparty`, a current party outside the boundary that is
+/// not a system party (ADR-0013, ADR-0061, decision 2).
+async fn counterparty_account(
+    connection: &mut PgConnection,
+    counterparty: PartyId,
+) -> Result<AccountId, RecordTransactionError> {
+    let Some(party) = household::party(connection, counterparty)
+        .await
+        .map_err(transaction_unavailable)?
+    else {
+        return Err(RecordTransactionError::UnknownParty);
+    };
+    if party.inside_boundary || party.kind == PartyKind::System {
+        return Err(RecordTransactionError::NotACounterparty);
+    }
+    ledger::implicit_accounts(connection, counterparty)
+        .await
+        .map_err(transaction_unavailable)?
+        .first()
+        .map(|implicit| implicit.id)
+        // Registering a counterparty creates its implicit account (S-002).
+        .ok_or(RecordTransactionError::Unavailable)
+}
+
+/// `valid_time` checked against `account`'s opening balance and today (ADR-0014,
+/// ADR-0015, ADR-0030, ADR-0065), an interval of one day made a date.
+async fn check_dates(
+    connection: &mut PgConnection,
+    account: AccountId,
+    valid_time: ValidTime,
+    today: Date,
+) -> Result<ValidTime, RecordTransactionError> {
+    let opening_balance = ledger::opening_balance(connection, account)
+        .await
+        .map_err(transaction_unavailable)?
+        .map(|opening| opening.date);
+    iasion_ledger::check_valid_time(valid_time, opening_balance, today).map_err(|error| match error
+    {
+        FlowDateError::NotTracked => RecordTransactionError::NotTracked { account },
+        FlowDateError::OnOrBeforeOpeningBalance { opening_balance } => {
+            RecordTransactionError::BeforeOpeningBalance {
+                account,
+                opening_balance,
+            }
+        }
+        FlowDateError::AfterToday { today } => RecordTransactionError::AfterToday { today },
+        FlowDateError::EndsBeforeItStarts => RecordTransactionError::EndsBeforeItStarts,
+    })
+}
+
+/// The account a recorded flow is on, named: a registered account by its name, an
+/// implicit account by its party (ADR-0055, ADR-0061, decision 5).
+async fn transaction_account(
+    connection: &mut PgConnection,
+    id: AccountId,
+) -> Result<TransactionAccount, RecordTransactionError> {
+    match ledger::account_kind(connection, id)
+        .await
+        .map_err(transaction_unavailable)?
+    {
+        Some(ledger::AccountKind::Implicit { party }) => {
+            let name = household::party(connection, party)
+                .await
+                .map_err(transaction_unavailable)?
+                .and_then(|party| party.name);
+            Ok(TransactionAccount::Implicit { id, party, name })
+        }
+        _ => {
+            let name = ledger::account(connection, id)
+                .await
+                .map_err(transaction_unavailable)?
+                .and_then(|registered| registered.name)
+                .unwrap_or_default();
+            Ok(TransactionAccount::Registered { id, name })
+        }
+    }
 }
 
 impl Application for PgApp {

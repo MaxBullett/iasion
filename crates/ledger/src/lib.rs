@@ -297,6 +297,25 @@ pub fn money_out_flows(
     [(account, amount.negated()), (counterparty_account, amount)]
 }
 
+/// The flows of a transfer (S-007, ADR-0071, decision 2): the amount and the fee off the
+/// account it comes from, the amount on the account it goes to, and the fee, if any, on
+/// the implicit account of the party that charges it (ADR-0013), in that order.
+pub fn transfer_flows(
+    from: AccountId,
+    to: AccountId,
+    amount: Money,
+    fee: Option<(AccountId, Money)>,
+) -> Vec<(AccountId, Money)> {
+    match fee {
+        None => vec![(from, amount.negated()), (to, amount)],
+        Some((charged_by, fee)) => vec![
+            (from, Money::total(amount.unit(), [&amount, &fee]).negated()),
+            (to, amount),
+            (charged_by, fee),
+        ],
+    }
+}
+
 /// Why an amount entered is not one a flow is recorded with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AmountError {
@@ -403,6 +422,307 @@ pub fn counts_in_in_and_out(flows: &[FlowAccount]) -> Vec<bool> {
         .iter()
         .map(|flow| touches_household && *flow == FlowAccount::Counterparty)
         .collect()
+}
+
+/// Whose account a flow is on, as attribution to members sees it (ADR-0018, ADR-0019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attribution<'a> {
+    /// A household account, with its owners and their shares.
+    Household(&'a [Owner]),
+    /// The implicit account of a party outside the boundary that is not a system party.
+    Counterparty,
+    /// The implicit account of a system party, such as the opening party.
+    SystemParty,
+}
+
+/// A flow of one transaction, as attribution to members takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttributedFlow<'a> {
+    /// The tie-break for minor units left over derives from it (ADR-0019, decision 4).
+    pub id: FlowId,
+    pub account: Attribution<'a>,
+    pub amount: Money,
+}
+
+/// What one transaction moves for one member, in one unit (ADR-0012, ADR-0018,
+/// ADR-0020): the change in the member's attributed positions, in, out, between members
+/// and opening balances. For each member, change = in - out + between members + opening
+/// balances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberMovement {
+    pub member: PartyId,
+    pub change: Money,
+    pub in_: Money,
+    pub out: Money,
+    pub between_members: Money,
+    pub opening_balances: Money,
+}
+
+/// The movements of one transaction's flows for each member who owns one of its
+/// household accounts, in the order of the members' IDs, per unit. In whole minor units,
+/// by largest remainder (ADR-0019):
+///
+/// - a flow on a household account is allocated by its account's ownership shares;
+/// - a flow on a counterparty's account is in (negative) or out (positive), weighted by
+///   the amounts allocated to each member from the household flows of the opposite sign,
+///   or of the same sign if there are none (ADR-0018, decisions 2 and 3);
+/// - a flow on a system party's account is weighted the same way and is on the opening
+///   balances line, seen from the household (ADR-0020);
+/// - between members is the remainder (ADR-0018, decision 4).
+///
+/// A transaction without a flow on a household account moves nothing for any member.
+pub fn member_movements(flows: &[AttributedFlow<'_>]) -> Vec<MemberMovement> {
+    let mut units: Vec<Unit> = Vec::new();
+    for flow in flows {
+        if !units.contains(&flow.amount.unit()) {
+            units.push(flow.amount.unit());
+        }
+    }
+    let mut movements: Vec<MemberMovement> = units
+        .into_iter()
+        .flat_map(|unit| {
+            let in_unit: Vec<&AttributedFlow<'_>> = flows
+                .iter()
+                .filter(|flow| flow.amount.unit() == unit)
+                .collect();
+            movements_in(unit, &in_unit)
+        })
+        .collect();
+    movements.sort_by_key(|movement| movement.member);
+    movements
+}
+
+/// `member_movements` for the flows of one unit.
+fn movements_in(unit: Unit, flows: &[&AttributedFlow<'_>]) -> Vec<MemberMovement> {
+    // Each household flow allocated to its owners, in signed minor units.
+    let mut household: Vec<(i128, Vec<(PartyId, i128)>)> = Vec::new();
+    for flow in flows {
+        if let Attribution::Household(owners) = flow.account {
+            let cents = minor_units(&flow.amount);
+            let weights: Vec<(PartyId, u128, u128)> = owners
+                .iter()
+                .map(|owner| {
+                    (
+                        owner.party,
+                        u128::from(owner.share.numerator()),
+                        u128::from(owner.share.denominator()),
+                    )
+                })
+                .collect();
+            household.push((cents, allocate(cents, &weights, flow.id)));
+        }
+    }
+    if household.is_empty() {
+        return Vec::new();
+    }
+    let mut members: Vec<PartyId> = Vec::new();
+    for (_, parts) in &household {
+        for (member, _) in parts {
+            if !members.contains(member) {
+                members.push(*member);
+            }
+        }
+    }
+    let piece = |cents: i128| {
+        let mut amount = Decimal::from_i128_with_scale(cents, unit.minor_unit_decimals());
+        amount.rescale(unit.minor_unit_decimals());
+        // A part of one flow, so within the bounds of a recorded amount.
+        Money::new(amount, unit).unwrap_or(Money::zero(unit))
+    };
+    let mut figures: Vec<(PartyId, [Vec<Money>; 4])> = members
+        .iter()
+        .map(|member| (*member, [Vec::new(), Vec::new(), Vec::new(), Vec::new()]))
+        .collect();
+    let mut add = |member: PartyId, line: usize, cents: i128| {
+        if let Some((_, lines)) = figures.iter_mut().find(|(known, _)| *known == member) {
+            lines[line].push(piece(cents));
+        }
+    };
+    const CHANGE: usize = 0;
+    const IN: usize = 1;
+    const OUT: usize = 2;
+    const OPENING: usize = 3;
+    for (_, parts) in &household {
+        for (member, cents) in parts {
+            add(*member, CHANGE, *cents);
+        }
+    }
+    for flow in flows {
+        let line = match flow.account {
+            Attribution::Household(_) => continue,
+            Attribution::Counterparty if flow.amount.amount().is_sign_negative() => IN,
+            Attribution::Counterparty => OUT,
+            Attribution::SystemParty => OPENING,
+        };
+        let cents = minor_units(&flow.amount);
+        if cents == 0 {
+            continue;
+        }
+        let weights = |opposite: bool| -> Vec<(PartyId, u128, u128)> {
+            members
+                .iter()
+                .map(|member| {
+                    let weight: u128 = household
+                        .iter()
+                        .filter(|(total, _)| {
+                            *total != 0 && ((*total < 0) == (cents > 0)) == opposite
+                        })
+                        .flat_map(|(_, parts)| parts)
+                        .filter(|(owner, _)| owner == member)
+                        .map(|(_, part)| part.unsigned_abs())
+                        .sum();
+                    (*member, weight, 1)
+                })
+                .collect()
+        };
+        let total =
+            |weights: &[(PartyId, u128, u128)]| weights.iter().map(|(_, w, _)| w).sum::<u128>();
+        let mut chosen = weights(true);
+        if total(&chosen) == 0 {
+            chosen = weights(false);
+        }
+        if total(&chosen) == 0 {
+            // Every household flow is zero: no member's money moved, so none is favoured.
+            chosen = members.iter().map(|member| (*member, 1, 1)).collect();
+        }
+        let sum = total(&chosen);
+        let shares: Vec<(PartyId, u128, u128)> = chosen
+            .into_iter()
+            .map(|(member, weight, _)| (member, weight, sum))
+            .collect();
+        for (member, part) in allocate(cents.abs(), &shares, flow.id) {
+            // In and out are amounts; the opening balances line is seen from the
+            // household, the opposite of the flow on the system party's account.
+            let signed = if line == OPENING {
+                -part * cents.signum()
+            } else {
+                part
+            };
+            add(member, line, signed);
+        }
+    }
+    figures
+        .into_iter()
+        .map(|(member, lines)| {
+            let [change, in_, out, opening] = lines.map(|pieces| Money::total(unit, &pieces));
+            let between_members =
+                Money::total(unit, &[change, in_.negated(), out, opening.negated()]);
+            MemberMovement {
+                member,
+                change,
+                in_,
+                out,
+                between_members,
+                opening_balances: opening,
+            }
+        })
+        .collect()
+}
+
+/// The amount in whole minor units, signed.
+fn minor_units(money: &Money) -> i128 {
+    let mut amount = money.amount();
+    amount.rescale(money.unit().minor_unit_decimals());
+    amount.mantissa()
+}
+
+/// `cents` split by `weights` (party, numerator, denominator, each fraction at most 1)
+/// in whole minor units by largest remainder, the sign applied afterwards (ADR-0019,
+/// decision 3). The leftover units go to the largest remainders; ties are broken by a
+/// key derived from `id` (decision 4). Weights summing to less than 1 leave units over
+/// that go the same way.
+fn allocate(cents: i128, weights: &[(PartyId, u128, u128)], id: FlowId) -> Vec<(PartyId, i128)> {
+    let magnitude = cents.unsigned_abs();
+    let mut parts: Vec<(PartyId, u128, u128, u128)> = weights
+        .iter()
+        .map(|&(party, numerator, denominator)| {
+            let (quotient, remainder) = mul_div(magnitude, numerator, denominator);
+            (party, quotient, remainder, denominator)
+        })
+        .collect();
+    let allocated: u128 = parts.iter().map(|(_, quotient, _, _)| quotient).sum();
+    let mut left = magnitude.saturating_sub(allocated);
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    // Largest remainder first: r_a / d_a > r_b / d_b, compared exactly.
+    order.sort_by(|&a, &b| {
+        let (_, _, ra, da) = parts[a];
+        let (_, _, rb, db) = parts[b];
+        wide_mul(rb, da)
+            .cmp(&wide_mul(ra, db))
+            .then_with(|| tie_break(id, parts[b].0).cmp(&tie_break(id, parts[a].0)))
+    });
+    while left > 0 && !order.is_empty() {
+        for &index in &order {
+            if left == 0 {
+                break;
+            }
+            parts[index].1 += 1;
+            left -= 1;
+        }
+    }
+    let sign = if cents < 0 { -1 } else { 1 };
+    parts
+        .into_iter()
+        .map(|(party, quotient, _, _)| {
+            // At most the flow's own amount, so it fits.
+            (party, sign * i128::try_from(quotient).unwrap_or(i128::MAX))
+        })
+        .collect()
+}
+
+/// A key for breaking ties between members over one flow: deterministic, but not a fixed
+/// order of members (ADR-0019, decision 4).
+fn tie_break(id: FlowId, member: PartyId) -> u64 {
+    let mix = |mut x: u64| {
+        // SplitMix64's finaliser.
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let fold = |bits: u128| (bits as u64) ^ ((bits >> 64) as u64);
+    mix(mix(fold(id.as_uuid().as_u128())) ^ fold(member.as_uuid().as_u128()))
+}
+
+/// `a * b` as a 256-bit number, high and low halves.
+fn wide_mul(a: u128, b: u128) -> (u128, u128) {
+    let mask = u128::from(u64::MAX);
+    let (a_hi, a_lo) = (a >> 64, a & mask);
+    let (b_hi, b_lo) = (b >> 64, b & mask);
+    let lo_lo = a_lo * b_lo;
+    let hi_lo = a_hi * b_lo;
+    let lo_hi = a_lo * b_hi;
+    let hi_hi = a_hi * b_hi;
+    let middle = (lo_lo >> 64) + (hi_lo & mask) + (lo_hi & mask);
+    let low = (lo_lo & mask) | (middle << 64);
+    let high = hi_hi + (hi_lo >> 64) + (lo_hi >> 64) + (middle >> 64);
+    (high, low)
+}
+
+/// `a * b / c` and its remainder, exactly, for a quotient that fits 128 bits (`b <= c`).
+fn mul_div(a: u128, b: u128, c: u128) -> (u128, u128) {
+    if c == 0 {
+        return (0, 0);
+    }
+    let (high, low) = wide_mul(a, b);
+    // Long division of the 256-bit product, one bit at a time.
+    let mut remainder: u128 = 0;
+    let mut quotient: u128 = 0;
+    for bit in (0..256).rev() {
+        let next = if bit >= 128 {
+            (high >> (bit - 128)) & 1
+        } else {
+            (low >> bit) & 1
+        };
+        let carry = remainder >> 127;
+        remainder = (remainder << 1) | next;
+        if carry == 1 || remainder >= c {
+            remainder = remainder.wrapping_sub(c);
+            if bit < 128 {
+                quotient |= 1 << bit;
+            }
+        }
+    }
+    (quotient, remainder)
 }
 
 /// The derived position in `unit` as of the end of `as_of`: the sum of the flows dated

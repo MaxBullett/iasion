@@ -110,6 +110,9 @@ pub const ZERO_AMOUNT: &str = "/problems/zero-amount";
 /// 422: an interval whose last day is before its first (ADR-0065, decision 6).
 pub const ENDS_BEFORE_IT_STARTS: &str = "/problems/ends-before-it-starts";
 
+/// 422: a transfer to the account it comes from (ADR-0071, decision 6).
+pub const SAME_ACCOUNT: &str = "/problems/same-account";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
@@ -124,9 +127,15 @@ pub(crate) struct Problem {
     /// problems about one party of an account: that party.
     #[serde(skip_serializing_if = "Option::is_none")]
     parties: Option<Vec<String>>,
-    /// `same-name` for an account: the accounts that have the name (ADR-0055).
+    /// `same-name` for an account: the accounts that have the name (ADR-0055). The
+    /// problems about one account of a recording: that account (ADR-0071, decision 7).
     #[serde(skip_serializing_if = "Option::is_none")]
     accounts: Option<Vec<String>>,
+    /// The problems about an amount of a recording: a JSON Pointer (RFC 6901) to it in
+    /// the request, `/amount` or `/fee/amount` (ADR-0071, decision 7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>, example = "/fee/amount")]
+    pointer: Option<&'static str>,
     /// `shares-do-not-sum-to-one` only: the actual sum, an exact fraction, reduced.
     #[serde(skip_serializing_if = "Option::is_none")]
     sum: Option<Sum>,
@@ -221,11 +230,13 @@ pub enum ProblemType {
     ZeroAmount,
     #[serde(rename = "/problems/ends-before-it-starts")]
     EndsBeforeItStarts,
+    #[serde(rename = "/problems/same-account")]
+    SameAccount,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 30] = [
+    pub const ALL: [ProblemType; 31] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -256,6 +267,7 @@ impl ProblemType {
         Self::BeforeOpeningBalance,
         Self::ZeroAmount,
         Self::EndsBeforeItStarts,
+        Self::SameAccount,
     ];
 
     /// The type's URI, as its constant above.
@@ -291,6 +303,7 @@ impl ProblemType {
             Self::BeforeOpeningBalance => BEFORE_OPENING_BALANCE,
             Self::ZeroAmount => ZERO_AMOUNT,
             Self::EndsBeforeItStarts => ENDS_BEFORE_IT_STARTS,
+            Self::SameAccount => SAME_ACCOUNT,
         }
     }
 }
@@ -401,18 +414,61 @@ pub(crate) fn unknown_account(account: String) -> axum::response::Response {
     })
 }
 
-/// 422 `before-opening-balance`, naming the date of the account's opening balance
-/// (ADR-0014).
-/// Names the opening balance's date and the first day tracked, the day after, so no
-/// client works it out (ADR-0069, decision 5).
-pub(crate) fn before_opening_balance(date: String, first_day: String) -> axum::response::Response {
+/// 422 `before-opening-balance`, naming the account (ADR-0071, decision 7) and the date
+/// of its opening balance (ADR-0014). Names the opening balance's date and the first day
+/// tracked, the day after, so no client works it out (ADR-0069, decision 5).
+pub(crate) fn before_opening_balance(
+    account: String,
+    date: String,
+    first_day: String,
+) -> axum::response::Response {
     send(Problem {
+        accounts: Some(vec![account]),
+        ..before_opening_balance_problem(date, first_day)
+    })
+}
+
+fn before_opening_balance_problem(date: String, first_day: String) -> Problem {
+    Problem {
         opening_balance_date: Some(date),
         first_day: Some(first_day),
         ..problem(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
             ProblemType::BeforeOpeningBalance,
             "The date is not after the account's opening balance",
+        )
+    }
+}
+
+/// 422 naming the one account it is about (ADR-0071, decision 7). The ID is one the
+/// request named; an ID says nothing about anyone, so it may be repeated.
+pub(crate) fn about_account(
+    problem_type: ProblemType,
+    title: &'static str,
+    account: String,
+) -> axum::response::Response {
+    send(Problem {
+        accounts: Some(vec![account]),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            problem_type,
+            title,
+        )
+    })
+}
+
+/// 422 pointing at the amount it is about in the request (ADR-0071, decision 7).
+pub(crate) fn about_amount(
+    problem_type: ProblemType,
+    title: &'static str,
+    pointer: &'static str,
+) -> axum::response::Response {
+    send(Problem {
+        pointer: Some(pointer),
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            problem_type,
+            title,
         )
     })
 }
@@ -428,6 +484,7 @@ fn problem(
         status: status.as_u16(),
         parties: None,
         accounts: None,
+        pointer: None,
         sum: None,
         opening_balance: None,
         today: None,

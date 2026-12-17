@@ -1,6 +1,7 @@
-//! Recording what the flow form records (S-005, S-006): `POST /api/transactions`, tagged
-//! with what is recorded (ADR-0060, ADR-0061, ADR-0065). The rules are the application layer's; this
-//! maps its answers to responses and its errors to problem types (ADR-0036, decision 9).
+//! Recording what the flow form records (S-005 to S-007): `POST /api/transactions`,
+//! tagged with what is recorded (ADR-0060, ADR-0061, ADR-0065, ADR-0071). The rules are
+//! the application layer's; this maps its answers to responses and its errors to problem
+//! types (ADR-0036, decision 9).
 
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
@@ -8,21 +9,20 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
-    AccountId, PartyId, RecordTransaction, RecordTransactionError, RecordedTransaction, Recording,
+    Fee, PartyId, RecordTransaction, RecordTransactionError, RecordedTransaction, Recording,
     TransactionAccount, ValidTime,
 };
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::accounts::{
-    AmountError, Money, UnitCode, amount, amount_out_of_range, civil_date, not_whole_minor_units,
-};
+use crate::accounts::{AmountError, Money, UnitCode, amount, civil_date};
 use crate::household::{acting_member, first_setup_pending, invalid_body};
 use crate::problem::{self, ProblemType};
 use crate::{AppState, Caller};
 
-/// What the flow form records (ADR-0061, decision 1). `transfer` comes with S-007. The
-/// client sends no flows: the backend builds them (decision 4).
+/// What the flow form records (ADR-0061, decision 1). The client sends no flows: the
+/// backend builds them (decision 4).
 #[derive(Deserialize, ToSchema)]
 #[serde(tag = "recording", rename_all = "snake_case")]
 pub(crate) enum NewTransaction {
@@ -33,6 +33,42 @@ pub(crate) enum NewTransaction {
     /// Money out of the registered `account` to `counterparty`: the fields of money in,
     /// its flows the other way round (ADR-0065, decision 1).
     MoneyOut(NewFlow),
+    /// A transfer from the registered account `from` to the registered account `to`, of
+    /// the amount that arrives, with an optional fee charged on `from` (ADR-0071,
+    /// decisions 1 and 2).
+    Transfer(NewTransfer),
+}
+
+/// The fields of a transfer (ADR-0071, decision 1).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewTransfer {
+    from: String,
+    to: String,
+    /// One day. A request has `date` or `interval`, never both and never neither.
+    #[schema(format = Date)]
+    #[serde(default)]
+    date: Option<String>,
+    /// For an aggregate transfer: a period whose first and last day both count
+    /// (ADR-0009).
+    #[serde(default)]
+    interval: Option<NewInterval>,
+    /// What arrives at `to`; no sign, more than zero.
+    amount: Money,
+    /// Optional: left out or `null` for none.
+    #[serde(default)]
+    fee: Option<NewFee>,
+    /// Optional; stored trimmed, and one that is empty after trimming is none
+    /// (ADR-0061, decision 7).
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// A transfer's fee: its amount, without a sign and more than zero, and the
+/// counterparty that charges it (ADR-0071, decision 3).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct NewFee {
+    amount: Money,
+    counterparty: String,
 }
 
 /// The fields of money in and money out (ADR-0061, decision 2; ADR-0065, decision 2).
@@ -66,7 +102,43 @@ pub(crate) struct NewInterval {
 /// Why a body is not a command.
 enum BodyError {
     Malformed,
-    OutOfRange,
+    /// The amount at the pointer is too large to read (ADR-0071, decision 7).
+    OutOfRange(&'static str),
+}
+
+/// The pointers into a request of its amounts (ADR-0071, decision 7).
+const AMOUNT: &str = "/amount";
+const FEE_AMOUNT: &str = "/fee/amount";
+
+/// A date or an interval, as given: whether it ends before it starts is the app's to
+/// say (ADR-0065, decision 2).
+fn valid_time(date: Option<String>, interval: Option<NewInterval>) -> Result<ValidTime, BodyError> {
+    match (date, interval) {
+        (Some(date), None) => Ok(ValidTime::Date(
+            civil_date(&date).ok_or(BodyError::Malformed)?,
+        )),
+        (None, Some(NewInterval { first, last })) => Ok(ValidTime::Interval {
+            first: civil_date(&first).ok_or(BodyError::Malformed)?,
+            last: civil_date(&last).ok_or(BodyError::Malformed)?,
+        }),
+        _ => Err(BodyError::Malformed),
+    }
+}
+
+/// An amount without a sign: the direction comes from what is recorded (ADR-0061,
+/// decision 3).
+fn unsigned(money: &Money, pointer: &'static str) -> Result<Decimal, BodyError> {
+    if money.amount.starts_with(['-', '+']) {
+        return Err(BodyError::Malformed);
+    }
+    amount(&money.amount).map_err(|error| match error {
+        AmountError::Malformed => BodyError::Malformed,
+        AmountError::OutOfRange => BodyError::OutOfRange(pointer),
+    })
+}
+
+fn id<T: std::str::FromStr>(text: &str) -> Result<T, BodyError> {
+    text.parse().map_err(|_| BodyError::Malformed)
 }
 
 impl NewTransaction {
@@ -74,6 +146,7 @@ impl NewTransaction {
         let (into, flow) = match self {
             Self::MoneyIn(flow) => (true, flow),
             Self::MoneyOut(flow) => (false, flow),
+            Self::Transfer(transfer) => return transfer.command(),
         };
         let NewFlow {
             account,
@@ -83,25 +156,10 @@ impl NewTransaction {
             amount: money,
             note,
         } = flow;
-        let valid_time = match (date, interval) {
-            (Some(date), None) => ValidTime::Date(civil_date(&date).ok_or(BodyError::Malformed)?),
-            // Passed on as given: whether it ends before it starts is the app's to say.
-            (None, Some(NewInterval { first, last })) => ValidTime::Interval {
-                first: civil_date(&first).ok_or(BodyError::Malformed)?,
-                last: civil_date(&last).ok_or(BodyError::Malformed)?,
-            },
-            _ => return Err(BodyError::Malformed),
-        };
-        // No sign: the direction comes from what is recorded (decision 3).
-        if money.amount.starts_with(['-', '+']) {
-            return Err(BodyError::Malformed);
-        }
-        let amount = amount(&money.amount).map_err(|error| match error {
-            AmountError::Malformed => BodyError::Malformed,
-            AmountError::OutOfRange => BodyError::OutOfRange,
-        })?;
-        let account = account.parse().map_err(|_| BodyError::Malformed)?;
-        let counterparty = counterparty.parse().map_err(|_| BodyError::Malformed)?;
+        let valid_time = valid_time(date, interval)?;
+        let amount = unsigned(&money, AMOUNT)?;
+        let account = id(&account)?;
+        let counterparty = id(&counterparty)?;
         let recording = if into {
             Recording::MoneyIn {
                 account,
@@ -118,6 +176,33 @@ impl NewTransaction {
             }
         };
         Ok(RecordTransaction { recording, note })
+    }
+}
+
+impl NewTransfer {
+    fn command(self) -> Result<RecordTransaction, BodyError> {
+        let valid_time = valid_time(self.date, self.interval)?;
+        let amount = unsigned(&self.amount, AMOUNT)?;
+        let fee = match self.fee {
+            Some(NewFee {
+                amount,
+                counterparty,
+            }) => Some(Fee {
+                amount: unsigned(&amount, FEE_AMOUNT)?,
+                counterparty: id(&counterparty)?,
+            }),
+            None => None,
+        };
+        Ok(RecordTransaction {
+            recording: Recording::Transfer {
+                from: id(&self.from)?,
+                to: id(&self.to)?,
+                valid_time,
+                amount,
+                fee,
+            },
+            note: self.note,
+        })
     }
 }
 
@@ -251,16 +336,20 @@ impl From<RecordedTransaction> for Transaction {
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No household exists yet (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
-            description = "An unknown account (`unknown-account`, naming it in `accounts`) or \
-                party (`unknown-party`, in `parties`); an implicit account as the account \
-                (`implicit-account`); a member or system party as the counterparty \
-                (`not-a-counterparty`, in `parties`); an account without an opening balance \
-                (`not-tracked`); an interval that ends before it starts \
+            description = "An unknown account (`unknown-account`) or party (`unknown-party`, \
+                naming it in `parties`); an implicit account as an account \
+                (`implicit-account`); a member or system party as the counterparty or as \
+                who charges a fee (`not-a-counterparty`, in `parties`); a transfer to the \
+                account it comes from (`same-account`); an account without an opening \
+                balance (`not-tracked`); an interval that ends before it starts \
                 (`ends-before-it-starts`); a date or an interval's first day on or before \
-                it (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an \
-                interval's last day after today (`after-today`, naming `today`); an \
-                amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) \
-                or of 10^18 or more (`amount-out-of-range`)"),
+                an account's opening balance (`before-opening-balance`, naming \
+                `opening_balance_date` and `first_day`); a date or an interval's last day \
+                after today (`after-today`, naming `today`); an amount or a fee of zero \
+                (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or \
+                more (`amount-out-of-range`). A problem about an account names it in \
+                `accounts`; one about an amount points at it in `pointer`, `/amount` or \
+                `/fee/amount` (ADR-0071, decision 7)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -275,65 +364,98 @@ pub(crate) async fn record_transaction(
     };
     let command = match body.map(|Json(body)| body.command()) {
         Ok(Ok(command)) => command,
-        Ok(Err(BodyError::OutOfRange)) => return amount_out_of_range(),
+        Ok(Err(BodyError::OutOfRange(pointer))) => {
+            return amount_problem(ProblemType::AmountOutOfRange, pointer);
+        }
         Ok(Err(BodyError::Malformed)) | Err(_) => return invalid_body(),
     };
-    let (Recording::MoneyIn {
-        account,
-        counterparty,
-        ..
-    }
-    | Recording::MoneyOut {
-        account,
-        counterparty,
-        ..
-    }) = command.recording;
+    // The party a problem about the counterparty names: a transfer's fee's.
+    let counterparty = match &command.recording {
+        Recording::MoneyIn { counterparty, .. } | Recording::MoneyOut { counterparty, .. } => {
+            Some(*counterparty)
+        }
+        Recording::Transfer { fee, .. } => fee.as_ref().map(|fee| fee.counterparty),
+    };
     match state.app.record_transaction(acting, command).await {
         Ok(recorded) => (StatusCode::CREATED, Json(Transaction::from(recorded))).into_response(),
-        Err(error) => transaction_problem(error, account, counterparty),
+        Err(error) => transaction_problem(error, counterparty),
     }
 }
 
-fn transaction_problem(
-    error: RecordTransactionError,
-    account: AccountId,
-    counterparty: PartyId,
-) -> Response {
+/// A problem about an amount, pointing at it (ADR-0071, decision 7).
+fn amount_problem(problem_type: ProblemType, pointer: &'static str) -> Response {
+    let title = match problem_type {
+        ProblemType::NotWholeMinorUnits => "The amount is not in whole cents",
+        ProblemType::AmountOutOfRange => "The amount is too large",
+        _ => "The amount is zero",
+    };
+    problem::about_amount(problem_type, title, pointer)
+}
+
+fn transaction_problem(error: RecordTransactionError, counterparty: Option<PartyId>) -> Response {
     let unprocessable = |problem_type, title| {
         problem::response(StatusCode::UNPROCESSABLE_ENTITY, problem_type, title)
     };
+    let about_party = |problem_type, title| match counterparty {
+        Some(party) => problem::about_party(problem_type, title, party.to_string()),
+        None => unprocessable(problem_type, title),
+    };
     match error {
-        RecordTransactionError::NotWholeMinorUnits => not_whole_minor_units(),
-        RecordTransactionError::AmountOutOfRange => amount_out_of_range(),
-        RecordTransactionError::ZeroAmount => {
-            unprocessable(ProblemType::ZeroAmount, "The amount is zero")
+        RecordTransactionError::NotWholeMinorUnits => {
+            amount_problem(ProblemType::NotWholeMinorUnits, AMOUNT)
         }
+        RecordTransactionError::AmountOutOfRange => {
+            amount_problem(ProblemType::AmountOutOfRange, AMOUNT)
+        }
+        RecordTransactionError::ZeroAmount => amount_problem(ProblemType::ZeroAmount, AMOUNT),
+        RecordTransactionError::FeeNotWholeMinorUnits => {
+            amount_problem(ProblemType::NotWholeMinorUnits, FEE_AMOUNT)
+        }
+        RecordTransactionError::FeeOutOfRange => {
+            amount_problem(ProblemType::AmountOutOfRange, FEE_AMOUNT)
+        }
+        RecordTransactionError::ZeroFee => amount_problem(ProblemType::ZeroAmount, FEE_AMOUNT),
         // The body parser rejects a sign first; the command still does.
-        RecordTransactionError::NegativeAmount => invalid_body(),
-        RecordTransactionError::UnknownAccount => problem::unknown_account(account.to_string()),
-        RecordTransactionError::ImplicitAccount => unprocessable(
+        RecordTransactionError::NegativeAmount | RecordTransactionError::NegativeFee => {
+            invalid_body()
+        }
+        RecordTransactionError::UnknownAccount { account } => {
+            problem::unknown_account(account.to_string())
+        }
+        RecordTransactionError::ImplicitAccount { account } => problem::about_account(
             ProblemType::ImplicitAccount,
             "Flows are recorded on a registered account",
+            account.to_string(),
         ),
-        RecordTransactionError::UnknownParty => problem::about_party(
+        RecordTransactionError::SameAccount => unprocessable(
+            ProblemType::SameAccount,
+            "The transfer goes to the account it comes from",
+        ),
+        RecordTransactionError::UnknownParty => about_party(
             ProblemType::UnknownParty,
             "No party of the household has this ID",
-            counterparty.to_string(),
         ),
-        RecordTransactionError::NotACounterparty => problem::about_party(
+        RecordTransactionError::NotACounterparty => about_party(
             ProblemType::NotACounterparty,
             "The party is not a counterparty",
-            counterparty.to_string(),
         ),
-        RecordTransactionError::NotTracked => unprocessable(
+        RecordTransactionError::NotTracked { account } => problem::about_account(
             ProblemType::NotTracked,
             "The account has no opening balance",
+            account.to_string(),
         ),
-        RecordTransactionError::BeforeOpeningBalance { opening_balance } => {
+        RecordTransactionError::BeforeOpeningBalance {
+            account,
+            opening_balance,
+        } => {
             // The day after the opening balance's date; no opening balance is dated on
             // the last civil date, as none is after today.
             let first_day = opening_balance.tomorrow().unwrap_or(opening_balance);
-            problem::before_opening_balance(opening_balance.to_string(), first_day.to_string())
+            problem::before_opening_balance(
+                account.to_string(),
+                opening_balance.to_string(),
+                first_day.to_string(),
+            )
         }
         RecordTransactionError::AfterToday { today } => problem::after_today(today.to_string()),
         RecordTransactionError::EndsBeforeItStarts => unprocessable(

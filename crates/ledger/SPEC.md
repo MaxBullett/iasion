@@ -84,6 +84,19 @@ transaction and its flows are first versions with one recorded time and the acti
 member (ADR-0028, ADR-0033, decision 10). Writing an opening balance's transaction and
 recording one share the same storage.
 
+A transfer (S-007) is recorded the same way from the account it comes from, the account
+it goes to, the amount that arrives and an optional fee with the counterparty that
+charges it (ADR-0071): this context builds the amount and the fee, negated, on `from`,
+the amount on `to` and the fee on the counterparty's implicit account, in that order
+(`transfer_flows`). It is recorded under the locks of both accounts, taken in the order
+of their lock keys so that two transfers never wait for each other in a circle
+(`lock_accounts`, ADR-0051). The checks run in this order: the amount, the fee's amount
+(the amount's rules, said of the fee), `from`, `to` (each a current registered account,
+not an implicit one), that they differ (`same-account`), the fee's counterparty (as
+money out's), and the valid time against `from`'s opening balance, then `to`'s. A fee
+shares the transaction's valid time, a date or an interval (ADR-0071, decision 4). Every
+error about an account names it (ADR-0071, decision 7).
+
 A transaction's valid time is a date or, for an aggregate flow, an interval of dates
 whose ends both count (`ValidTime`, ADR-0009). It is stored as a closed interval of
 dates, one date when both ends are the same; a flow counts from the last day (ADR-0009,
@@ -96,6 +109,21 @@ by a view, but its derived position is the sum of its flows, as the suspense bal
 will be (ADR-0056). Which flows count in in and out is `counts_in_in_and_out`: a flow on
 a counterparty's implicit account in a transaction with a flow on a household account;
 never one on a system party's (ADR-0011, ADR-0013).
+
+What one transaction moves for each member is `member_movements` (ADR-0012, ADR-0018,
+ADR-0019, ADR-0020), per member who owns one of its household accounts and per unit: the
+change in the member's attributed positions, in, out, between members and opening
+balances, in whole minor units. Each flow on a household account is allocated by its
+account's ownership shares, by largest remainder. A flow on a counterparty's account is
+in (negative) or out (positive), allocated the same way with the amounts each member got
+from the household flows of the opposite sign as weights, or of the same sign if there
+are none. A flow on a system party's account is weighted the same way and is the opening
+balances line, seen from the household. Between members is the remainder: change - in +
+out - opening balances. Minor units left over go to the largest remainders; ties are
+broken by a key derived from the flow's ID and the member's, deterministic but not a
+fixed order of members (ADR-0019, decision 4). A transaction without a flow on a
+household account moves nothing for any member. S-013 shows these figures over a
+period; S-007 verifies them per transaction (ADR-0071, Consequences).
 
 ## Implements
 
