@@ -837,7 +837,7 @@ describe('recordFlow, transfers', () => {
 
   /** ADR-0071, decision 7: a problem pointing at the fee's amount is said at the fee. */
   it('says at the fee what is wrong with it', async () => {
-    const cases: [string, string, string][] = [
+    const cases: [Problem['type'], string, string][] = [
       ['/problems/zero-amount', 'The amount is zero', 'Enter a fee more than zero.'],
       [
         '/problems/not-whole-minor-units',

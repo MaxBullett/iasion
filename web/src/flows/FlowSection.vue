@@ -1,8 +1,11 @@
 <script setup lang="ts">
-// Recording a flow (S-005, S-006): one form for what the flow form records, chosen with
-// the "Recording" toggle at its top: money in or money out; transfers come with S-007
-// (ADR-0060). Every field is there from the start, so nothing moves when a choice is
-// made; the counterparty is "From" for money in and "To" for money out. "When" takes a
+// Recording a flow (S-005 to S-007): one form for what the flow form records, chosen
+// with the "Recording" toggle at its top: money in, money out or a transfer (ADR-0060).
+// The fields of money in and out are there from the start, so nothing moves when one of
+// them is chosen; the counterparty is "From" for money in and "To" for money out. A
+// transfer relabels the account "From", puts an account "To" in the counterparty's
+// place and adds a fee, with "Charged by" once a fee is entered, prefilled with From's
+// institution (ADR-0071, decision 8). "When" takes a
 // date or a period (ADR-0064). In a section of its own on the page until the app shell
 // exists (OQ-049); the form does not depend on where it sits. It offers the accounts
 // with a starting point and every counterparty, with a way to register a new one in a
@@ -25,6 +28,7 @@ import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiStatusLine from '../ui/UiStatusLine.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import {
+  chargedBy,
   initialEntry,
   recordFlow,
   rememberAccount,
@@ -53,7 +57,11 @@ const kind = ref<FlowKind | null>(null)
 const kindOptions = [
   { value: 'money_in', label: 'Money in' },
   { value: 'money_out', label: 'Money out' },
+  { value: 'transfer', label: 'Transfer' },
 ] as const
+const transfer = computed(() => kind.value === 'transfer')
+/** "Charged by" is asked once a fee is entered (ADR-0071, decision 8). */
+const feeEntered = computed(() => transfer.value && entry.fee.trim() !== '')
 const counterpartyLabel = computed(() => {
   switch (kind.value) {
     case 'money_in':
@@ -69,6 +77,8 @@ const status = ref<string | null>(null)
 const busy = ref(false)
 const newName = ref('')
 const counterpartyDialog = ref<InstanceType<typeof UiDialog> | null>(null)
+/** The field a counterparty registered in the dialog goes to. */
+const registeringFor = ref<'counterparty' | 'feeCounterparty'>('counterparty')
 
 const accountOptions = computed(() =>
   tracked.value.map((account) => ({ value: account.id, label: account.name })),
@@ -134,16 +144,36 @@ async function submit() {
   }
 }
 
-function createCounterparty(text: string, field: HTMLElement) {
+function createCounterparty(
+  text: string,
+  field: HTMLElement,
+  into: 'counterparty' | 'feeCounterparty' = 'counterparty',
+) {
   newName.value = text
+  registeringFor.value = into
   void counterpartyDialog.value?.show(field)
 }
 
 function counterpartyRegistered(counterparty: CounterpartyRow) {
   directory.counterpartyRegistered(counterparty)
-  entry.counterparty = counterparty.id
+  entry[registeringFor.value] = counterparty.id
   counterpartyDialog.value?.close()
 }
+
+// "Charged by" starts with From's institution when it appears, and follows From while
+// it still holds what was prefilled (ADR-0071, decision 8).
+let prefilled: string | null = null
+watch([feeEntered, () => entry.account], ([entered]) => {
+  if (!entered) {
+    entry.feeCounterparty = null
+    prefilled = null
+    return
+  }
+  if (entry.feeCounterparty === null || entry.feeCounterparty === prefilled) {
+    prefilled = chargedBy(entry.account, tracked.value)
+    entry.feeCounterparty = prefilled
+  }
+})
 
 // Changing what was entered clears what was said about it: it may no longer hold.
 watch([entry, kind], () => {
@@ -176,11 +206,20 @@ void directory.load()
       <UiCombobox
         id="record-flow-account"
         v-model="entry.account"
-        label="Account"
+        :label="transfer ? 'From' : 'Account'"
         :options="accountOptions"
         :message="fieldMessage('account')"
       />
       <UiCombobox
+        v-if="transfer"
+        id="record-flow-to"
+        v-model="entry.to"
+        label="To"
+        :options="accountOptions"
+        :message="fieldMessage('to')"
+      />
+      <UiCombobox
+        v-else
         id="record-flow-from"
         v-model="entry.counterparty"
         :label="counterpartyLabel"
@@ -207,6 +246,30 @@ void directory.load()
         suffix="EUR"
         :message="fieldMessage('amount')"
       />
+      <template v-if="transfer">
+        <UiField
+          id="record-flow-fee"
+          v-model="entry.fee"
+          label="Fee"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          suffix="EUR"
+          :message="fieldMessage('fee')"
+        />
+        <UiCombobox
+          v-if="feeEntered"
+          id="record-flow-charged-by"
+          v-model="entry.feeCounterparty"
+          label="Charged by"
+          :options="counterpartyOptions"
+          create-label="New counterparty…"
+          :message="fieldMessage('feeCounterparty')"
+          @create="
+            (text: string, field: HTMLElement) => createCounterparty(text, field, 'feeCounterparty')
+          "
+        />
+      </template>
       <UiField
         id="record-flow-note"
         v-model="entry.note"

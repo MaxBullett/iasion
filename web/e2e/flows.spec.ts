@@ -518,18 +518,24 @@ const groceriesStatus =
   'Recorded EUR 54.20 to Corner Grocer from Joint current account, Wed 14 Oct 2026'
 
 /**
- * ADR-0060, decisions 1 and 4: the toggle offers Money in and Money out, nothing chosen
- * at first. Every field is there from the start, so nothing moves when a choice is made.
+ * ADR-0060, decisions 1 and 4: the toggle offers Money in, Money out and Transfer,
+ * nothing chosen at first. The fields of money in and out are there from the start, so
+ * nothing moves when one of them is chosen.
  */
-test('offers money in and money out, nothing chosen at first', async ({ page, request }) => {
+test('offers money in, money out and transfer, nothing chosen at first', async ({
+  page,
+  request,
+}) => {
   await trackJoint(request)
   await page.goto('/')
 
-  await expect(recording(page).getByRole('radio')).toHaveCount(2)
+  await expect(recording(page).getByRole('radio')).toHaveCount(3)
   await expect(moneyIn(page)).toBeVisible()
   await expect(moneyOut(page)).toBeVisible()
+  await expect(transfer(page)).toBeVisible()
   await expect(moneyIn(page)).not.toBeChecked()
   await expect(moneyOut(page)).not.toBeChecked()
+  await expect(transfer(page)).not.toBeChecked()
   await expect(account(page)).toBeVisible()
   await expect(counterparty(page)).toBeVisible()
   await expect(dateField(page)).toBeVisible()
@@ -1058,7 +1064,8 @@ test('prefills nobody for a fee on an account at no institution', async ({ page,
   await fee(page).fill('1.00')
 
   await expect(chargedBy(page)).toHaveValue('')
-  await submit(page)
+  // Said at the field, without a request.
+  await recordButton(page).click()
   await expect(form(page).getByText('Choose who charged the fee.')).toBeVisible()
 })
 
