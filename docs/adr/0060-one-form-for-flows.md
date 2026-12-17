@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-16
+- Refined by: ADR-0071
 - Related: ADR-0013, ADR-0022, ADR-0059
 
 ## Context

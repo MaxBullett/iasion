@@ -78,3 +78,4 @@ supersedes the old one and update the old one's status.
 | [0068](0068-calendar-says-it-in-its-top-row.md) | The calendar's top row names the step, says how to keep one day, and holds Today | Accepted |
 | [0069](0069-start-tracking-from-a-day.md) | An account's tracking starts from a day, with the balance at its start | Accepted |
 | [0070](0070-faster-local-e2e-runs.md) | Local end-to-end runs use Chromium, and a passed test's database is dropped | Accepted |
+| [0071](0071-recording-a-transfer.md) | A transfer names two accounts and an optional fee, charged on the account it comes from | Accepted |
