@@ -702,11 +702,13 @@ impl Application for FakeApp {
         Box::pin(async move { result })
     }
 
-    /// Knows only that the account and the counterparty must exist; the other rules are
+    /// Knows only that the accounts and the counterparty must exist; the other rules are
     /// scripted with `fail_record_transaction`. Money in is the amount on the account and
     /// its opposite on the counterparty's implicit account, as the app builds it
     /// (ADR-0013, ADR-0061, decision 4); money out the other way round (ADR-0065,
-    /// decision 1). The valid time is passed through as given.
+    /// decision 1). A transfer is the amount and the fee off `from`, the amount on `to`
+    /// and the fee on its counterparty's implicit account (ADR-0071, decision 2). The
+    /// valid time is passed through as given.
     fn record_transaction(
         &self,
         acting: MemberId,
@@ -717,65 +719,108 @@ impl Application for FakeApp {
         let index = state.recorded_transactions.len() - 1;
         let result = match state.record_transaction_error.take() {
             Some(error) => Err(error),
-            None => {
-                // Money out is money in the other way round (ADR-0065, decision 1).
-                let (account, counterparty, valid_time, amount, sign) = match command.recording {
-                    Recording::MoneyIn {
-                        account,
-                        counterparty,
-                        valid_time,
-                        amount,
-                    } => (account, counterparty, valid_time, amount, 1),
-                    Recording::MoneyOut {
-                        account,
-                        counterparty,
-                        valid_time,
-                        amount,
-                    } => (account, counterparty, valid_time, amount, -1),
-                };
-                let registered = state.accounts.iter().find(|known| known.id == account);
-                let party = state
-                    .counterparties
-                    .iter()
-                    .position(|known| known.id == counterparty);
-                match (registered, party, Money::eur(amount)) {
-                    (None, _, _) => Err(RecordTransactionError::UnknownAccount),
-                    (_, None, _) => Err(RecordTransactionError::UnknownParty),
-                    // The app tells whole cents from the range; the fake needs neither.
-                    (_, _, Err(_)) => Err(RecordTransactionError::NotWholeMinorUnits),
-                    (Some(registered), Some(position), Ok(entered)) => {
-                        let amount = if sign < 0 { entered.negated() } else { entered };
-                        let id = |text: String| uuid::Uuid::parse_str(&text).unwrap();
-                        Ok(RecordedTransaction {
-                            id: TransactionId::from_uuid(id(transaction_id(index))),
+            None => state.recorded(acting, index, command),
+        };
+        Box::pin(async move { result })
+    }
+}
+
+impl FakeState {
+    /// The transaction the fake records for `command`, its `index`th.
+    fn recorded(
+        &self,
+        acting: MemberId,
+        index: usize,
+        command: RecordTransaction,
+    ) -> Result<RecordedTransaction, RecordTransactionError> {
+        let id = |text: String| uuid::Uuid::parse_str(&text).unwrap();
+        let registered = |account: AccountId| {
+            self.accounts
+                .iter()
+                .find(|known| known.id == account)
+                .map(|known| TransactionAccount::Registered {
+                    id: known.id,
+                    name: known.name.clone(),
+                })
+                .ok_or(RecordTransactionError::UnknownAccount { account })
+        };
+        let implicit = |counterparty: PartyId| {
+            self.counterparties
+                .iter()
+                .position(|known| known.id == counterparty)
+                .map(|position| TransactionAccount::Implicit {
+                    id: AccountId::from_uuid(id(implicit_account_id(position))),
+                    party: counterparty,
+                    name: Some(self.counterparties[position].name.clone()),
+                })
+                .ok_or(RecordTransactionError::UnknownParty)
+        };
+        // The app tells whole cents from the range; the fake needs neither.
+        let eur =
+            |amount| Money::eur(amount).map_err(|_| RecordTransactionError::NotWholeMinorUnits);
+        let (valid_time, flows) = match command.recording {
+            Recording::MoneyIn {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            } => {
+                let (account, party, amount) =
+                    (registered(account)?, implicit(counterparty)?, eur(amount)?);
+                (
+                    valid_time,
+                    vec![(account, amount), (party, amount.negated())],
+                )
+            }
+            Recording::MoneyOut {
+                account,
+                counterparty,
+                valid_time,
+                amount,
+            } => {
+                let (account, party, amount) =
+                    (registered(account)?, implicit(counterparty)?, eur(amount)?);
+                (
+                    valid_time,
+                    vec![(account, amount.negated()), (party, amount)],
+                )
+            }
+            Recording::Transfer {
+                from,
+                to,
+                valid_time,
+                amount,
+                fee,
+            } => {
+                let (from, to, amount) = (registered(from)?, registered(to)?, eur(amount)?);
+                match fee {
+                    None => (valid_time, vec![(from, amount.negated()), (to, amount)]),
+                    Some(fee) => {
+                        let (party, fee) = (implicit(fee.counterparty)?, eur(fee.amount)?);
+                        let charged = Money::eur(-(amount.amount() + fee.amount())).unwrap();
+                        (
                             valid_time,
-                            note: command.note.clone(),
-                            flows: vec![
-                                RecordedFlow {
-                                    id: FlowId::from_uuid(id(flow_id(index, 0))),
-                                    account: TransactionAccount::Registered {
-                                        id: registered.id,
-                                        name: registered.name.clone(),
-                                    },
-                                    amount,
-                                },
-                                RecordedFlow {
-                                    id: FlowId::from_uuid(id(flow_id(index, 1))),
-                                    account: TransactionAccount::Implicit {
-                                        id: AccountId::from_uuid(id(implicit_account_id(position))),
-                                        party: counterparty,
-                                        name: Some(state.counterparties[position].name.clone()),
-                                    },
-                                    amount: amount.negated(),
-                                },
-                            ],
-                            version: version(acting),
-                        })
+                            vec![(from, charged), (to, amount), (party, fee)],
+                        )
                     }
                 }
             }
         };
-        Box::pin(async move { result })
+        Ok(RecordedTransaction {
+            id: TransactionId::from_uuid(id(transaction_id(index))),
+            valid_time,
+            note: command.note.clone(),
+            flows: flows
+                .into_iter()
+                .enumerate()
+                .map(|(n, (account, amount))| RecordedFlow {
+                    id: FlowId::from_uuid(id(flow_id(index, n))),
+                    account,
+                    amount,
+                })
+                .collect(),
+            version: version(acting),
+        })
     }
 }
 

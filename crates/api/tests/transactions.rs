@@ -232,15 +232,16 @@ async fn amounts_are_passed_on_exactly_and_shown_with_two_decimals() {
 /// status and title, and the facts it names.
 #[tokio::test]
 async fn the_apps_rejections_are_problems() {
+    let joint: AccountId = account_id(0).parse().unwrap();
     let cases: [(RecordTransactionError, StatusCode, &str, &str); 10] = [
         (
-            RecordTransactionError::UnknownAccount,
+            RecordTransactionError::UnknownAccount { account: joint },
             StatusCode::UNPROCESSABLE_ENTITY,
             problem::UNKNOWN_ACCOUNT,
             "No account has this ID",
         ),
         (
-            RecordTransactionError::ImplicitAccount,
+            RecordTransactionError::ImplicitAccount { account: joint },
             StatusCode::UNPROCESSABLE_ENTITY,
             problem::IMPLICIT_ACCOUNT,
             "Flows are recorded on a registered account",
@@ -258,13 +259,14 @@ async fn the_apps_rejections_are_problems() {
             "The party is not a counterparty",
         ),
         (
-            RecordTransactionError::NotTracked,
+            RecordTransactionError::NotTracked { account: joint },
             StatusCode::UNPROCESSABLE_ENTITY,
             problem::NOT_TRACKED,
             "The account has no opening balance",
         ),
         (
             RecordTransactionError::BeforeOpeningBalance {
+                account: joint,
                 opening_balance: date(2026, 9, 30),
             },
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -317,6 +319,7 @@ async fn the_apps_rejections_are_problems() {
 async fn a_date_before_the_opening_balance_names_its_date() {
     let (app, _, _) = household();
     app.fail_record_transaction(RecordTransactionError::BeforeOpeningBalance {
+        account: account_id(0).parse().unwrap(),
         opening_balance: date(2026, 9, 30),
     });
     let api = TestApi::start_with_app(app).await;
@@ -833,4 +836,396 @@ async fn ends_before_it_starts_is_described() {
 
 fn party(id: &str) -> PartyId {
     PartyId::from_uuid(uuid::Uuid::parse_str(id).unwrap())
+}
+
+// --- S-007: transfers ----------------------------------------------------------------
+
+/// The household of `household()` with Alex's cash wallet, the second account. Returns
+/// the joint current account, the wallet and Example Bank.
+fn household_with_wallet() -> (FakeApp, AccountId, AccountId, PartyId) {
+    let (app, joint, _) = household();
+    let wallet = app.add_existing_account("Alex's cash wallet", &[(alex().party(), 1, 1)], None);
+    (app, joint, wallet, party(&counterparty_id(1)))
+}
+
+/// S-007's cash withdrawal with its fee as the form sends it: EUR 200.00 from the joint
+/// current account to Alex's cash wallet at 2026-10-10, with a fee of EUR 2.00 charged
+/// by Example Bank (ADR-0071, decision 1).
+fn withdrawal() -> Value {
+    json!({
+        "recording": "transfer",
+        "from": account_id(0),
+        "to": account_id(1),
+        "date": "2026-10-10",
+        "amount": money("200.00"),
+        "fee": { "amount": money("2.00"), "counterparty": counterparty_id(1) },
+        "note": "Cash for the market",
+    })
+}
+
+/// S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it, then it is
+/// one transaction with three flows: EUR -202.00 on the current account, EUR +200.00 on
+/// the wallet and EUR +2.00 on Example Bank's implicit account." The API passes the
+/// transfer on as entered, and answers 201 with the signed flows (ADR-0071, decisions 1
+/// and 2; ADR-0061, decision 5).
+#[tokio::test]
+async fn records_a_transfer_with_a_fee() {
+    let (app, joint, wallet, bank) = household_with_wallet();
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api.send(record(SETUP_EMAIL, withdrawal())).await;
+
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({
+            "id": transaction_id(0),
+            "version": {
+                "number": 1,
+                "recorded_at": "2026-11-29T03:00:00Z",
+                "recorded_by": ALEX_ID,
+            },
+            "valid_time": { "date": "2026-10-10" },
+            "note": "Cash for the market",
+            "flows": [
+                {
+                    "id": flow_id(0, 0),
+                    "account": {
+                        "kind": "registered",
+                        "id": account_id(0),
+                        "name": "Joint current account",
+                    },
+                    "amount": money("-202.00"),
+                },
+                {
+                    "id": flow_id(0, 1),
+                    "account": {
+                        "kind": "registered",
+                        "id": account_id(1),
+                        "name": "Alex's cash wallet",
+                    },
+                    "amount": money("200.00"),
+                },
+                {
+                    "id": flow_id(0, 2),
+                    "account": {
+                        "kind": "implicit",
+                        "id": implicit_account_id(1),
+                        "party": { "id": counterparty_id(1), "name": "Example Bank" },
+                    },
+                    "amount": money("2.00"),
+                },
+            ],
+        })
+    );
+    let recorded = api.app.recorded_transactions();
+    let Recording::Transfer {
+        from,
+        to,
+        valid_time,
+        amount,
+        fee,
+    } = &recorded[0].1.recording
+    else {
+        panic!("not a transfer: {:?}", recorded[0].1.recording);
+    };
+    assert_eq!((*from, *to), (joint, wallet));
+    assert_eq!(*valid_time, ValidTime::Date(date(2026, 10, 10)));
+    assert_eq!(Money::eur(*amount).unwrap(), eur("200.00"));
+    let fee = fee.as_ref().unwrap();
+    assert_eq!(Money::eur(fee.amount).unwrap(), eur("2.00"));
+    assert_eq!(fee.counterparty, bank);
+    assert_eq!(recorded[0].1.note.as_deref(), Some("Cash for the market"));
+}
+
+/// S-007: a transfer without a fee is two flows. The fee is optional: left out or
+/// `null` (ADR-0071, decision 1). An interval is taken as for money in and out
+/// (ADR-0065; ADR-0071, decision 4).
+#[tokio::test]
+async fn a_transfer_without_a_fee_and_over_an_interval() {
+    let (app, _, _, _) = household_with_wallet();
+    let api = TestApi::start_with_app(app).await;
+    let mut without_fee = withdrawal();
+    without_fee.as_object_mut().unwrap().remove("fee");
+    let mut null_fee = withdrawal();
+    null_fee["fee"] = Value::Null;
+
+    for body in [without_fee, null_fee] {
+        let reply = api.send(record(SETUP_EMAIL, body)).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+        assert_eq!(reply.json()["flows"].as_array().unwrap().len(), 2);
+        assert_eq!(reply.json()["flows"][0]["amount"], money("-200.00"));
+        assert_eq!(reply.json()["flows"][1]["amount"], money("200.00"));
+    }
+
+    let mut aggregate = over(withdrawal(), "2026-10-01", "2026-10-31");
+    aggregate["amount"] = money("400.00");
+    aggregate["fee"]["amount"] = money("6.00");
+    let reply = api.send(record(SETUP_EMAIL, aggregate)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    assert_eq!(
+        reply.json()["valid_time"],
+        json!({ "first": "2026-10-01", "last": "2026-10-31" })
+    );
+    let recorded = api.app.recorded_transactions();
+    let Recording::Transfer { fee, .. } = &recorded[2].1.recording else {
+        panic!("not a transfer");
+    };
+    assert!(
+        recorded[0..2]
+            .iter()
+            .all(|(_, command)| matches!(command.recording, Recording::Transfer { fee: None, .. }))
+    );
+    assert_eq!(
+        Money::eur(fee.as_ref().unwrap().amount).unwrap(),
+        eur("6.00")
+    );
+}
+
+/// ADR-0071, decision 1: a transfer names `from` and `to`, not `account` and
+/// `counterparty`; a fee has an amount without a sign and a counterparty. Anything else
+/// is malformed, and the app is not asked.
+#[tokio::test]
+async fn a_malformed_transfer_is_rejected() {
+    let (app, _, _, _) = household_with_wallet();
+    let api = TestApi::start_with_app(app).await;
+    let with = |field: &str, value: Value| {
+        let mut body = withdrawal();
+        body[field] = value;
+        body
+    };
+    let without = |field: &str| {
+        let mut body = withdrawal();
+        body.as_object_mut().unwrap().remove(field);
+        body
+    };
+    let with_fee = |fee: Value| with("fee", fee);
+
+    for body in [
+        without("from"),
+        without("to"),
+        with("from", Value::Null),
+        with("to", json!("Alex's cash wallet")),
+        without("amount"),
+        with("amount", money("-200.00")),
+        without("date"),
+        with_fee(json!({ "amount": money("2.00") })),
+        with_fee(json!({ "counterparty": counterparty_id(1) })),
+        with_fee(json!({ "amount": money("-2.00"), "counterparty": counterparty_id(1) })),
+        with_fee(json!({ "amount": money("+2.00"), "counterparty": counterparty_id(1) })),
+        with_fee(json!({ "amount": "2.00", "counterparty": counterparty_id(1) })),
+        with_fee(json!({ "amount": money("2.00"), "counterparty": "Example Bank" })),
+        with_fee(json!("2.00")),
+    ] {
+        let reply = api.send(record(SETUP_EMAIL, body.clone())).await;
+        reply.assert_problem(StatusCode::BAD_REQUEST, problem::INVALID_BODY);
+    }
+    assert!(api.app.recorded_transactions().is_empty());
+}
+
+/// ADR-0071, decision 7: a problem about one of the two accounts names it in
+/// `accounts`.
+#[tokio::test]
+async fn a_problem_about_an_account_names_it() {
+    let wallet: AccountId = account_id(1).parse().unwrap();
+    for (error, problem_type) in [
+        (
+            RecordTransactionError::UnknownAccount { account: wallet },
+            problem::UNKNOWN_ACCOUNT,
+        ),
+        (
+            RecordTransactionError::ImplicitAccount { account: wallet },
+            problem::IMPLICIT_ACCOUNT,
+        ),
+        (
+            RecordTransactionError::NotTracked { account: wallet },
+            problem::NOT_TRACKED,
+        ),
+        (
+            RecordTransactionError::BeforeOpeningBalance {
+                account: wallet,
+                opening_balance: date(2026, 10, 14),
+            },
+            problem::BEFORE_OPENING_BALANCE,
+        ),
+    ] {
+        let (app, _, _, _) = household_with_wallet();
+        app.fail_record_transaction(error.clone());
+        let api = TestApi::start_with_app(app).await;
+
+        let reply = api.send(record(SETUP_EMAIL, withdrawal())).await;
+
+        reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem_type);
+        assert_eq!(
+            reply.json()["accounts"],
+            json!([account_id(1)]),
+            "{error:?}"
+        );
+    }
+}
+
+/// ADR-0071, decision 7: before the opening balance of the account named, with its
+/// dates as for money in and out (ADR-0069, decision 5).
+#[tokio::test]
+async fn a_date_before_an_opening_balance_names_the_account_and_its_dates() {
+    let (app, _, _, _) = household_with_wallet();
+    app.fail_record_transaction(RecordTransactionError::BeforeOpeningBalance {
+        account: account_id(1).parse().unwrap(),
+        opening_balance: date(2026, 10, 14),
+    });
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api.send(record(SETUP_EMAIL, withdrawal())).await;
+
+    reply.assert_problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        problem::BEFORE_OPENING_BALANCE,
+    );
+    assert_eq!(reply.json()["accounts"], json!([account_id(1)]));
+    assert_eq!(reply.json()["opening_balance_date"], "2026-10-14");
+    assert_eq!(reply.json()["first_day"], "2026-10-15");
+}
+
+/// ADR-0071, decision 6: a transfer to the same account is `same-account`, a problem
+/// type of its own, described in the API description.
+#[tokio::test]
+async fn a_transfer_to_the_same_account_is_a_problem_of_its_own() {
+    let (app, _, _, _) = household_with_wallet();
+    app.fail_record_transaction(RecordTransactionError::SameAccount);
+    let api = TestApi::start_with_app(app).await;
+    let mut body = withdrawal();
+    body["to"] = json!(account_id(0));
+
+    let reply = api.send(record(SETUP_EMAIL, body)).await;
+
+    reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem::SAME_ACCOUNT);
+    assert_eq!(
+        reply.json()["title"],
+        "The transfer goes to the account it comes from"
+    );
+    assert_eq!(problem::SAME_ACCOUNT, "/problems/same-account");
+    let description: Value =
+        serde_json::from_str(&iasion_api::openapi().to_json().unwrap()).unwrap();
+    assert!(
+        description["components"]["schemas"]["ProblemType"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(problem::SAME_ACCOUNT))
+    );
+    assert!(
+        ProblemType::ALL
+            .iter()
+            .any(|known| known.uri() == problem::SAME_ACCOUNT)
+    );
+}
+
+/// ADR-0071, decision 7: a problem about an amount carries `pointer`, a JSON Pointer
+/// (RFC 6901) to it in the request: the fee's amount for the fee's problems, the amount
+/// for the amount's, for every kind of recording.
+#[tokio::test]
+async fn a_problem_about_an_amount_points_at_it() {
+    for (error, problem_type, pointer) in [
+        (
+            RecordTransactionError::ZeroFee,
+            problem::ZERO_AMOUNT,
+            "/fee/amount",
+        ),
+        (
+            RecordTransactionError::FeeNotWholeMinorUnits,
+            problem::NOT_WHOLE_MINOR_UNITS,
+            "/fee/amount",
+        ),
+        (
+            RecordTransactionError::FeeOutOfRange,
+            problem::AMOUNT_OUT_OF_RANGE,
+            "/fee/amount",
+        ),
+        (
+            RecordTransactionError::ZeroAmount,
+            problem::ZERO_AMOUNT,
+            "/amount",
+        ),
+        (
+            RecordTransactionError::NotWholeMinorUnits,
+            problem::NOT_WHOLE_MINOR_UNITS,
+            "/amount",
+        ),
+        (
+            RecordTransactionError::AmountOutOfRange,
+            problem::AMOUNT_OUT_OF_RANGE,
+            "/amount",
+        ),
+    ] {
+        for body in [withdrawal(), salary(), groceries()] {
+            let (app, _, _, _) = household_with_wallet();
+            app.fail_record_transaction(error.clone());
+            let api = TestApi::start_with_app(app).await;
+
+            let reply = api.send(record(SETUP_EMAIL, body.clone())).await;
+
+            reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem_type);
+            assert_eq!(
+                reply.json()["pointer"],
+                pointer,
+                "{error:?} for {}",
+                body["recording"]
+            );
+        }
+    }
+}
+
+/// A fee too large to read is out of range before the app sees it, pointing at the
+/// fee's amount; an amount too large to read points at the amount (ADR-0071,
+/// decision 7).
+#[tokio::test]
+async fn an_amount_too_large_to_read_points_at_it() {
+    let (app, _, _, _) = household_with_wallet();
+    let api = TestApi::start_with_app(app).await;
+    let too_large = "100000000000000000000000000000000000000";
+    let mut fee = withdrawal();
+    fee["fee"]["amount"] = money(too_large);
+    let mut amount = withdrawal();
+    amount["amount"] = money(too_large);
+    let mut salary = salary();
+    salary["amount"] = money(too_large);
+
+    for (body, pointer) in [
+        (fee, "/fee/amount"),
+        (amount, "/amount"),
+        (salary, "/amount"),
+    ] {
+        let reply = api.send(record(SETUP_EMAIL, body)).await;
+        reply.assert_problem(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            problem::AMOUNT_OUT_OF_RANGE,
+        );
+        assert_eq!(reply.json()["pointer"], pointer);
+    }
+    assert!(api.app.recorded_transactions().is_empty());
+}
+
+/// ADR-0071, decision 7: a problem about the fee's counterparty names it in `parties`,
+/// as for money in and out.
+#[tokio::test]
+async fn a_problem_about_the_fees_counterparty_names_it() {
+    for (error, problem_type) in [
+        (RecordTransactionError::UnknownParty, problem::UNKNOWN_PARTY),
+        (
+            RecordTransactionError::NotACounterparty,
+            problem::NOT_A_COUNTERPARTY,
+        ),
+    ] {
+        let (app, _, _, _) = household_with_wallet();
+        app.fail_record_transaction(error.clone());
+        let api = TestApi::start_with_app(app).await;
+
+        let reply = api.send(record(SETUP_EMAIL, withdrawal())).await;
+
+        reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem_type);
+        assert_eq!(
+            reply.json()["parties"],
+            json!([counterparty_id(1)]),
+            "{error:?}"
+        );
+    }
 }

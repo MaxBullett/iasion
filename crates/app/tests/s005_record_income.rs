@@ -563,6 +563,7 @@ async fn a_flow_on_or_before_the_opening_balance_is_rejected(
         assert_eq!(
             rejected,
             Err(RecordTransactionError::BeforeOpeningBalance {
+                account: household.joint,
                 opening_balance: september_30()
             }),
             "dated {day}"
@@ -617,7 +618,12 @@ async fn a_flow_on_an_account_without_an_opening_balance_is_rejected(
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::NotTracked));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::NotTracked {
+            account: household.wallet
+        })
+    );
     assert_eq!(
         app.derived_position(household.wallet, today())
             .await
@@ -830,7 +836,10 @@ async fn an_unknown_account_is_rejected(pool: PgPoolOptions, connect: PgConnectO
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::UnknownAccount));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::UnknownAccount { account: unknown })
+    );
 }
 
 /// ADR-0061, decision 2: the account is a registered account. A counterparty's
@@ -854,7 +863,10 @@ async fn an_implicit_account_as_the_account_is_rejected(
                 money_in(account, household.acme, october_28(), "3800.00"),
             )
             .await;
-        assert_eq!(rejected, Err(RecordTransactionError::ImplicitAccount));
+        assert_eq!(
+            rejected,
+            Err(RecordTransactionError::ImplicitAccount { account })
+        );
     }
     assert_positions(&app, &household, "2450.00", "0.00").await;
 }
@@ -969,11 +981,13 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "3800.00"),
-            RecordTransactionError::UnknownAccount,
+            RecordTransactionError::UnknownAccount {
+                account: unknown_account,
+            },
         ),
         (
             money_in(banks, unknown_party, tomorrow, "3800.00"),
-            RecordTransactionError::ImplicitAccount,
+            RecordTransactionError::ImplicitAccount { account: banks },
         ),
         (
             money_in(joint, unknown_party, tomorrow, "3800.00"),
@@ -985,11 +999,12 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
         ),
         (
             money_in(wallet, acme, tomorrow, "3800.00"),
-            RecordTransactionError::NotTracked,
+            RecordTransactionError::NotTracked { account: wallet },
         ),
         (
             money_in(joint, acme, september_30(), "3800.00"),
             RecordTransactionError::BeforeOpeningBalance {
+                account: joint,
                 opening_balance: september_30(),
             },
         ),

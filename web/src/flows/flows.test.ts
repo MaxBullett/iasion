@@ -9,8 +9,10 @@ import { setupServer } from 'msw/node'
 import { createApiClient, type Problem } from '../api/client'
 import type { AccountRow } from '../accounts/accounts'
 import {
+  exampleBank,
   householdAccounts,
   householdCounterparties,
+  householdMembers,
   moneyInAnswer,
   recordTransactionHandler,
   transactionAnswer,
@@ -18,6 +20,7 @@ import {
   recordTransactionUnreachableHandler,
 } from '../mocks/handlers'
 import {
+  chargedBy,
   initialEntry,
   recordFlow,
   recordMoneyIn,
@@ -25,7 +28,8 @@ import {
   rememberedAccount,
   statusText,
   trackedAccounts,
-  type MoneyInEntry,
+  type FlowEntry,
+  type FlowKind,
 } from './flows'
 
 const baseUrl = 'http://iasion.test'
@@ -50,6 +54,7 @@ const accountRows: AccountRow[] = [
     id: joint,
     name: 'Joint current account',
     institution: 'Example Bank',
+    institutionId: exampleBank.id,
     owners: [],
     openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
   },
@@ -57,21 +62,25 @@ const accountRows: AccountRow[] = [
     id: wallet,
     name: "Alex's cash wallet",
     institution: null,
+    institutionId: null,
     owners: [],
     openingBalance: null,
   },
 ]
 
 /** S-005's salary as entered: EUR 3,800.00 from ACME GmbH into the joint account. */
-const salary: MoneyInEntry = {
+const salary: FlowEntry = {
   account: joint,
   counterparty: acme,
   date: '28.10',
   amount: '3,800.00',
   note: 'October salary, includes bonus',
+  to: null,
+  fee: '',
+  feeCounterparty: null,
 }
 
-async function sentFor(entry: MoneyInEntry): Promise<unknown[]> {
+async function sentFor(entry: FlowEntry): Promise<unknown[]> {
   const received: unknown[] = []
   server.use(recordTransactionHandler(baseUrl, (body) => received.push(body)))
   await recordMoneyIn(client, entry, today)
@@ -118,6 +127,9 @@ describe('initialEntry', () => {
       date: 'Sun 29 Nov 2026',
       amount: '',
       note: '',
+      to: null,
+      fee: '',
+      feeCounterparty: null,
     })
   })
 
@@ -455,15 +467,18 @@ describe('statusText', () => {
 const merchants = householdCounterparties[1]!.id
 
 /** S-006's aggregate flow as entered: EUR 640.00 to Grocery merchants for October. */
-const aMonthOfGroceries: MoneyInEntry = {
+const aMonthOfGroceries: FlowEntry = {
   account: joint,
   counterparty: merchants,
   date: 'oct',
   amount: '640.00',
   note: '',
+  to: null,
+  fee: '',
+  feeCounterparty: null,
 }
 
-async function sentForFlow(kind: 'money_in' | 'money_out', entry: MoneyInEntry) {
+async function sentForFlow(kind: FlowKind, entry: FlowEntry) {
   const received: unknown[] = []
   server.use(recordTransactionHandler(baseUrl, (body) => received.push(body)))
   await recordFlow(client, kind, entry, today)
@@ -656,6 +671,269 @@ describe('statusText, money out and periods', () => {
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 120.00 from Grocery merchants into Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
+    )
+  })
+})
+
+// --- S-007: transfers -----------------------------------------------------------------
+
+/**
+ * S-007's cash withdrawal with its fee as entered: EUR 200.00 from the joint current
+ * account to Alex's cash wallet at 2026-10-10, a fee of EUR 2.00 charged by Example Bank
+ * (ADR-0071, decision 8: From is the account field, To replaces the counterparty).
+ */
+const withdrawal: FlowEntry = {
+  account: joint,
+  counterparty: null,
+  date: '10.10',
+  amount: '200.00',
+  note: '',
+  to: wallet,
+  fee: '2.00',
+  feeCounterparty: exampleBank.id,
+}
+
+describe('recordFlow, transfers', () => {
+  /**
+   * S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it" (ADR-0071,
+   * decision 1): `from`, `to`, the date, the amount that arrives and the fee with who
+   * charges it.
+   */
+  it('sends a transfer with its fee', async () => {
+    expect(await sentForFlow('transfer', withdrawal)).toEqual([
+      {
+        recording: 'transfer',
+        from: joint,
+        to: wallet,
+        date: '2026-10-10',
+        amount: { amount: '200.00', unit: 'EUR' },
+        fee: { amount: { amount: '2.00', unit: 'EUR' }, counterparty: exampleBank.id },
+        note: null,
+      },
+    ])
+  })
+
+  /** S-007: a withdrawal without a fee. An empty fee is no fee, whoever is chosen. */
+  it('sends no fee when none was entered', async () => {
+    for (const feeCounterparty of [null, exampleBank.id]) {
+      expect(await sentForFlow('transfer', { ...withdrawal, fee: '', feeCounterparty })).toEqual([
+        {
+          recording: 'transfer',
+          from: joint,
+          to: wallet,
+          date: '2026-10-10',
+          amount: { amount: '200.00', unit: 'EUR' },
+          note: null,
+        },
+      ])
+    }
+  })
+
+  /** The fee is read as the amount is, and a counterparty is not sent with a transfer. */
+  it('reads the fee as an amount, and sends no counterparty', async () => {
+    const sent = await sentForFlow('transfer', {
+      ...withdrawal,
+      fee: ' 1,000.50 ',
+      counterparty: acme,
+    })
+    expect(sent).toEqual([
+      expect.objectContaining({
+        fee: { amount: { amount: '1000.50', unit: 'EUR' }, counterparty: exampleBank.id },
+      }),
+    ])
+    expect(sent[0]).not.toHaveProperty('counterparty')
+    expect(sent[0]).not.toHaveProperty('account')
+  })
+
+  /** S-007: an aggregate transfer, with a fee, over October (ADR-0071, decision 4). */
+  it('sends an aggregate transfer as its interval', async () => {
+    expect(
+      await sentForFlow('transfer', { ...withdrawal, date: 'oct', amount: '400.00', fee: '6.00' }),
+    ).toEqual([
+      expect.objectContaining({
+        interval: { first: '2026-10-01', last: '2026-10-31' },
+        amount: { amount: '400.00', unit: 'EUR' },
+        fee: { amount: { amount: '6.00', unit: 'EUR' }, counterparty: exampleBank.id },
+      }),
+    ])
+  })
+
+  /** What the form can tell before asking is said at the field, without a request. */
+  it('asks for both accounts, a readable fee and who charged it before sending', async () => {
+    const cases: [Partial<FlowEntry>, string, string][] = [
+      [{ account: null }, 'account', 'Choose where it comes from.'],
+      [{ to: null }, 'to', 'Choose where it goes.'],
+      [{ fee: '-2.00' }, 'fee', 'Enter the fee without a sign.'],
+      [{ fee: '2,00' }, 'fee', 'Enter the fee as a number, like 2.00.'],
+      [{ feeCounterparty: null }, 'feeCounterparty', 'Choose who charged the fee.'],
+    ]
+    for (const [change, field, message] of cases) {
+      expect(await sentForFlow('transfer', { ...withdrawal, ...change })).toEqual([])
+      expect(await recordFlow(client, 'transfer', { ...withdrawal, ...change }, today)).toEqual({
+        kind: 'invalid',
+        field,
+        message,
+      })
+    }
+  })
+
+  /** S-007: "when I record a transfer from it to itself, then it is rejected" (ADR-0071, decision 6). */
+  it('says at To that it is the account it comes from', async () => {
+    refusing({
+      type: '/problems/same-account',
+      title: 'The transfer goes to the account it comes from',
+      status: 422,
+    })
+
+    expect(await recordFlow(client, 'transfer', { ...withdrawal, to: joint }, today)).toEqual({
+      kind: 'invalid',
+      field: 'to',
+      message: 'Choose an account other than the one it comes from.',
+    })
+  })
+
+  /**
+   * S-007: "Given a transfer into a household account without an opening balance …
+   * rejected" (ADR-0015). Said at the field holding the account the problem names
+   * (ADR-0071, decision 7).
+   */
+  it('says at the account the problem names that it has no starting point', async () => {
+    for (const [account, field] of [
+      [wallet, 'to'],
+      [joint, 'account'],
+    ] as const) {
+      refusing({
+        type: '/problems/not-tracked',
+        title: 'The account has no opening balance',
+        status: 422,
+        accounts: [account],
+      })
+
+      expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+        kind: 'invalid',
+        field,
+        message: 'Record a starting point for this account first.',
+      })
+    }
+  })
+
+  /** ADR-0071, decision 5: a date before either account's first day is said at the date. */
+  it('says at the date which day tracking starts for the account named', async () => {
+    refusing({
+      type: '/problems/before-opening-balance',
+      title: 'The date is not after the account’s opening balance',
+      status: 422,
+      accounts: [wallet],
+      opening_balance_date: '2026-10-14',
+      first_day: '2026-10-15',
+    })
+
+    expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+      kind: 'invalid',
+      field: 'date',
+      message: 'Choose 15 Oct 2026 or later, when tracking starts.',
+    })
+  })
+
+  /** ADR-0071, decision 7: a problem pointing at the fee's amount is said at the fee. */
+  it('says at the fee what is wrong with it', async () => {
+    const cases: [string, string, string][] = [
+      ['/problems/zero-amount', 'The amount is zero', 'Enter a fee more than zero.'],
+      [
+        '/problems/not-whole-minor-units',
+        'The amount is not in whole cents',
+        'Enter the fee in whole cents, like 2.00.',
+      ],
+      ['/problems/amount-out-of-range', 'The amount is too large', 'The fee is too large.'],
+    ]
+    for (const [type, title, message] of cases) {
+      refusing({ type, title, status: 422, pointer: '/fee/amount' })
+
+      expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+        kind: 'invalid',
+        field: 'fee',
+        message,
+      })
+    }
+  })
+
+  /** A problem pointing at the amount is said at the amount, for a transfer too. */
+  it('says at the amount what is wrong with it', async () => {
+    refusing({
+      type: '/problems/zero-amount',
+      title: 'The amount is zero',
+      status: 422,
+      pointer: '/amount',
+    })
+
+    expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+      kind: 'invalid',
+      field: 'amount',
+      message: 'Enter an amount more than zero.',
+    })
+  })
+
+  /** ADR-0071, decision 3: who charged the fee is a counterparty, not a member. */
+  it('says at Charged by that a member is not a counterparty', async () => {
+    refusing({
+      type: '/problems/not-a-counterparty',
+      title: 'The party is not a counterparty',
+      status: 422,
+      parties: [householdMembers[1]!.id],
+    })
+
+    expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+      kind: 'invalid',
+      field: 'feeCounterparty',
+      message: 'Choose a counterparty, not a member.',
+    })
+  })
+})
+
+describe('chargedBy', () => {
+  /** ADR-0071, decision 8: Charged by is prefilled with From's institution, if any. */
+  it('prefills the institution of the account it comes from', () => {
+    expect(chargedBy(joint, accountRows)).toBe(exampleBank.id)
+  })
+
+  it('prefills nobody for an account at no institution, or none chosen', () => {
+    expect(chargedBy(wallet, accountRows)).toBeNull()
+    expect(chargedBy(null, accountRows)).toBeNull()
+    expect(chargedBy('019acb3e-0000-7000-a000-0000000000ff', accountRows)).toBeNull()
+  })
+})
+
+describe('statusText, transfers', () => {
+  /** ADR-0059, decision 3, for a transfer: the amount, both accounts and the date. */
+  it('names a transfer: amount, from, to and date', () => {
+    const transaction = transactionAnswer({
+      recording: 'transfer',
+      from: joint,
+      to: wallet,
+      date: '2026-10-10',
+      amount: { amount: '200.00', unit: 'EUR' },
+      note: null,
+    })
+
+    expect(statusText(transaction)).toBe(
+      "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, Sat 10 Oct 2026",
+    )
+  })
+
+  /** With a fee, the status line names it and who charged it. */
+  it('names the fee and who charged it', () => {
+    const transaction = transactionAnswer({
+      recording: 'transfer',
+      from: joint,
+      to: wallet,
+      interval: { first: '2026-10-01', last: '2026-10-31' },
+      amount: { amount: '1400.00', unit: 'EUR' },
+      fee: { amount: { amount: '6.00', unit: 'EUR' }, counterparty: exampleBank.id },
+      note: null,
+    })
+
+    expect(statusText(transaction)).toBe(
+      "Recorded EUR 1,400.00 from Joint current account to Alex's cash wallet, fee EUR 6.00 to Example Bank, Thu 1 Oct – Sat 31 Oct 2026",
     )
   })
 })

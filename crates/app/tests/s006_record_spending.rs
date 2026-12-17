@@ -391,7 +391,7 @@ async fn money_out_runs_the_checks_of_money_in(pool: PgPoolOptions, connect: PgC
         ),
         (
             money_out(grocers, household.grocer, on(october(14)), "54.20"),
-            RecordTransactionError::ImplicitAccount,
+            RecordTransactionError::ImplicitAccount { account: grocers },
         ),
         (
             money_out(
@@ -404,7 +404,7 @@ async fn money_out_runs_the_checks_of_money_in(pool: PgPoolOptions, connect: PgC
         ),
         (
             money_out(untracked, household.grocer, on(october(14)), "54.20"),
-            RecordTransactionError::NotTracked,
+            RecordTransactionError::NotTracked { account: untracked },
         ),
     ] {
         assert_eq!(
@@ -736,6 +736,7 @@ async fn an_interval_starting_on_or_before_the_opening_balance_is_rejected(
             )
             .await,
             Err(RecordTransactionError::BeforeOpeningBalance {
+                account: household.joint,
                 opening_balance: september_30()
             }),
             "starting {first}"
