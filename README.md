@@ -69,7 +69,7 @@ the running API stays as it was ([ADR-0045](docs/adr/0045-api-restarts-on-demand
 | `./dev psql` | psql on the dev database, as the application role |
 | `./dev token [--email <email>]` | A dev Access token |
 | `./dev check`, `./dev test` | What CI's `rust` job runs, and every test |
-| `./dev e2e` | The end-to-end tests in Chromium and Firefox, each on a fresh database and server of its own |
+| `./dev e2e` | The end-to-end tests in Chromium, each on a fresh database and server of its own; `--all` adds Firefox, as CI runs them |
 | `./dev x <command>` | Any `cargo xtask` command, e.g. `./dev x openapi` |
 | `./dev sh` | A shell in the workspace container |
 

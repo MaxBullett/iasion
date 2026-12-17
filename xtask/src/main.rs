@@ -48,8 +48,9 @@ commands:
             (ADR-0054)
   sqlx-prepare [--check]  write .sqlx/, the query cache, from a fresh migrated
             database, or check it (ADR-0033)
-  e2e [args]  build the app and the frontend, migrate the e2e template, and run
-            Playwright with args; each test gets its own instance (ADR-0047)
+  e2e [--all] [args]  build the app and the frontend, migrate the e2e template, and
+            run Playwright with args; each test gets its own instance (ADR-0047). The
+            Chromium projects unless --all or --project (ADR-0070)
   web-check the frontend: frozen install, lint, format, types, tests, client drift
             (ADR-0043)
   dev-token [--email <email>]  print a dev Access token, by default for the setup
