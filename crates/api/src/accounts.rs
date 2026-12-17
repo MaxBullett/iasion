@@ -46,11 +46,15 @@ pub(crate) struct Account {
     opening_balance: Option<AccountOpeningBalance>,
 }
 
-/// An account's positions at the end of `date`, taken as given (S-004, ADR-0014).
+/// An account's positions at the end of `date`, taken as given (S-004, ADR-0014): the
+/// balance at the start of `first_day`, the day after, from which the account is
+/// tracked (ADR-0069).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct AccountOpeningBalance {
     #[schema(format = Date)]
     date: String,
+    #[schema(format = Date)]
+    first_day: String,
     balance: Money,
 }
 
@@ -71,23 +75,14 @@ pub(crate) enum UnitCode {
     Eur,
 }
 
-/// Recording an opening balance (S-004): one of the two options of the entry form
-/// (ADR-0015, decision 2).
+/// Recording an opening balance (S-004): "From a day" (ADR-0069), tracked from
+/// `first_day` with `balance` at its start, 0.00 for a new account. It is recorded as
+/// the balance at the end of the day before. The first day is today at the latest.
 #[derive(Deserialize, ToSchema)]
-#[serde(tag = "starting_point", rename_all = "snake_case")]
-pub(crate) enum NewOpeningBalance {
-    /// The account's balance at the end of `date`.
-    ExistingAccount {
-        #[schema(format = Date)]
-        date: String,
-        balance: Money,
-    },
-    /// A new account, opened on `opened_on`: 0.00 at the end of the day before. It opens
-    /// today at the latest (ADR-0058).
-    NewAccount {
-        #[schema(format = Date)]
-        opened_on: String,
-    },
+pub(crate) struct NewOpeningBalance {
+    #[schema(format = Date)]
+    first_day: String,
+    balance: Money,
 }
 
 /// Why a body is not a command: malformed, or an amount not even a `Decimal` can hold.
@@ -98,15 +93,10 @@ pub(crate) enum AmountError {
 
 impl NewOpeningBalance {
     fn starting_point(self) -> Result<StartingPoint, AmountError> {
-        match self {
-            Self::ExistingAccount { date, balance } => Ok(StartingPoint::ExistingAccount {
-                date: civil_date(&date).ok_or(AmountError::Malformed)?,
-                balance: amount(&balance.amount)?,
-            }),
-            Self::NewAccount { opened_on } => Ok(StartingPoint::NewAccount {
-                opened_on: civil_date(&opened_on).ok_or(AmountError::Malformed)?,
-            }),
-        }
+        Ok(StartingPoint {
+            first_day: civil_date(&self.first_day).ok_or(AmountError::Malformed)?,
+            balance: amount(&self.balance.amount)?,
+        })
     }
 }
 
@@ -143,6 +133,7 @@ impl From<OpeningBalance> for AccountOpeningBalance {
     fn from(opening: OpeningBalance) -> Self {
         Self {
             date: opening.date.to_string(),
+            first_day: opening.first_day().to_string(),
             balance: Money {
                 amount: opening.balance.amount().to_string(),
                 unit: UnitCode::Eur,
@@ -396,8 +387,8 @@ fn register_problem(error: RegisterAccountError) -> Response {
     responses(
         (status = CREATED, body = Account, description = "The account with its opening balance"),
         (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
-            description = "Not an opening balance, e.g. a date that is not `YYYY-MM-DD` or an \
-                amount that is not a decimal string (`invalid-body`)"),
+            description = "Not an opening balance, e.g. a first day that is not `YYYY-MM-DD` \
+                or an amount that is not a decimal string (`invalid-body`)"),
         (status = NOT_FOUND, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No account has this ID (`not-found`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
@@ -405,7 +396,7 @@ fn register_problem(error: RegisterAccountError) -> Response {
                 naming it in `opening_balance`), or no household exists yet \
                 (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
-            description = "An implicit account (`implicit-account`); a date after today \
+            description = "An implicit account (`implicit-account`); a first day after today \
                 (`after-today`, naming `today`); an amount not in whole cents \
                 (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,

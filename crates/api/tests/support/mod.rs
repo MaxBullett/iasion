@@ -23,7 +23,7 @@ use iasion_app::{
     RecordOpeningBalanceError, RecordTransaction, RecordTransactionError, RecordedFlow,
     RecordedTransaction, Recording, RegisterAccount, RegisterAccountError, RegisterCounterparty,
     RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
-    SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Unit, Version,
+    SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Version,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};

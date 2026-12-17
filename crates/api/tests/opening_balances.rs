@@ -16,7 +16,7 @@ use iasion_api::access::TOKEN_HEADER;
 use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
     AccountId, CounterpartyKind, MemberId, Money, PartyId, RecordOpeningBalanceError,
-    RegisterAccountError, StartingPoint,
+    RegisterAccountError,
 };
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -307,7 +307,10 @@ async fn a_first_day_after_today_names_today() {
     assert_eq!(reply.json()["title"], "The date is after today");
     assert_eq!(reply.json()["today"], "2026-11-29");
     assert_eq!(
-        api.app.recorded_opening_balances()[0].1.starting_point.first_day,
+        api.app.recorded_opening_balances()[0]
+            .1
+            .starting_point
+            .first_day,
         date(2026, 11, 30)
     );
 }
@@ -411,7 +414,8 @@ async fn unavailable_is_a_problem() {
 async fn a_malformed_starting_point_is_rejected() {
     let (app, _) = household();
     let api = TestApi::start_with_app(app).await;
-    let from = |first_day: Value, balance: Value| json!({ "first_day": first_day, "balance": balance });
+    let from =
+        |first_day: Value, balance: Value| json!({ "first_day": first_day, "balance": balance });
     let eur = |amount: Value| json!({ "amount": amount, "unit": "EUR" });
 
     for body in [
@@ -526,7 +530,11 @@ async fn registers_an_account_from_its_opening_day() {
         reply.json(),
         joint_shown(opening_balance_shown("2026-10-14", "0.00"))
     );
-    let starting_point = api.app.registered_accounts()[0].1.starting_point.clone().unwrap();
+    let starting_point = api.app.registered_accounts()[0]
+        .1
+        .starting_point
+        .clone()
+        .unwrap();
     assert_eq!(starting_point.first_day, date(2026, 10, 15));
 }
 

@@ -748,11 +748,7 @@ async fn tracking_starts_today_at_the_latest_whatever_the_balance(
     )
     .await
     .unwrap();
-    let opening_balance = app
-        .opening_balance(household.joint)
-        .await
-        .unwrap()
-        .unwrap();
+    let opening_balance = app.opening_balance(household.joint).await.unwrap().unwrap();
     assert_eq!(opening_balance.date, date(2026, 11, 27));
     assert_eq!(opening_balance.first_day(), today());
 }
@@ -775,11 +771,7 @@ async fn a_balance_at_the_start_of_a_day_is_the_end_of_the_day_before(
     .await
     .unwrap();
 
-    let opening_balance = app
-        .opening_balance(household.joint)
-        .await
-        .unwrap()
-        .unwrap();
+    let opening_balance = app.opening_balance(household.joint).await.unwrap().unwrap();
     assert_eq!(opening_balance.date, september_30());
     assert_eq!(opening_balance.first_day(), date(2026, 10, 1));
     assert_eq!(opening_balance.balance, eur("2450.00"));

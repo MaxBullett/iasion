@@ -167,11 +167,17 @@ export interface components {
             name: string;
             party: string;
         };
-        /** @description An account's positions at the end of `date`, taken as given (S-004, ADR-0014). */
+        /**
+         * @description An account's positions at the end of `date`, taken as given (S-004, ADR-0014): the
+         *     balance at the start of `first_day`, the day after, from which the account is
+         *     tracked (ADR-0069).
+         */
         AccountOpeningBalance: {
             balance: components["schemas"]["Money"];
             /** Format: date */
             date: string;
+            /** Format: date */
+            first_day: string;
         };
         AccountOwner: {
             name: string;
@@ -302,20 +308,14 @@ export interface components {
             name: string;
         };
         /**
-         * @description Recording an opening balance (S-004): one of the two options of the entry form
-         *     (ADR-0015, decision 2).
+         * @description Recording an opening balance (S-004): "From a day" (ADR-0069), tracked from
+         *     `first_day` with `balance` at its start, 0.00 for a new account. It is recorded as
+         *     the balance at the end of the day before. The first day is today at the latest.
          */
         NewOpeningBalance: {
             balance: components["schemas"]["Money"];
             /** Format: date */
-            date: string;
-            /** @enum {string} */
-            starting_point: "existing_account";
-        } | {
-            /** Format: date */
-            opened_on: string;
-            /** @enum {string} */
-            starting_point: "new_account";
+            first_day: string;
         };
         NewOwner: {
             /** Format: uuid */
@@ -342,6 +342,12 @@ export interface components {
         Problem: {
             /** @description `same-name` for an account: the accounts that have the name (ADR-0055). */
             accounts?: string[] | null;
+            /**
+             * Format: date
+             * @description For `before-opening-balance`: the first day the account is tracked, the day after
+             *     `opening_balance_date`, `YYYY-MM-DD` (ADR-0069, decision 5).
+             */
+            first_day?: string | null;
             /** @description `opening-balance-exists` only: the opening balance the account has. */
             opening_balance?: string | null;
             /**
@@ -601,7 +607,7 @@ export interface operations {
                     "application/json": components["schemas"]["Account"];
                 };
             };
-            /** @description Not an opening balance, e.g. a date that is not `YYYY-MM-DD` or an amount that is not a decimal string (`invalid-body`) */
+            /** @description Not an opening balance, e.g. a first day that is not `YYYY-MM-DD` or an amount that is not a decimal string (`invalid-body`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -628,7 +634,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An implicit account (`implicit-account`); a date after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            /** @description An implicit account (`implicit-account`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1000,7 +1006,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            /** @description An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;

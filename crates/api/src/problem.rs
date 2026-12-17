@@ -101,7 +101,7 @@ pub const NOT_A_COUNTERPARTY: &str = "/problems/not-a-counterparty";
 pub const NOT_TRACKED: &str = "/problems/not-tracked";
 
 /// 422: a flow dated on or before the account's opening balance (ADR-0014). Names that
-/// date in `opening_balance_date`.
+/// date in `opening_balance_date`, and the first day tracked in `first_day` (ADR-0069).
 pub const BEFORE_OPENING_BALANCE: &str = "/problems/before-opening-balance";
 
 /// 422: an amount of zero (ADR-0030).
@@ -142,6 +142,11 @@ pub(crate) struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(format = Date)]
     opening_balance_date: Option<String>,
+    /// For `before-opening-balance`: the first day the account is tracked, the day after
+    /// `opening_balance_date`, `YYYY-MM-DD` (ADR-0069, decision 5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(format = Date)]
+    first_day: Option<String>,
 }
 
 /// The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53.
@@ -398,9 +403,12 @@ pub(crate) fn unknown_account(account: String) -> axum::response::Response {
 
 /// 422 `before-opening-balance`, naming the date of the account's opening balance
 /// (ADR-0014).
-pub(crate) fn before_opening_balance(date: String) -> axum::response::Response {
+/// Names the opening balance's date and the first day tracked, the day after, so no
+/// client works it out (ADR-0069, decision 5).
+pub(crate) fn before_opening_balance(date: String, first_day: String) -> axum::response::Response {
     send(Problem {
         opening_balance_date: Some(date),
+        first_day: Some(first_day),
         ..problem(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
             ProblemType::BeforeOpeningBalance,
@@ -424,6 +432,7 @@ fn problem(
         opening_balance: None,
         today: None,
         opening_balance_date: None,
+        first_day: None,
     }
 }
 
