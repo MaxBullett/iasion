@@ -282,8 +282,8 @@ Use:
 - Rejected (nothing chosen): a 2px `error` outline around the row, or a 2px `error`
   border on each option when stacked, and the field's message below.
 - Help text, in `ink-2` at label size below the options, only where an option's label
-  leaves a real question about what choosing it means: "From a balance" says that
-  earlier transactions are left out. It follows the chosen option and comes before the
+  leaves a real question about what choosing it means: "From a day" says that earlier
+  transactions are left out. It follows the chosen option and comes before the
   message. Both sit in the line kept under the options, as on a field (ADR-0062).
 
 Provide:
