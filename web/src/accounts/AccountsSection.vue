@@ -128,10 +128,9 @@ const splitParts = computed(() =>
   enteredShares.value.map((entry) => ({ key: entry.party, value: shareValue(entry.share) })),
 )
 
-/** No answer, nothing entered, dates today. */
+/** No answer; the first day today, EUR 0.00 at its start (ADR-0069). */
 function freshStart(): StartTrackingEntry {
-  const today = dateLabel(props.today)
-  return { answer: null, balance: '', date: today, openedOn: today }
+  return { answer: null, firstDay: dateLabel(props.today), balance: '0.00' }
 }
 
 /** What was said about "Start tracking" or one of its fields. */
@@ -140,9 +139,8 @@ const startTrackingMessage = computed(() => {
   if (current?.kind !== 'invalid') return null
   switch (current.field) {
     case 'startTracking':
+    case 'firstDay':
     case 'balance':
-    case 'date':
-    case 'openedOn':
       return { field: current.field, text: current.text }
   }
   return null
@@ -365,9 +363,8 @@ onMounted(() => {
       <StartTracking
         id="register-account"
         v-model:answer="start.answer"
+        v-model:first-day="start.firstDay"
         v-model:balance="start.balance"
-        v-model:date="start.date"
-        v-model:opened-on="start.openedOn"
         :today="today"
         later
         :message="startTrackingMessage"

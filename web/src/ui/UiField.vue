@@ -21,11 +21,14 @@ const props = defineProps<{
   message?: FieldMessage | null
   /** The unit of an amount, shown after the input: "EUR". */
   suffix?: string
+  /** Shown in the message line while there is no message: "0.00 for a new account". */
+  hint?: string | null
 }>()
 
 const value = defineModel<string>({ required: true })
 const input = ref<HTMLInputElement | null>(null)
 const messageId = `${props.id}-message`
+const hintId = `${props.id}-hint`
 
 defineExpose({
   focus: () => input.value?.focus(),
@@ -45,7 +48,7 @@ defineExpose({
           :class="{ amount: suffix }"
           v-bind="$attrs"
           :aria-invalid="message?.level === 'error'"
-          :aria-describedby="message ? messageId : undefined"
+          :aria-describedby="message ? messageId : hint ? hintId : undefined"
         />
         <span v-if="suffix" class="suffix">{{ suffix }}</span>
       </span>
@@ -55,6 +58,7 @@ defineExpose({
         <UiValidationIcon :level="message.level" />
         <span>{{ message.text }}</span>
       </p>
+      <p v-else-if="hint" :id="hintId" class="hint">{{ hint }}</p>
     </div>
   </div>
 </template>
@@ -120,6 +124,13 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
+}
+
+.hint {
+  color: var(--ink-2);
   font-size: var(--label-size);
   line-height: var(--label-line);
   font-weight: var(--label-weight);

@@ -88,18 +88,20 @@ function readAmount(typed: string): string | { message: string } {
 
 /** A refusal pointed at the field it is about, or `null` for one about no field. */
 function fieldRefusal(
-  error: { type?: string; opening_balance_date?: string | null } | undefined,
+  error:
+    { type?: string; opening_balance_date?: string | null; first_day?: string | null } | undefined,
   period: boolean,
 ): { kind: 'invalid'; field: FlowField; message: string } | null {
   const at = (field: FlowField, message: string) => ({ kind: 'invalid' as const, field, message })
   switch (error?.type) {
     case '/problems/before-opening-balance':
-      if (!error.opening_balance_date) return at('date', 'Choose a later date.')
+      // Said as the first day tracked, which the API names (ADR-0069, decision 6).
+      if (!error.first_day) return at('date', 'Choose a later date.')
       return at(
         'date',
         period
-          ? `Start the period after ${dateText(error.opening_balance_date)}, the account’s opening balance.`
-          : `Choose a date after ${dateText(error.opening_balance_date)}, the account’s opening balance.`,
+          ? `Start the period on ${dateText(error.first_day)} or later, when tracking starts.`
+          : `Choose ${dateText(error.first_day)} or later, when tracking starts.`,
       )
     case '/problems/after-today':
       return at(

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Recording an account's starting point later (S-004), in the "Starting point" dialog:
-// when to start tracking it, from its opening day or from a balance. "Later" is not an
-// answer here: it is Cancel. The form does not validate in the browser beyond asking
-// for an answer and a balance it can read; a refusal shows at the field it is about, a
-// failure of the whole request above the buttons.
+// from a day, the first day tracked, with the balance at its start (ADR-0069). There is
+// one way to start, so no question: "Later" is Cancel. The form does not validate in the
+// browser beyond a first day and a balance it can read; a refusal shows at the field it
+// is about, a failure of the whole request above the buttons.
 import { reactive, ref, watch } from 'vue'
 import type { ApiClient } from '../api/client'
 import UiButton from '../ui/UiButton.vue'
@@ -32,10 +32,9 @@ const emit = defineEmits<{ recorded: [account: AccountRow]; cancel: [] }>()
 type Field = 'startTracking' | StartingPointField
 
 const entry = reactive<StartTrackingEntry>({
-  answer: null,
-  balance: '',
-  date: dateLabel(props.today),
-  openedOn: dateLabel(props.today),
+  answer: 'from-day',
+  firstDay: dateLabel(props.today),
+  balance: '0.00',
 })
 const message = ref<{ field: Field | null; text: string } | null>(null)
 const busy = ref(false)
@@ -80,9 +79,8 @@ watch(entry, () => {
     <StartTracking
       :id="id"
       v-model:answer="entry.answer"
+      v-model:first-day="entry.firstDay"
       v-model:balance="entry.balance"
-      v-model:date="entry.date"
-      v-model:opened-on="entry.openedOn"
       :today="today"
       :message="message && message.field ? { field: message.field, text: message.text } : null"
     />

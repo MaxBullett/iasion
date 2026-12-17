@@ -7,7 +7,7 @@
 // into what the section shows.
 import type { Account, ApiClient, NewOpeningBalance } from '../api/client'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
-import { readDate } from '../ui/readDate'
+import { dateLabel, readDate } from '../ui/readDate'
 
 export type AccountOwnerRow = { id: string; name: string; share: Fraction }
 
@@ -18,10 +18,11 @@ export type AccountRow = {
   institution: string | null
   owners: AccountOwnerRow[]
   /**
-   * The balance at the end of `date` (`YYYY-MM-DD`), an exact decimal string in EUR, or
+   * The balance at the end of `date` (`YYYY-MM-DD`), an exact decimal string in EUR, so
+   * at the start of `firstDay`, the day after, from which it is tracked (ADR-0069); or
    * `null` without a starting point: unknown, never zero (S-004).
    */
-  openingBalance: { date: string; amount: string } | null
+  openingBalance: { date: string; firstDay: string; amount: string } | null
 }
 
 export type AccountsResult =
@@ -42,47 +43,40 @@ export type RegisterAccountForm = {
 }
 
 /** The fields of a starting point that a refusal can point at. */
-export type StartingPointField = 'balance' | 'date' | 'openedOn'
+export type StartingPointField = 'firstDay' | 'balance'
 
-/** The answers to "Start tracking" (S-004); "Later" only while registering. */
-export type StartTrackingAnswer = 'opening-day' | 'balance' | 'later'
+/** The answers to "Start tracking" (S-004, ADR-0069); "Later" only while registering. */
+export type StartTrackingAnswer = 'from-day' | 'later'
 
-/** "Start tracking" as entered: the answer, and the fields of both starting points. */
+/** "Start tracking" as entered: the answer, the first day and the balance at its start. */
 export type StartTrackingEntry = {
   answer: StartTrackingAnswer | null
-  /** As typed. */
-  balance: string
-  /** As typed into the date field: the day the balance holds at the end of. */
-  date: string
   /** As typed into the date field. */
-  openedOn: string
+  firstDay: string
+  /** As typed: the balance at the start of the first day. */
+  balance: string
 }
 
 /** A date of the starting point that cannot be read, at its field. */
 export type StartingPointRefusal = { kind: 'invalid'; field: StartingPointField; message: string }
 
 /**
- * What was entered as the form sends it: a starting point with its dates read
- * (ADR-0057), later, no answer yet, or the date field that cannot be read. `today` is
- * the household's, `YYYY-MM-DD`, and both dates read up to it: an account opens today
- * at the latest (ADR-0058, decision 5).
+ * What was entered as the form sends it: the first day read (ADR-0057) with the balance
+ * as typed, later, no answer yet, or the first day that cannot be read. `today` is the
+ * household's, `YYYY-MM-DD`, and the first day reads up to it: tracking starts today at
+ * the latest (ADR-0069, decision 4).
  */
 export function startTracking(
   entry: StartTrackingEntry,
   today: string,
 ): OpeningBalanceForm | 'later' | null | StartingPointRefusal {
   switch (entry.answer) {
-    case 'balance': {
-      const date = readDateField(entry.date, today, today)
-      if (typeof date !== 'string') return { kind: 'invalid', field: 'date', message: date.message }
-      return { startingPoint: 'existing', date, balance: entry.balance }
-    }
-    case 'opening-day': {
-      const openedOn = readDateField(entry.openedOn, today, today)
-      if (typeof openedOn !== 'string') {
-        return { kind: 'invalid', field: 'openedOn', message: openedOn.message }
+    case 'from-day': {
+      const firstDay = readDateField(entry.firstDay, today, today)
+      if (typeof firstDay !== 'string') {
+        return { kind: 'invalid', field: 'firstDay', message: firstDay.message }
       }
-      return { startingPoint: 'new', openedOn }
+      return { firstDay, balance: entry.balance }
     }
     case 'later':
       return 'later'
@@ -131,7 +125,11 @@ function row(account: Account): AccountRow {
     institution: account.institution?.name ?? null,
     owners: account.owners.map(({ party, name, share }) => ({ id: party, name, share })),
     openingBalance: account.opening_balance
-      ? { date: account.opening_balance.date, amount: account.opening_balance.balance.amount }
+      ? {
+          date: account.opening_balance.date,
+          firstDay: account.opening_balance.first_day,
+          amount: account.opening_balance.balance.amount,
+        }
       : null,
   }
 }
@@ -155,11 +153,14 @@ export function amountText(amount: string): string {
   return `${negative ? '-' : ''}${grouped}.${fraction.padEnd(2, '0')}`
 }
 
-/** "Opening balance EUR 2,450.00 at the end of 30 Sep 2026", or `null` without one. */
+/**
+ * "Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00" (ADR-0069, decision 6), or
+ * `null` without a starting point.
+ */
 export function openingBalanceText(account: AccountRow): string | null {
   const opening = account.openingBalance
   if (!opening) return null
-  return `Opening balance EUR ${amountText(opening.amount)} at the end of ${dateText(opening.date)}`
+  return `Tracked from ${dateLabel(opening.firstDay)}, starting at EUR ${amountText(opening.amount)}`
 }
 
 /** The owners with their shares: "Alex 50% · Sam 50%". */
@@ -247,7 +248,7 @@ export async function registerAccount(
         break
     }
     if (startTracking !== 'later') {
-      const refusal = startingPointRefusal(error?.type, startTracking)
+      const refusal = startingPointRefusal(error?.type)
       if (refusal) return refusal
     }
     return {
@@ -262,10 +263,8 @@ export async function registerAccount(
 
 /** A starting point (ADR-0015, decision 2), as the API names its two options. */
 export type OpeningBalanceForm =
-  /** "From a balance": `balance` as typed, at the end of `date` (`YYYY-MM-DD`). */
-  | { startingPoint: 'existing'; date: string; balance: string }
-  /** "From its opening day": opened on `openedOn` (`YYYY-MM-DD`). */
-  | { startingPoint: 'new'; openedOn: string }
+  /** "From a day": tracked from `firstDay` (`YYYY-MM-DD`), `balance` as typed at its start. */
+  { firstDay: string; balance: string }
 
 export type RecordOpeningBalanceResult =
   | { kind: 'recorded'; account: AccountRow }
@@ -292,25 +291,18 @@ const unreadableBalance = {
 
 /** The starting point as the API takes it, or `null` if the balance cannot be read. */
 function openingBalanceBody(form: OpeningBalanceForm): NewOpeningBalance | null {
-  if (form.startingPoint === 'new')
-    return { starting_point: 'new_account', opened_on: form.openedOn }
   const amount = balanceAmount(form.balance)
   if (amount === null) return null
-  return {
-    starting_point: 'existing_account',
-    date: form.date,
-    balance: { amount, unit: 'EUR' },
-  }
+  return { first_day: form.firstDay, balance: { amount, unit: 'EUR' } }
 }
 
 /**
  * A refusal of the starting point, pointed at the field the member entered: whole cents
- * and the range at the balance, a date after today at the date, which for a new account
- * is the day before it opened (ADR-0015, ADR-0019, ADR-0030). `null` for any other.
+ * and the range at the balance, a first day after today at the first day (ADR-0019,
+ * ADR-0030, ADR-0069). `null` for any other.
  */
 function startingPointRefusal(
   type: string | undefined,
-  form: OpeningBalanceForm,
 ): { kind: 'invalid'; field: StartingPointField; message: string } | null {
   switch (type) {
     case '/problems/not-whole-minor-units':
@@ -322,17 +314,14 @@ function startingPointRefusal(
     case '/problems/amount-out-of-range':
       return { kind: 'invalid', field: 'balance', message: 'The balance is too large.' }
     case '/problems/after-today':
-      return form.startingPoint === 'existing'
-        ? { kind: 'invalid', field: 'date', message: 'Choose today or an earlier date.' }
-        : { kind: 'invalid', field: 'openedOn', message: 'Choose today or an earlier date.' }
+      return { kind: 'invalid', field: 'firstDay', message: 'Choose today or an earlier day.' }
   }
   return null
 }
 
 /**
- * Records the account's starting point. Whole cents, today and the day before a new
- * account opened are the backend's rules; their refusals are pointed at the field the
- * member entered.
+ * Records the account's starting point. Whole cents and the latest first day are the
+ * backend's rules; their refusals are pointed at the field the member entered.
  */
 export async function recordOpeningBalance(
   client: ApiClient,
@@ -347,7 +336,7 @@ export async function recordOpeningBalance(
       body,
     })
     if (data) return { kind: 'recorded', account: row(data) }
-    const refusal = startingPointRefusal(error?.type, form)
+    const refusal = startingPointRefusal(error?.type)
     if (refusal) return refusal
     return {
       kind: 'refused',
