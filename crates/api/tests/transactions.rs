@@ -311,7 +311,8 @@ async fn the_apps_rejections_are_problems() {
 }
 
 /// ADR-0014: a date on or before the opening balance names the opening balance's date,
-/// so the form can say which day is the first it takes.
+/// and its first day, so the form can say which day is the first it takes without
+/// working it out (ADR-0069, decision 5).
 #[tokio::test]
 async fn a_date_before_the_opening_balance_names_its_date() {
     let (app, _, _) = household();
@@ -327,6 +328,7 @@ async fn a_date_before_the_opening_balance_names_its_date() {
         problem::BEFORE_OPENING_BALANCE,
     );
     assert_eq!(reply.json()["opening_balance_date"], "2026-09-30");
+    assert_eq!(reply.json()["first_day"], "2026-10-01");
 }
 
 /// ADR-0030: a date after today names today, as a date.

@@ -163,7 +163,11 @@ export const householdAccounts: Account[] = [
     ],
     institution: { party: exampleBank.id, name: 'Example Bank' },
     units: ['EUR'],
-    opening_balance: { date: '2026-09-30', balance: { amount: '2450.00', unit: 'EUR' } },
+    opening_balance: {
+      date: '2026-09-30',
+      first_day: '2026-10-01',
+      balance: { amount: '2450.00', unit: 'EUR' },
+    },
   },
   {
     id: '019acb3e-0000-7000-a000-000000000002',
@@ -212,7 +216,7 @@ export function registerAccountUnreachableHandler(baseUrl: string) {
   return http.post(`${baseUrl}/api/accounts`, () => HttpResponse.error())
 }
 
-/** The body of `POST /api/accounts/{id}/opening-balance` (S-004, ADR-0015). */
+/** The body of `POST /api/accounts/{id}/opening-balance` (S-004, ADR-0069). */
 type OpeningBalanceBody = NewOpeningBalance
 
 /** The day before a date given as YYYY-MM-DD, in the calendar alone. */
@@ -223,21 +227,18 @@ function dayBefore(date: string): string {
 }
 
 /**
- * The opening balance a starting point records: the balance at the end of the date for
- * an existing account, EUR 0.00 at the end of the day before for a new one (ADR-0015).
+ * The opening balance a starting point records: the balance at the start of the first
+ * day, at the end of the day before (ADR-0069, decision 3).
  */
 function openingBalanceOf(body: OpeningBalanceBody): NonNullable<Account['opening_balance']> {
-  return body.starting_point === 'existing_account'
-    ? { date: body.date, balance: body.balance }
-    : { date: dayBefore(body.opened_on), balance: { amount: '0.00', unit: 'EUR' as const } }
+  return { date: dayBefore(body.first_day), first_day: body.first_day, balance: body.balance }
 }
 
 const openingBalancePath = (baseUrl: string) => `${baseUrl}/api/accounts/:id/opening-balance`
 
 /**
  * Recording succeeds and answers the account with the opening balance sent: the balance
- * at the end of the date for an existing account, EUR 0.00 at the end of the day before
- * for a new one (ADR-0015). `received` sees each request body and the account's ID.
+ * at the start of the first day, at the end of the day before (ADR-0069). `received` sees each request body and the account's ID.
  */
 export function recordOpeningBalanceHandler(
   baseUrl: string,

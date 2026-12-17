@@ -51,7 +51,7 @@ const accountRows: AccountRow[] = [
     name: 'Joint current account',
     institution: 'Example Bank',
     owners: [],
-    openingBalance: { date: '2026-09-30', amount: '2450.00' },
+    openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
   },
   {
     id: wallet,
@@ -292,19 +292,23 @@ describe('recordMoneyIn', () => {
     })
   })
 
-  /** S-005: "Given an account with an opening balance at 2026-09-30, … dated 2026-09-30 or earlier". */
-  it('says at the date which day the account is tracked after', async () => {
+  /**
+   * S-005: "Given an account with an opening balance at 2026-09-30, … dated 2026-09-30 or
+   * earlier". ADR-0069 decision 6: said as the first day tracked, which the API names.
+   */
+  it('says at the date which day tracking starts', async () => {
     refusing({
       type: '/problems/before-opening-balance',
       title: 'The date is not after the account’s opening balance',
       status: 422,
       opening_balance_date: '2026-09-30',
+      first_day: '2026-10-01',
     })
 
     expect(await recordMoneyIn(client, { ...salary, date: '30.9' }, today)).toEqual({
       kind: 'invalid',
       field: 'date',
-      message: 'Choose a date after 30 Sep 2026, the account’s opening balance.',
+      message: 'Choose 1 Oct 2026 or later, when tracking starts.',
     })
   })
 
@@ -580,20 +584,21 @@ describe('recordFlow', () => {
     })
   })
 
-  /** ADR-0065, decision 6: the whole period is after the opening balance. */
-  it('says at the date which day a period must start after', async () => {
+  /** ADR-0065, decision 6; ADR-0069, decision 6: the whole period is tracked. */
+  it('says at the date which day a period can start on', async () => {
     refusing({
       type: '/problems/before-opening-balance',
       title: 'The date is not after the account’s opening balance',
       status: 422,
       opening_balance_date: '2026-09-30',
+      first_day: '2026-10-01',
     })
     expect(
       await recordFlow(client, 'money_out', { ...aMonthOfGroceries, date: 'sep to oct' }, today),
     ).toEqual({
       kind: 'invalid',
       field: 'date',
-      message: 'Start the period after 30 Sep 2026, the account’s opening balance.',
+      message: 'Start the period on 1 Oct 2026 or later, when tracking starts.',
     })
   })
 

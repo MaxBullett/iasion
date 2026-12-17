@@ -1,5 +1,5 @@
 // Loading and registering accounts, and recording their opening balances, against a
-// mocked API (S-003, S-004, ADR-0015, ADR-0019, ADR-0023, ADR-0027, ADR-0030, ADR-0055,
+// mocked API (S-003, S-004, ADR-0015, ADR-0069, ADR-0019, ADR-0023, ADR-0027, ADR-0030, ADR-0055,
 // ADR-0056). The rules are the backend's; this only turns the form into a request and
 // the answers into what the accounts section shows.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -76,7 +76,7 @@ describe('loadAccounts', () => {
             { id: alex, name: 'Alex', share: { numerator: 1, denominator: 2 } },
             { id: sam, name: 'Sam', share: { numerator: 1, denominator: 2 } },
           ],
-          openingBalance: { date: '2026-09-30', amount: '2450.00' },
+          openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
         },
         {
           id: householdAccounts[1]!.id,
@@ -329,25 +329,23 @@ describe('registerAccount with a starting point', () => {
       ?.opening_balance
 
   /**
-   * S-004: "Given I register an account and start tracking it from a balance …, then the
-   * account and its opening balance are recorded together." One request: the starting
-   * point goes with the account, in the shape of recording it later.
+   * S-004: "Given I register an account and start tracking it from a day, then the
+   * account and its opening balance are recorded together." One request: the first day
+   * and the balance at its start go with the account, in the shape of recording them
+   * later (ADR-0069, decision 5).
    */
-  it('sends a balance at the end of a date with the account', async () => {
-    expect(
-      await bodySent({ startingPoint: 'existing', date: '2026-09-30', balance: '2,450.00' }),
-    ).toEqual({
-      starting_point: 'existing_account',
-      date: '2026-09-30',
+  it('sends the first day and the balance at its start with the account', async () => {
+    expect(await bodySent({ firstDay: '2026-10-01', balance: '2,450.00' })).toEqual({
+      first_day: '2026-10-01',
       balance: { amount: '2450.00', unit: 'EUR' },
     })
   })
 
-  /** S-004: "… start tracking it from its opening day …" */
-  it('sends the opening day with the account', async () => {
-    expect(await bodySent({ startingPoint: 'new', openedOn: '2026-10-15' })).toEqual({
-      starting_point: 'new_account',
-      opened_on: '2026-10-15',
+  /** S-004: a new account, from the day it opened at EUR 0.00. */
+  it('sends a new account as its first day at EUR 0.00', async () => {
+    expect(await bodySent({ firstDay: '2026-10-15', balance: '0.00' })).toEqual({
+      first_day: '2026-10-15',
+      balance: { amount: '0.00', unit: 'EUR' },
     })
   })
 
@@ -377,7 +375,7 @@ describe('registerAccount with a starting point', () => {
   it('asks for a balance it can read without asking the API', async () => {
     const unreadable: RegisterAccountForm = {
       ...joint,
-      startTracking: { startingPoint: 'existing', date: '2026-09-30', balance: '12,50' },
+      startTracking: { firstDay: '2026-10-01', balance: '12,50' },
     }
 
     expect(await sent(unreadable)).toEqual([])
@@ -394,11 +392,15 @@ describe('registerAccount with a starting point', () => {
 
     const result = await registerAccount(client, {
       ...joint,
-      startTracking: { startingPoint: 'existing', date: '2026-09-30', balance: '2450.00' },
+      startTracking: { firstDay: '2026-10-01', balance: '2450.00' },
     })
 
     if (result.kind !== 'registered') throw new Error('not registered')
-    expect(result.account.openingBalance).toEqual({ date: '2026-09-30', amount: '2450.00' })
+    expect(result.account.openingBalance).toEqual({
+      date: '2026-09-30',
+      firstDay: '2026-10-01',
+      amount: '2450.00',
+    })
   })
 
   /**
@@ -409,11 +411,7 @@ describe('registerAccount with a starting point', () => {
   it('points a rejected starting point at its field', async () => {
     const fromBalance: RegisterAccountForm = {
       ...joint,
-      startTracking: { startingPoint: 'existing', date: '2026-11-30', balance: '0.001' },
-    }
-    const fromOpeningDay: RegisterAccountForm = {
-      ...joint,
-      startTracking: { startingPoint: 'new', openedOn: '2026-12-01' },
+      startTracking: { firstDay: '2026-11-30', balance: '0.001' },
     }
     const cases: [Problem, RegisterAccountForm, unknown][] = [
       [
@@ -442,17 +440,7 @@ describe('registerAccount with a starting point', () => {
           today: '2026-11-29',
         },
         fromBalance,
-        { kind: 'invalid', field: 'date', message: 'Choose today or an earlier date.' },
-      ],
-      [
-        {
-          type: '/problems/after-today',
-          title: 'The date is after today',
-          status: 422,
-          today: '2026-11-29',
-        },
-        fromOpeningDay,
-        { kind: 'invalid', field: 'openedOn', message: 'Choose today or an earlier date.' },
+        { kind: 'invalid', field: 'firstDay', message: 'Choose today or an earlier day.' },
       ],
     ]
     for (const [problem, form, expected] of cases) {
@@ -473,91 +461,75 @@ const walletRow: AccountRow = {
   openingBalance: null,
 }
 
-const withOpeningBalance = (date: string, amount: string): AccountRow => ({
+/** An opening balance at the end of `date`, tracked from `firstDay`, the day after. */
+const withOpeningBalance = (date: string, firstDay: string, amount: string): AccountRow => ({
   ...walletRow,
-  openingBalance: { date, amount },
+  openingBalance: { date, firstDay, amount },
 })
 
 describe('startTracking', () => {
   // Tuesday 15 December 2026, the household's today.
   const today = '2026-12-15'
   const entry = (fields: Partial<StartTrackingEntry>): StartTrackingEntry => ({
-    answer: 'balance',
+    answer: 'from-day',
+    firstDay: '',
     balance: '2,450.00',
-    date: '',
-    openedOn: '',
     ...fields,
   })
 
   /**
-   * ADR-0057 decision 1: the dates are typed into date fields and read with the
-   * grammar; the form sends the date read, `YYYY-MM-DD`.
+   * ADR-0057 decision 1, ADR-0069 decision 2: the first day is typed into a date field
+   * and read with the grammar; the form sends the day read, `YYYY-MM-DD`, with the
+   * balance as typed.
    */
-  it('sends the date a balance holds at as it was read', () => {
-    expect(startTracking(entry({ date: '30.9.2025' }), today)).toEqual({
-      startingPoint: 'existing',
-      date: '2025-09-30',
+  it('sends the first day as it was read, with the balance', () => {
+    expect(startTracking(entry({ firstDay: '1.10.2026' }), today)).toEqual({
+      firstDay: '2026-10-01',
       balance: '2,450.00',
     })
-    expect(startTracking(entry({ date: 'Tue 15 Dec 2026' }), today)).toEqual({
-      startingPoint: 'existing',
-      date: '2026-12-15',
+    expect(startTracking(entry({ firstDay: 'Tue 15 Dec 2026' }), today)).toEqual({
+      firstDay: '2026-12-15',
       balance: '2,450.00',
     })
   })
 
   /**
-   * ADR-0058 decision 5: an account opens today at the latest, so a day and month
-   * without a year read up to today. "tomorrow" is read, and refused by the API as after
-   * today (components.md, Date field).
+   * ADR-0069 decision 4: tracking starts today at the latest, so a day and month without
+   * a year read up to today. "tomorrow" is read, and refused by the API as after today
+   * (components.md, Date field).
    */
-  it('reads the opening day up to today', () => {
-    const opened = (openedOn: string) =>
-      startTracking(entry({ answer: 'opening-day', openedOn }), today)
-    expect(opened('15.12')).toEqual({ startingPoint: 'new', openedOn: '2026-12-15' })
-    expect(opened('16.12')).toEqual({ startingPoint: 'new', openedOn: '2025-12-16' })
-    expect(opened('tomorrow')).toEqual({ startingPoint: 'new', openedOn: '2026-12-16' })
-  })
-
-  /** The balance's date reads up to today: tomorrow's day and month are last year's. */
-  it('reads the date of a balance up to today', () => {
-    expect(startTracking(entry({ date: '16.12' }), today)).toEqual({
-      startingPoint: 'existing',
-      date: '2025-12-16',
-      balance: '2,450.00',
-    })
+  it('reads the first day up to today', () => {
+    const from = (firstDay: string) => startTracking(entry({ firstDay }), today)
+    expect(from('15.12')).toEqual({ firstDay: '2026-12-15', balance: '2,450.00' })
+    expect(from('16.12')).toEqual({ firstDay: '2025-12-16', balance: '2,450.00' })
+    expect(from('tomorrow')).toEqual({ firstDay: '2026-12-16', balance: '2,450.00' })
   })
 
   /** components.md, Date field: what it cannot read is said at the field, nothing sent. */
-  it('points at the date field it cannot read, with its reason', () => {
-    expect(startTracking(entry({ date: 'xyz' }), today)).toEqual({
+  it('points at the first day it cannot read, with its reason', () => {
+    expect(startTracking(entry({ firstDay: 'xyz' }), today)).toEqual({
       kind: 'invalid',
-      field: 'date',
+      field: 'firstDay',
       message: "Can't read “xyz” as a date. Try 30.9 or 30 Sep.",
     })
-    expect(startTracking(entry({ answer: 'opening-day', openedOn: '31.9.2025' }), today)).toEqual({
+    expect(startTracking(entry({ firstDay: '31.9.2025' }), today)).toEqual({
       kind: 'invalid',
-      field: 'openedOn',
+      field: 'firstDay',
       message: 'September has 30 days.',
     })
   })
 
-  it('asks for a date when the date field is empty', () => {
-    expect(startTracking(entry({ date: '  ' }), today)).toEqual({
+  it('asks for a first day when the date field is empty', () => {
+    expect(startTracking(entry({ firstDay: '  ' }), today)).toEqual({
       kind: 'invalid',
-      field: 'date',
-      message: 'Enter a date.',
-    })
-    expect(startTracking(entry({ answer: 'opening-day' }), today)).toEqual({
-      kind: 'invalid',
-      field: 'openedOn',
+      field: 'firstDay',
       message: 'Enter a date.',
     })
   })
 
-  it('reads no date for "Later" or no answer', () => {
-    expect(startTracking(entry({ answer: 'later', date: 'xyz' }), today)).toBe('later')
-    expect(startTracking(entry({ answer: null, date: 'xyz' }), today)).toBeNull()
+  it('reads no first day for "Later" or no answer', () => {
+    expect(startTracking(entry({ answer: 'later', firstDay: 'xyz' }), today)).toBe('later')
+    expect(startTracking(entry({ answer: null, firstDay: 'xyz' }), today)).toBeNull()
   })
 })
 
@@ -565,16 +537,20 @@ describe('AccountRow.openingBalance', () => {
   /**
    * S-004: "Given an account without an opening balance, when I view the accounts, then
    * it is shown as having no starting point, not as zero": an account without one maps
-   * to `null`, never to an amount.
+   * to `null`, never to an amount. The first day is the API's (ADR-0069, decision 5).
    */
-  it('takes the date and the amount as the API sends them, and none as null', async () => {
+  it('takes the dates and the amount as the API sends them, and none as null', async () => {
     server.use(
       accountsHandler(baseUrl, [
         householdAccounts[0]!,
         householdAccounts[1]!,
         {
           ...householdAccounts[1]!,
-          opening_balance: { date: '2026-10-14', balance: { amount: '-120.50', unit: 'EUR' } },
+          opening_balance: {
+            date: '2026-10-14',
+            first_day: '2026-10-15',
+            balance: { amount: '-120.50', unit: 'EUR' },
+          },
         },
       ]),
     )
@@ -582,41 +558,38 @@ describe('AccountRow.openingBalance', () => {
     if (loaded.kind !== 'loaded') throw new Error('not loaded')
 
     expect(loaded.accounts.map((account) => account.openingBalance)).toEqual([
-      { date: '2026-09-30', amount: '2450.00' },
+      { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
       null,
-      { date: '2026-10-14', amount: '-120.50' },
+      { date: '2026-10-14', firstDay: '2026-10-15', amount: '-120.50' },
     ])
   })
 })
 
 describe('openingBalanceText', () => {
   /**
-   * S-004: "when I record an opening balance of EUR 2,450.00 for the end of 2026-09-30"
-   * (docs/design/README.md: two decimals, grouped thousands; dates "30 Sep 2026").
+   * ADR-0069 decision 6: "Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00"
+   * (docs/design/README.md: two decimals, grouped thousands).
    */
-  it('names the amount and the end of the day it holds at', () => {
-    expect(openingBalanceText(withOpeningBalance('2026-09-30', '2450.00'))).toBe(
-      'Opening balance EUR 2,450.00 at the end of 30 Sep 2026',
+  it('names the first day and the balance at its start', () => {
+    expect(openingBalanceText(withOpeningBalance('2026-09-30', '2026-10-01', '2450.00'))).toBe(
+      'Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00',
     )
   })
 
-  /**
-   * S-004: "Given a new account opened on 2026-10-15, ... then an opening balance of
-   * EUR 0.00 is recorded for the end of 2026-10-14 (ADR-0015)."
-   */
+  /** S-004: a new account, tracked from the day it opened at EUR 0.00. */
   it('shows a zero balance as an amount', () => {
-    expect(openingBalanceText(withOpeningBalance('2026-10-14', '0.00'))).toBe(
-      'Opening balance EUR 0.00 at the end of 14 Oct 2026',
+    expect(openingBalanceText(withOpeningBalance('2026-10-14', '2026-10-15', '0.00'))).toBe(
+      'Tracked from Thu 15 Oct 2026, starting at EUR 0.00',
     )
   })
 
   /** ADR-0030: a negative opening balance is allowed, shown with a minus sign. */
   it('shows a negative balance with a minus sign, grouped as any other', () => {
-    expect(openingBalanceText(withOpeningBalance('2026-09-30', '-120.50'))).toBe(
-      'Opening balance EUR -120.50 at the end of 30 Sep 2026',
+    expect(openingBalanceText(withOpeningBalance('2026-09-30', '2026-10-01', '-120.50'))).toBe(
+      'Tracked from Thu 1 Oct 2026, starting at EUR -120.50',
     )
-    expect(openingBalanceText(withOpeningBalance('2026-09-30', '-2450.00'))).toBe(
-      'Opening balance EUR -2,450.00 at the end of 30 Sep 2026',
+    expect(openingBalanceText(withOpeningBalance('2026-09-30', '2026-10-01', '-2450.00'))).toBe(
+      'Tracked from Thu 1 Oct 2026, starting at EUR -2,450.00',
     )
   })
 
@@ -625,12 +598,12 @@ describe('openingBalanceText', () => {
    * more digits than a floating-point number holds; grouping must not round it.
    */
   it('groups every thousand of a large balance without rounding it', () => {
-    expect(openingBalanceText(withOpeningBalance('2026-09-30', '1234567.89'))).toBe(
-      'Opening balance EUR 1,234,567.89 at the end of 30 Sep 2026',
+    expect(openingBalanceText(withOpeningBalance('2026-09-30', '2026-10-01', '1234567.89'))).toBe(
+      'Tracked from Thu 1 Oct 2026, starting at EUR 1,234,567.89',
     )
-    expect(openingBalanceText(withOpeningBalance('2026-09-30', '999999999999999999.99'))).toBe(
-      'Opening balance EUR 999,999,999,999,999,999.99 at the end of 30 Sep 2026',
-    )
+    expect(
+      openingBalanceText(withOpeningBalance('2026-09-30', '2026-10-01', '999999999999999999.99')),
+    ).toBe('Tracked from Thu 1 Oct 2026, starting at EUR 999,999,999,999,999,999.99')
   })
 
   /**
@@ -645,11 +618,11 @@ describe('openingBalanceText', () => {
 describe('recordOpeningBalance', () => {
   type Form = Parameters<typeof recordOpeningBalance>[2]
 
-  /** Alex's cash wallet held EUR 2,450.00 at the end of 2026-09-30. */
-  const existing: Form = { startingPoint: 'existing', date: '2026-09-30', balance: '2450.00' }
+  /** Alex's cash wallet held EUR 2,450.00 at the start of 2026-10-01. */
+  const existing: Form = { firstDay: '2026-10-01', balance: '2450.00' }
 
-  /** Alex's cash wallet is new, opened on 2026-10-15. */
-  const opened: Form = { startingPoint: 'new', openedOn: '2026-10-15' }
+  /** Alex's cash wallet is new, opened on 2026-10-15: EUR 0.00 at its start. */
+  const opened: Form = { firstDay: '2026-10-15', balance: '0.00' }
 
   async function sentFor(form: Form): Promise<{ body: unknown; account: string }[]> {
     const received: { body: unknown; account: string }[] = []
@@ -665,30 +638,17 @@ describe('recordOpeningBalance', () => {
       ?.balance
 
   /**
-   * S-004: "when I record an opening balance of EUR 2,450.00 for the end of 2026-09-30"
-   * (ADR-0036 decisions 6 and 12: the account in the path, the amount as a decimal
-   * string, dates as YYYY-MM-DD).
+   * S-004: "Given an account holding EUR 2,450.00 at the start of 2026-10-01, when I
+   * start tracking it from that day …" (ADR-0069 decision 5; ADR-0036 decisions 6 and 12:
+   * the account in the path, the amount as a decimal string, dates as YYYY-MM-DD). The
+   * day before is the backend's.
    */
-  it('sends an existing account’s balance and date for the account', async () => {
+  it('sends the first day and the balance at its start for the account', async () => {
     expect(await sentFor(existing)).toEqual([
       {
         account: wallet,
-        body: {
-          starting_point: 'existing_account',
-          date: '2026-09-30',
-          balance: { amount: '2450.00', unit: 'EUR' },
-        },
+        body: { first_day: '2026-10-01', balance: { amount: '2450.00', unit: 'EUR' } },
       },
-    ])
-  })
-
-  /**
-   * S-004: "Given a new account opened on 2026-10-15, when I record its starting point as
-   * 'new account' ..." The day before and the zero balance are the backend's (ADR-0015).
-   */
-  it('sends a new account’s opening day alone', async () => {
-    expect(await sentFor(opened)).toEqual([
-      { account: wallet, body: { starting_point: 'new_account', opened_on: '2026-10-15' } },
     ])
   })
 
@@ -718,13 +678,14 @@ describe('recordOpeningBalance', () => {
 
     expect(await recordOpeningBalance(client, wallet, existing)).toEqual({
       kind: 'recorded',
-      account: withOpeningBalance('2026-09-30', '2450.00'),
+      account: withOpeningBalance('2026-09-30', '2026-10-01', '2450.00'),
     })
   })
 
   /**
-   * S-004: "... then an opening balance of EUR 0.00 is recorded for the end of
-   * 2026-10-14 (ADR-0015)."
+   * S-004: "Given a new account opened on 2026-10-15, when I start tracking it from that
+   * day with a balance of EUR 0.00 at its start, then an opening balance of EUR 0.00 is
+   * recorded for the end of 2026-10-14."
    */
   it('returns a new account with a zero balance at the end of the day before', async () => {
     server.use(recordOpeningBalanceHandler(baseUrl))
@@ -733,11 +694,11 @@ describe('recordOpeningBalance', () => {
 
     expect(result).toEqual({
       kind: 'recorded',
-      account: withOpeningBalance('2026-10-14', '0.00'),
+      account: withOpeningBalance('2026-10-14', '2026-10-15', '0.00'),
     })
     if (result.kind !== 'recorded') throw new Error('not recorded')
     expect(openingBalanceText(result.account)).toBe(
-      'Opening balance EUR 0.00 at the end of 14 Oct 2026',
+      'Tracked from Thu 15 Oct 2026, starting at EUR 0.00',
     )
   })
 
@@ -811,11 +772,8 @@ describe('recordOpeningBalance', () => {
     ).toEqual({ kind: 'invalid', field: 'balance', message: 'The balance is too large.' })
   })
 
-  /**
-   * ADR-0030 decision 2: the date is not after today in the household's time zone, and
-   * an account opens today at the latest (ADR-0058, decision 5).
-   */
-  it('points a date after today at the field the member entered it in', async () => {
+  /** ADR-0069 decision 4: tracking starts today at the latest, whatever the balance. */
+  it('points a first day after today at the first day field', async () => {
     server.use(
       recordOpeningBalanceProblemHandler(baseUrl, {
         type: '/problems/after-today',
@@ -824,20 +782,16 @@ describe('recordOpeningBalance', () => {
         today: '2026-11-29',
       }),
     )
-    expect(await recordOpeningBalance(client, wallet, { ...existing, date: '2026-11-30' })).toEqual(
-      {
+    for (const form of [
+      { ...existing, firstDay: '2026-11-30' },
+      { ...opened, firstDay: '2026-12-01' },
+    ]) {
+      expect(await recordOpeningBalance(client, wallet, form)).toEqual({
         kind: 'invalid',
-        field: 'date',
-        message: 'Choose today or an earlier date.',
-      },
-    )
-    expect(
-      await recordOpeningBalance(client, wallet, { startingPoint: 'new', openedOn: '2026-12-01' }),
-    ).toEqual({
-      kind: 'invalid',
-      field: 'openedOn',
-      message: 'Choose today or an earlier date.',
-    })
+        field: 'firstDay',
+        message: 'Choose today or an earlier day.',
+      })
+    }
   })
 
   /**

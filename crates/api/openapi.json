@@ -154,7 +154,7 @@
             }
           },
           "400": {
-            "description": "Not an opening balance, e.g. a date that is not `YYYY-MM-DD` or an amount that is not a decimal string (`invalid-body`)",
+            "description": "Not an opening balance, e.g. a first day that is not `YYYY-MM-DD` or an amount that is not a decimal string (`invalid-body`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -184,7 +184,7 @@
             }
           },
           "422": {
-            "description": "An implicit account (`implicit-account`); a date after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "An implicit account (`implicit-account`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -591,7 +591,7 @@
             }
           },
           "422": {
-            "description": "An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -689,9 +689,10 @@
       },
       "AccountOpeningBalance": {
         "type": "object",
-        "description": "An account's positions at the end of `date`, taken as given (S-004, ADR-0014).",
+        "description": "An account's positions at the end of `date`, taken as given (S-004, ADR-0014): the\nbalance at the start of `first_day`, the day after, from which the account is\ntracked (ADR-0069).",
         "required": [
           "date",
+          "first_day",
           "balance"
         ],
         "properties": {
@@ -699,6 +700,10 @@
             "$ref": "#/components/schemas/Money"
           },
           "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "first_day": {
             "type": "string",
             "format": "date"
           }
@@ -1058,53 +1063,21 @@
         }
       },
       "NewOpeningBalance": {
-        "oneOf": [
-          {
-            "type": "object",
-            "description": "The account's balance at the end of `date`.",
-            "required": [
-              "date",
-              "balance",
-              "starting_point"
-            ],
-            "properties": {
-              "balance": {
-                "$ref": "#/components/schemas/Money"
-              },
-              "date": {
-                "type": "string",
-                "format": "date"
-              },
-              "starting_point": {
-                "type": "string",
-                "enum": [
-                  "existing_account"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "description": "A new account, opened on `opened_on`: 0.00 at the end of the day before. It opens\ntoday at the latest (ADR-0058).",
-            "required": [
-              "opened_on",
-              "starting_point"
-            ],
-            "properties": {
-              "opened_on": {
-                "type": "string",
-                "format": "date"
-              },
-              "starting_point": {
-                "type": "string",
-                "enum": [
-                  "new_account"
-                ]
-              }
-            }
-          }
+        "type": "object",
+        "description": "Recording an opening balance (S-004): \"From a day\" (ADR-0069), tracked from\n`first_day` with `balance` at its start, 0.00 for a new account. It is recorded as\nthe balance at the end of the day before. The first day is today at the latest.",
+        "required": [
+          "first_day",
+          "balance"
         ],
-        "description": "Recording an opening balance (S-004): one of the two options of the entry form\n(ADR-0015, decision 2)."
+        "properties": {
+          "balance": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "first_day": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "NewOwner": {
         "type": "object",
@@ -1203,6 +1176,14 @@
               "type": "string"
             },
             "description": "`same-name` for an account: the accounts that have the name (ADR-0055)."
+          },
+          "first_day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "For `before-opening-balance`: the first day the account is tracked, the day after\n`opening_balance_date`, `YYYY-MM-DD` (ADR-0069, decision 5)."
           },
           "opening_balance": {
             "type": [

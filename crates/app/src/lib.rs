@@ -210,15 +210,13 @@ pub struct RecordOpeningBalance {
     pub starting_point: StartingPoint,
 }
 
-/// The two options of the entry form; the Ledger sees an opening balance either way
-/// (ADR-0015, decision 2).
+/// "From a day" (ADR-0069): tracked from `first_day`, with `balance` at its start, 0.00
+/// for a new account. The Ledger sees an opening balance at the end of the day before
+/// (ADR-0014). The first day is today at the latest, whatever the balance. In EUR in R1.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StartingPoint {
-    /// "Existing account": its balance at the end of `date` (ADR-0014). In EUR in R1.
-    ExistingAccount { date: Date, balance: Decimal },
-    /// "New account, opened on `opened_on`": 0.00 at the end of the day before. It opens
-    /// today at the latest (ADR-0058, decision 5).
-    NewAccount { opened_on: Date },
+pub struct StartingPoint {
+    pub first_day: Date,
+    pub balance: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1287,14 +1285,13 @@ fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
     RegisterCounterpartyError::Unavailable
 }
 
-/// The opening balance a starting point gives (ADR-0015, decision 2): the balance at the
-/// end of the date, or 0.00 at the end of the day before a new account opened.
+/// The opening balance a starting point gives (ADR-0069, decision 3): its balance at
+/// the end of the day before the first day.
 struct Opening {
-    /// The date as entered, which is not after today (ADR-0030, decision 2): the
-    /// balance's date, or the day the account opened (ADR-0058, decision 5).
+    /// The first day as entered, which is not after today (ADR-0069, decision 4).
     entered: Date,
-    /// The opening balance's date. `None` for an account opened on the first civil date:
-    /// no day before it can be dated.
+    /// The opening balance's date. `None` for a first day on the first civil date: no
+    /// day before it can be dated.
     date: Option<Date>,
     balance: Money,
 }
@@ -1307,18 +1304,11 @@ impl Opening {
 }
 
 fn opening_of(starting_point: StartingPoint) -> Result<Opening, MoneyError> {
-    match starting_point {
-        StartingPoint::ExistingAccount { date, balance } => Ok(Opening {
-            entered: date,
-            date: Some(date),
-            balance: Money::eur(balance)?,
-        }),
-        StartingPoint::NewAccount { opened_on } => Ok(Opening {
-            entered: opened_on,
-            date: opened_on.yesterday().ok(),
-            balance: Money::zero(Unit::Eur),
-        }),
-    }
+    Ok(Opening {
+        entered: starting_point.first_day,
+        date: starting_point.first_day.yesterday().ok(),
+        balance: Money::eur(starting_point.balance)?,
+    })
 }
 
 /// Writes `account`'s opening balance: a checkpoint, and a transaction of two flows

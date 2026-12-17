@@ -74,8 +74,7 @@ async function registerHousehold(request: APIRequestContext) {
 /** S-005's precondition: the joint account's opening balance at the end of 2026-09-30. */
 async function trackJoint(request: APIRequestContext) {
   await create(request, `/api/accounts/${accountIds.joint}/opening-balance`, {
-    starting_point: 'existing_account',
-    date: '2026-09-30',
+    first_day: '2026-10-01',
     balance: { amount: '2450.00', unit: 'EUR' },
   })
 }
@@ -434,7 +433,7 @@ test('refuses a date on or before the opening balance at the date', async ({ pag
 
   await expect(dateField(page)).toHaveAttribute('aria-invalid', 'true')
   await expect(
-    form(page).getByText('Choose a date after 30 Sep 2026, the account’s opening balance.'),
+    form(page).getByText('Choose 1 Oct 2026 or later, when tracking starts.'),
   ).toBeVisible()
 })
 
@@ -617,8 +616,7 @@ test('chooses nothing after recording spending', async ({ page, request }) => {
  */
 test('records spending of more than the account holds', async ({ page, request }) => {
   await create(request, `/api/accounts/${accountIds.wallet}/opening-balance`, {
-    starting_point: 'existing_account',
-    date: '2026-09-30',
+    first_day: '2026-10-01',
     balance: { amount: '20.00', unit: 'EUR' },
   })
   await page.goto('/')

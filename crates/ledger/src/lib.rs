@@ -233,6 +233,15 @@ pub struct OpeningBalance {
     pub version: Version,
 }
 
+impl OpeningBalance {
+    /// The first day tracked: the day after the opening balance's date, whose balance it
+    /// is at the end of (ADR-0014, ADR-0069). The last civil date has no day after it,
+    /// and no opening balance is dated after today, so it is never that day.
+    pub fn first_day(&self) -> Date {
+        self.date.tomorrow().unwrap_or(self.date)
+    }
+}
+
 /// Why flows are no transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FlowsError {

@@ -257,7 +257,7 @@ impl From<RecordedTransaction> for Transaction {
                 (`not-a-counterparty`, in `parties`); an account without an opening balance \
                 (`not-tracked`); an interval that ends before it starts \
                 (`ends-before-it-starts`); a date or an interval's first day on or before \
-                it (`before-opening-balance`, naming `opening_balance_date`); a date or an \
+                it (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an \
                 interval's last day after today (`after-today`, naming `today`); an \
                 amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) \
                 or of 10^18 or more (`amount-out-of-range`)"),
@@ -330,7 +330,10 @@ fn transaction_problem(
             "The account has no opening balance",
         ),
         RecordTransactionError::BeforeOpeningBalance { opening_balance } => {
-            problem::before_opening_balance(opening_balance.to_string())
+            // The day after the opening balance's date; no opening balance is dated on
+            // the last civil date, as none is after today.
+            let first_day = opening_balance.tomorrow().unwrap_or(opening_balance);
+            problem::before_opening_balance(opening_balance.to_string(), first_day.to_string())
         }
         RecordTransactionError::AfterToday { today } => problem::after_today(today.to_string()),
         RecordTransactionError::EndsBeforeItStarts => unprocessable(
