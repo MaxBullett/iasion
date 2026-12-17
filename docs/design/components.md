@@ -66,7 +66,8 @@ Use:
   and what is needed; `aria-invalid="true"`.
 - Warned: the warning icon and a message; saving stays possible.
 - Noted: the info icon and a message.
-- Help text only when the label alone leaves a real question.
+- Help text only when the label alone leaves a real question, in the message line
+  while there is no message ("0.00 for a new account", ADR-0069), `ink-2`.
 
 Provide:
 
