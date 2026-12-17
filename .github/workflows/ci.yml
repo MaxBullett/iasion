@@ -253,8 +253,8 @@ jobs:
           done
       - name: End-to-end tests
         # Builds the app, migrates the template, and gives each test a copy of it and
-        # an `iasion serve` of its own (ADR-0047).
-        run: cargo xtask e2e
+        # an `iasion serve` of its own (ADR-0047), in every project (ADR-0070).
+        run: cargo xtask e2e --all
       - name: Keep the traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

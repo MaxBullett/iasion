@@ -1,6 +1,7 @@
 // Each end-to-end test gets an instance of its own (ADR-0047): a copy of the migrated
 // template database and an `iasion serve` on free ports, started before the test and
-// stopped after it. `cargo xtask e2e` builds the binary and migrates the template, and
+// stopped after it. A test that passes drops its database; one that fails keeps it for
+// inspection (ADR-0070). `cargo xtask e2e` builds the binary and migrates the template, and
 // passes both in through IASION_E2E_SERVER and IASION_E2E_TEMPLATE.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
@@ -98,6 +99,27 @@ function createDatabase(name: string) {
 }
 
 /**
+ * Drops a test's database without waiting for it: the worker goes on to its next test.
+ * `WITH (FORCE)` ends the stopped server's connections. A drop cut short when the run
+ * ends leaves a database the next run drops (ADR-0047, decision 2).
+ */
+function dropDatabase(name: string) {
+  const psql = spawn(
+    'psql',
+    [
+      '--quiet',
+      '--no-psqlrc',
+      '--dbname',
+      withDatabase(setting('DATABASE_URL'), 'postgres'),
+      '--command',
+      `DROP DATABASE IF EXISTS ${name} WITH (FORCE);`,
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  )
+  psql.unref()
+}
+
+/**
  * Starts `iasion serve` on the test's database. A free port can be taken by another
  * worker between finding it and the server binding it, so a server that exits before
  * it answers is started again on other ports.
@@ -145,6 +167,7 @@ export const test = base.extend<{ baseURL: string }>({
       currentOrigin = undefined
       server.kill('SIGTERM')
     }
+    if (info.status === info.expectedStatus) dropDatabase(database)
   },
 })
 

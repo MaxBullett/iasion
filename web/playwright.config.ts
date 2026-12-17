@@ -1,7 +1,8 @@
 // End-to-end tests against the built backend serving the built frontend (ADR-0043,
 // decision 10): Chromium and Firefox, each at desktop width and at 360 px. Each test
 // gets an instance of its own from the fixture in e2e/instance.ts (ADR-0047); run them
-// with `cargo xtask e2e`.
+// with `cargo xtask e2e`, which runs the Chromium projects unless told `--all`
+// (ADR-0070).
 import { defineConfig, devices } from '@playwright/test'
 import { devToken } from './devToken.ts'
 
