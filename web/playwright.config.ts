@@ -10,6 +10,9 @@ const phone = { width: 360, height: 740 }
 
 export default defineConfig({
   testDir: 'e2e',
+  // Every test has an instance of its own and depends on no other (ADR-0047), so tests
+  // of one file run in parallel too, and CI's shards split by test, not by file.
+  fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
