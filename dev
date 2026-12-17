@@ -23,7 +23,7 @@ Usage: ./dev <command>
   token [--email <e>] A dev Access token (cargo xtask dev-token).
   check               cargo xtask check
   test                cargo xtask test
-  e2e [args]          The Playwright tests, each on a fresh instance of its own.
+  e2e [--all] [args]  The Playwright tests in Chromium, or with --all in Firefox too.
   x <args>            Any cargo xtask command, e.g. ./dev x openapi
   sh [args]           A shell in the workspace, or bash with these arguments.
 USAGE

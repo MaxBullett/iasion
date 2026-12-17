@@ -181,6 +181,8 @@ test('chooses owners with the keyboard and removes the last with Backspace', asy
   await owners(page).focus()
   await page.keyboard.press('ArrowDown')
   await expect(owners(page)).toHaveAttribute('aria-expanded', 'true')
+  // The members arrive after the page: until they do, the only option is "New member…".
+  await expect(options(page)).toHaveText(['Alex', 'Sam', 'New member…'])
   await page.keyboard.press('Enter')
   await expect(chosen(page, 'Alex')).toBeVisible()
   await page.keyboard.type('sa')
