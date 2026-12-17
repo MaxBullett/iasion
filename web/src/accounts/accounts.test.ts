@@ -76,7 +76,7 @@ describe('loadAccounts', () => {
             { id: alex, name: 'Alex', share: { numerator: 1, denominator: 2 } },
             { id: sam, name: 'Sam', share: { numerator: 1, denominator: 2 } },
           ],
-          openingBalance: { date: '2026-09-30', amount: '2450.00' },
+          openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
         },
         {
           id: householdAccounts[1]!.id,

@@ -51,7 +51,7 @@ const accountRows: AccountRow[] = [
     name: 'Joint current account',
     institution: 'Example Bank',
     owners: [],
-    openingBalance: { date: '2026-09-30', amount: '2450.00' },
+    openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
   },
   {
     id: wallet,
