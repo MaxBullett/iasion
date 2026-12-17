@@ -4,6 +4,7 @@
 - Date: 2026-11-15
 - Refines: ADR-0010, ADR-0011
 - Refined by: ADR-0017, ADR-0025, ADR-0056, ADR-0058
+- Superseded in part by: ADR-0069 (decision 2)
 - Resolves: OQ-027, except accounts registered for parties outside the boundary
 
 ## Context

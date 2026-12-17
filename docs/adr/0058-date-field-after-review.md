@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-15
 - Refines: ADR-0015, ADR-0057
-- Refined by: ADR-0064
+- Refined by: ADR-0064, ADR-0069
 - Superseded in part by: ADR-0066 (decision 4)
 
 ## Context

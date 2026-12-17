@@ -22,7 +22,7 @@ supersedes the old one and update the old one's status.
 | [0012](0012-between-members-line.md) | Transfers between members appear on a separate line in member views | Accepted |
 | [0013](0013-signed-flows-on-accounts.md) | Flows are signed and one-sided, and every flow is on an account | Accepted |
 | [0014](0014-end-of-day-positions-and-occurred-at.md) | Positions are end-of-day, and a transaction may carry an occurred-at time | Accepted |
-| [0015](0015-life-of-an-opening-balance.md) | An opening balance is one fact, comes first, and corrections never invalidate independent facts | Accepted |
+| [0015](0015-life-of-an-opening-balance.md) | An opening balance is one fact, comes first, and corrections never invalidate independent facts | Accepted, decision 2 superseded by ADR-0069 |
 | [0016](0016-purposes-on-counterparty-flows.md) | A purpose attaches to a counterparty-side flow, and flows keep their identity across versions | Accepted |
 | [0017](0017-ending-assignments-and-limits-of-corrections.md) | Purpose assignments end without blocking, and a correction may change anything but identity | Accepted |
 | [0018](0018-member-attribution-of-in-and-out.md) | In and out are attributed to whose money paid and whose account received | Accepted |
@@ -76,3 +76,4 @@ supersedes the old one and update the old one's status.
 | [0066](0066-one-calendar-on-every-device.md) | The date field's own calendar on every device, naming the step and opening on what the field holds | Accepted |
 | [0067](0067-say-it-where-the-eye-is.md) | Hints, messages and follow-up actions appear where the person is looking | Accepted |
 | [0068](0068-calendar-says-it-in-its-top-row.md) | The calendar's top row names the step, says how to keep one day, and holds Today | Accepted |
+| [0069](0069-start-tracking-from-a-day.md) | An account's tracking starts from a day, with the balance at its start | Accepted |
