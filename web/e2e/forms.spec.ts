@@ -69,11 +69,15 @@ async function steps(form: Locator, labels: string[]): Promise<number[]> {
   return tops.slice(1).map((top, index) => Math.round(top - tops[index]!))
 }
 
-/** ADR-0062, decisions 1 and 4: the date field is spaced like every other control. */
+/**
+ * ADR-0062, decisions 1 and 4: the date field is spaced like every other control. From
+ * Account on: the toggle above it stacks its options at phone width, so the step from
+ * it is taller by its control, not its spacing.
+ */
 test('spaces the controls of the flow form evenly', async ({ page }) => {
   await open(page)
 
-  const between = await steps(flowForm(page), ['Account', 'From', 'Date', 'Amount', 'Note'])
+  const between = await steps(flowForm(page), ['Account', 'Counterparty', 'When', 'Amount', 'Note'])
 
   expect(new Set(between).size, `steps ${between.join(', ')}`).toBe(1)
 })
@@ -95,9 +99,9 @@ test('spaces the controls of the account form evenly', async ({ page }) => {
 /** ADR-0062, decision 4: the same spacing in a dialog as on the page. */
 test('spaces the controls of a dialog as on the page', async ({ page }) => {
   await open(page)
-  const [onPage] = await steps(flowForm(page), ['Account', 'From'])
+  const [onPage] = await steps(flowForm(page), ['Account', 'Counterparty'])
 
-  await flowForm(page).getByRole('combobox', { name: 'From' }).click()
+  await flowForm(page).getByRole('combobox', { name: 'Counterparty' }).click()
   await page.getByRole('option', { name: 'New counterparty…' }).click()
   const dialog = page.getByRole('dialog', { name: 'New counterparty' })
   const [inDialog] = await steps(dialog, ['Name', 'Kind'])
@@ -111,7 +115,8 @@ test('moves nothing below a field when a refusal appears at it', async ({ page }
   const form = flowForm(page)
   const before = await labelTop(form, 'Note')
 
-  // Nothing chosen: refused at the first control, Account.
+  // Money in, and nothing else chosen: refused at Account.
+  await form.getByRole('radio', { name: 'Money in' }).check()
   await form.getByRole('button', { name: 'Record', exact: true }).click()
 
   await expect(form.getByText('Choose an account.')).toBeVisible()
@@ -135,7 +140,7 @@ test('keeps the line under a control that says nothing', async ({ page }) => {
   const form = flowForm(page)
 
   const underDate = await spaceBelow(
-    form.getByRole('textbox', { name: 'Date' }),
+    form.getByRole('textbox', { name: 'When' }),
     form.getByText('Amount', { exact: true }),
   )
   const underNote = await spaceBelow(
@@ -151,6 +156,7 @@ test('puts a message nearer its own control than the next', async ({ page }) => 
   await open(page)
   const form = flowForm(page)
 
+  await form.getByRole('radio', { name: 'Money in' }).check()
   await form.getByRole('button', { name: 'Record', exact: true }).click()
   const message = form.getByText('Choose an account.')
   await expect(message).toBeVisible()

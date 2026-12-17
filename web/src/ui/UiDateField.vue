@@ -4,15 +4,20 @@
 // reading shows below; on leaving the field or on Enter the text becomes the reading,
 // so what is saved is what is shown. What cannot be read is said at the field once it
 // is left, and kept as typed. The line below is kept even when empty, as under every
-// control (ADR-0062), so nothing moves under the pointer as the reading comes and goes. A button at its end opens a calendar
-// for the dates near today, or on touch devices the system's date picker; nothing
-// steps the date. Today, the latest date, only decides what a missing year means and
-// which days can be picked: a date after it is still the API's to refuse (ADR-0030).
+// control (ADR-0062), so nothing moves under the pointer as the reading comes and goes.
+// A button at its end opens the field's own calendar, on every device (ADR-0066);
+// nothing steps the date. Today, the latest date, only decides what a missing year means
+// and which days can be picked: a date after it is still the API's to refuse (ADR-0030).
+//
+// An interval field takes a date or a period, and says so in its line. Its button picks
+// a period in two steps, start then end; what the field holds decides the step, and in
+// the end step the button changes its icon only. The calendar says what is missing, not
+// the line under the field it covers (ADR-0064, ADR-0066, ADR-0067).
 import { computed, ref } from 'vue'
 import UiDateCalendar from './UiDateCalendar.vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
-import { dateLabel, readDate, readingText } from './readDate'
+import { dateLabel, intervalLabel, intervalStep, readDate, readingText } from './readDate'
 
 const props = defineProps<{
   id: string
@@ -21,17 +26,29 @@ const props = defineProps<{
   today: string
   /** What the form or the API says about the field; it replaces the field's own. */
   message?: FieldMessage | null
+  /** `interval`: a date or a period (ADR-0057, decision 6; ADR-0064). */
+  mode?: 'date' | 'interval'
 }>()
 
 /** The text as typed, or as read once the field is left. */
 const text = defineModel<string>({ required: true })
 
-const reading = computed(() => readDate(text.value, props.today, 'date', props.today))
+const interval = computed(() => props.mode === 'interval')
+const reading = computed(() =>
+  readDate(text.value, props.today, interval.value ? 'interval' : 'date', props.today),
+)
+/** In an interval field, the step of picking a period (ADR-0064, decision 3). */
+const step = computed(() => (interval.value ? intervalStep(text.value) : null))
+/** In the end step, the start already in the field. */
+const start = computed(() =>
+  step.value === 'end' && reading.value.kind === 'interval' ? reading.value.start : null,
+)
+const hint = 'A date, or a period like “oct”'
 /** Whether the field was left since the last edit: its own rejection shows only then. */
 const left = ref(false)
 const control = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
-const picker = ref<HTMLInputElement | null>(null)
+const inputElement = ref<HTMLInputElement | null>(null)
 
 const calendarId = `${props.id}-calendar`
 const messageId = `${props.id}-message`
@@ -43,50 +60,91 @@ const shown = computed<FieldMessage | null>(() => {
   return left.value && current.kind === 'rejected' ? { level: 'error', text: current.reason } : null
 })
 
-/** The reading below the field, while it differs from what the field shows. */
+/** What the field shows for what it read: a date, a period, or one day of a period. */
+function textFor(current: typeof reading.value): string | null {
+  switch (current.kind) {
+    case 'date':
+      return dateLabel(current.date)
+    case 'interval':
+      return intervalLabel(current.start, current.end)
+    default:
+      return null
+  }
+}
+
+/**
+ * The line below the field: the reading while it differs from what the field shows (in
+ * the end step, the start alone); in an interval field otherwise the hint.
+ */
 const note = computed(() => {
+  if (shown.value) return null
   const current = reading.value
-  if (shown.value || current.kind !== 'date') return null
-  return text.value.trim() === dateLabel(current.date) ? null : readingText(current)
+  const shownAs = textFor(current)
+  if (shownAs !== null && text.value.trim() !== shownAs) {
+    return current.kind === 'interval' && current.start === current.end
+      ? dateLabel(current.start)
+      : readingText(current)
+  }
+  return interval.value ? hint : null
 })
 
-const chosen = computed(() => (reading.value.kind === 'date' ? reading.value.date : null))
+/** The date the field holds, for the calendar. */
+const chosen = computed(() => {
+  const current = reading.value
+  if (current.kind === 'date') return current.date
+  return current.kind === 'interval' && current.start === current.end && !start.value
+    ? current.start
+    : null
+})
 
-/** Leaving the field: the text becomes the date it reads as. */
+/** The period the field holds, marked in the calendar (ADR-0066, decision 4). */
+const period = computed(() => {
+  const current = reading.value
+  return current.kind === 'interval' && current.start !== current.end
+    ? { first: current.start, last: current.end }
+    : null
+})
+
+/**
+ * Leaving the field: the text becomes what it reads as. In the end step it keeps the
+ * start and its joining word, so the step stays (ADR-0064, decision 3).
+ */
 function settle() {
   left.value = true
-  if (chosen.value) text.value = dateLabel(chosen.value)
+  if (start.value) {
+    text.value = `${dateLabel(start.value)} to `
+    return
+  }
+  const shownAs = textFor(reading.value)
+  if (shownAs !== null) text.value = shownAs
 }
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Enter') settle()
 }
 
-function choose(date: string) {
-  text.value = dateLabel(date)
-  left.value = true
-}
-
 /**
- * With a coarse pointer the button opens the system's date picker instead of the
- * calendar (ADR-0058, decision 4): cancelling the click keeps the calendar closed. Where
- * the picker cannot open, the calendar does.
+ * A date picked in the calendar. In an interval field the start step writes it followed
+ * by " to ", with the cursor after it; the end step completes the period, the start
+ * itself keeps that one day, and a day before the start becomes the new start (ADR-0064,
+ * decisions 3 and 5; ADR-0066, decision 3).
  */
-function onOpen(event: MouseEvent) {
-  const input = picker.value
-  if (!input || !window.matchMedia('(pointer: coarse)').matches) return
-  try {
-    input.showPicker()
-    event.preventDefault()
-  } catch {
-    // Not opened, e.g. without the user's gesture: the calendar opens instead.
+function choose(date: string) {
+  left.value = true
+  if (!interval.value) {
+    text.value = dateLabel(date)
+    return
   }
-}
-
-/** A date picked in the system's picker, written into the field as if typed. */
-function onPicked(event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  if (value) choose(value)
+  if (start.value && date >= start.value) {
+    text.value = intervalLabel(start.value, date)
+    return
+  }
+  text.value = `${dateLabel(date)} to `
+  const input = inputElement.value
+  if (input) {
+    const end = text.value.length
+    requestAnimationFrame(() => input.setSelectionRange(end, end))
+  }
 }
 </script>
 
@@ -98,6 +156,7 @@ function onPicked(event: Event) {
         <span ref="control" class="control">
           <input
             :id="id"
+            ref="inputElement"
             v-model="text"
             class="input"
             type="text"
@@ -112,29 +171,15 @@ function onPicked(event: Event) {
         </span>
       </label>
       <span class="opener">
-        <!-- The system's date picker on touch devices opens from this input, hidden
-             behind the button so the picker appears beside it. It is not a field of its
-             own: out of the tab order and of the accessibility tree. -->
-        <!-- eslint-disable-next-line vuejs-accessibility/form-control-has-label -->
-        <input
-          ref="picker"
-          class="picker"
-          type="date"
-          tabindex="-1"
-          aria-hidden="true"
-          :max="today"
-          :value="chosen ?? ''"
-          @change="onPicked"
-          @input="onPicked"
-        />
         <button
           ref="button"
           type="button"
           class="open"
-          aria-label="Choose date"
+          :aria-label="
+            step === 'end' ? 'Choose the end date' : interval ? 'Choose dates' : 'Choose date'
+          "
           aria-haspopup="dialog"
           :popovertarget="calendarId"
-          @click="onOpen"
         >
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
             <rect
@@ -148,6 +193,14 @@ function onPicked(event: Event) {
               stroke-width="1.5"
             />
             <path d="M2.5 7.5h13M6 2v3M12 2v3" stroke="currentColor" stroke-width="1.5" />
+            <!-- The end mark: a bar at the end of the week row, the only change in the end
+                 step (ADR-0066, decision 2). -->
+            <path
+              v-if="step === 'end'"
+              d="M6 11.5h5M11.5 9.5v4"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
           </svg>
         </button>
       </span>
@@ -158,6 +211,9 @@ function onPicked(event: Event) {
       :today="today"
       :latest="today"
       :value="chosen"
+      :period="period"
+      :phase="step"
+      :start="start"
       @choose="choose"
       @closed="button?.focus()"
     />
@@ -220,17 +276,6 @@ function onPicked(event: Event) {
 .opener {
   position: relative;
   flex: none;
-}
-
-.picker {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  pointer-events: none;
 }
 
 .open {

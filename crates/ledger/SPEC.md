@@ -64,23 +64,31 @@ a name that exists, so that confirming the warning never ends in an error that c
 have been fixed first. A new account needs no lock of its own: nobody else knows its ID
 until the transaction commits.
 
-Money in (S-005) is recorded from what the flow form records, never from flows the
-client sends (ADR-0060, ADR-0061): this context builds its two flows, the amount on the
-registered account and its opposite on the counterparty's implicit account
-(`money_in_flows`, ADR-0013), in that order, which their UUIDv7 IDs keep. It is recorded
+Money in (S-005) and money out (S-006) are recorded from what the flow form records,
+never from flows the client sends (ADR-0060, ADR-0061, ADR-0065): this context builds
+the two flows, for money in the amount on the registered account and its opposite on
+the counterparty's implicit account (`money_in_flows`), for money out the other way
+round (`money_out_flows`, ADR-0013), in that order, which their UUIDv7 IDs keep. It is recorded
 under the account's lock (ADR-0051), with the checks in this order: the amount (whole
 cents, below 10^18, then more than zero and without a sign, `check_amount`, ADR-0030,
 ADR-0060), the account (a current registered account, not an implicit one), the
 counterparty (a current party outside the boundary that is not a system party), and
-the date (`check_flow_date`: the account has an opening balance, the date is after it,
-and not after today in the household's time zone, ADR-0014, ADR-0015, ADR-0030). The
+the valid time (`check_valid_time`: an interval does not end before it starts, the
+account has an opening balance, the date or the interval's first day is after it, and
+the date or the interval's last day is not after today in the household's time zone,
+ADR-0014, ADR-0015, ADR-0030, ADR-0065). An interval of one day is recorded as that date
+(ADR-0065, decision 4). The
 transaction and its flows are first versions with one recorded time and the acting
 member (ADR-0028, ADR-0033, decision 10). Writing an opening balance's transaction and
 recording one share the same storage.
 
-A transaction's valid time is stored as a closed interval of dates, one date when both
-ends are the same; a flow counts from the last day (ADR-0009, ADR-0014). The derived
-position of a registered account is unknown (`None`) on a date it is not tracked: without
+A transaction's valid time is a date or, for an aggregate flow, an interval of dates
+whose ends both count (`ValidTime`, ADR-0009). It is stored as a closed interval of
+dates, one date when both ends are the same; a flow counts from the last day (ADR-0009,
+ADR-0014). The derived position is a figure (`position`, ADR-0021): the sum of the flows
+whose last day is on or before its date, approximate when that date is on or after the
+first day and before the last day of an aggregate flow's interval on the account
+(glossary, Approximate (position)). The derived position of a registered account is unknown (`None`) on a date it is not tracked: without
 an opening balance or before its date (ADR-0020). An implicit account is never tracked
 by a view, but its derived position is the sum of its flows, as the suspense balance
 will be (ADR-0056). Which flows count in in and out is `counts_in_in_and_out`: a flow on

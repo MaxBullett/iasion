@@ -270,6 +270,30 @@ export interface components {
             name: string;
             party_kind: components["schemas"]["CounterpartyKindName"];
         };
+        /** @description The fields of money in and money out (ADR-0061, decision 2; ADR-0065, decision 2). */
+        NewFlow: {
+            account: string;
+            amount: components["schemas"]["Money"];
+            counterparty: string;
+            /**
+             * Format: date
+             * @description One day. A request has `date` or `interval`, never both and never neither.
+             */
+            date?: string | null;
+            interval?: components["schemas"]["NewInterval"] | null;
+            /**
+             * @description Optional; stored trimmed, and one that is empty after trimming is none
+             *     (decision 7).
+             */
+            note?: string | null;
+        };
+        /** @description An interval of civil dates, `YYYY-MM-DD`, both ends counting (ADR-0065, decision 3). */
+        NewInterval: {
+            /** Format: date */
+            first: string;
+            /** Format: date */
+            last: string;
+        };
         /** @description Adding a member (S-001). */
         NewMember: {
             /** @description Add the member although a party with the same name exists (ADR-0048). */
@@ -299,24 +323,16 @@ export interface components {
             share: components["schemas"]["Share"];
         };
         /**
-         * @description What the flow form records (ADR-0061, decision 1). `money_out` comes with S-006 and
-         *     `transfer` with S-007. The client sends no flows: the backend builds them
-         *     (decision 4).
+         * @description What the flow form records (ADR-0061, decision 1). `transfer` comes with S-007. The
+         *     client sends no flows: the backend builds them (decision 4).
          */
-        NewTransaction: {
-            account: string;
-            amount: components["schemas"]["Money"];
-            counterparty: string;
-            /** Format: date */
-            date: string;
-            /**
-             * @description Optional; stored trimmed, and one that is empty after trimming is none
-             *     (decision 7).
-             */
-            note?: string | null;
+        NewTransaction: (components["schemas"]["NewFlow"] & {
             /** @enum {string} */
             recording: "money_in";
-        };
+        }) | (components["schemas"]["NewFlow"] & {
+            /** @enum {string} */
+            recording: "money_out";
+        });
         /**
          * @description What sort of party it is.
          * @enum {string}
@@ -358,7 +374,7 @@ export interface components {
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount" | "/problems/ends-before-it-starts";
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
@@ -420,12 +436,18 @@ export interface components {
             id: string;
         };
         /**
-         * @description A civil date, `YYYY-MM-DD` (ADR-0014). Intervals for aggregate flows come with
-         *     S-006.
+         * @description A transaction's valid time (ADR-0065, decision 5): a civil date, `YYYY-MM-DD`
+         *     (ADR-0014), or for an aggregate flow an interval whose first and last day both count
+         *     (ADR-0009).
          */
         TransactionValidTime: {
             /** Format: date */
             date: string;
+        } | {
+            /** Format: date */
+            first: string;
+            /** Format: date */
+            last: string;
         };
         /** @description One version of a fact (ADR-0010, ADR-0028). */
         TransactionVersion: {
@@ -960,7 +982,7 @@ export interface operations {
                     "application/json": components["schemas"]["Transaction"];
                 };
             };
-            /** @description Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD` or an ID that is not one (`invalid-body`) */
+            /** @description Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that is not one (`invalid-body`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -978,7 +1000,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); a date on or before it (`before-opening-balance`, naming `opening_balance_date`) or after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            /** @description An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;

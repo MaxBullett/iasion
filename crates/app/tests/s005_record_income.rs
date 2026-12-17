@@ -175,7 +175,7 @@ fn money_in(
         recording: Recording::MoneyIn {
             account,
             counterparty,
-            date,
+            valid_time: ValidTime::Date(date),
             // A decimal (ADR-0033, decision 11), inferred from the command's field type:
             // iasion-app does not depend on rust_decimal directly.
             amount: amount.parse().unwrap(),

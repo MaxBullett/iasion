@@ -1,9 +1,9 @@
-//! The route of S-005: `POST /api/transactions`, tagged with what is recorded
-//! (ADR-0061; ADR-0036, decision 17: routes, status codes and problem types). Money in
-//! names an account, a counterparty, a date, an amount without a sign and an optional
-//! note; the answer is the transaction with its flows. The domain rules behind it are
-//! covered by `crates/app/tests/s005_record_income.rs`; here the application layer is
-//! a fake.
+//! The route of S-005 and S-006: `POST /api/transactions`, tagged with what is recorded
+//! (ADR-0061, ADR-0065; ADR-0036, decision 17: routes, status codes and problem types).
+//! Money in and money out name an account, a counterparty, a date or an interval, an
+//! amount without a sign and an optional note; the answer is the transaction with its
+//! flows. The domain rules behind it are covered by `crates/app/tests/s005_record_income.rs`
+//! and `s006_record_spending.rs`; here the application layer is a fake.
 
 // clippy.toml allows unwrap in test functions only; the helpers here are test code too.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -16,6 +16,7 @@ use iasion_api::access::TOKEN_HEADER;
 use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
     AccountId, CounterpartyKind, MemberId, Money, PartyId, RecordTransactionError, Recording,
+    ValidTime,
 };
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -141,12 +142,15 @@ async fn records_money_in_as_the_signed_in_member() {
     let Recording::MoneyIn {
         account,
         counterparty,
-        date: at,
+        valid_time,
         amount,
-    } = &command.recording;
+    } = &command.recording
+    else {
+        panic!("not money in: {:?}", command.recording);
+    };
     assert_eq!(*account, joint);
     assert_eq!(*counterparty, acme);
-    assert_eq!(*at, date(2026, 10, 28));
+    assert_eq!(*valid_time, ValidTime::Date(date(2026, 10, 28)));
     assert_eq!(Money::eur(*amount).unwrap(), eur("3800.00"));
 }
 
@@ -216,7 +220,9 @@ async fn amounts_are_passed_on_exactly_and_shown_with_two_decimals() {
     assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
     assert_eq!(reply.json()["flows"][0]["amount"], money("3800.00"));
     assert_eq!(reply.json()["flows"][1]["amount"], money("-3800.00"));
-    let Recording::MoneyIn { amount, .. } = &api.app.recorded_transactions()[0].1.recording;
+    let Recording::MoneyIn { amount, .. } = &api.app.recorded_transactions()[0].1.recording else {
+        panic!("not money in");
+    };
     assert_eq!(amount.to_string(), "3800");
 }
 
@@ -338,8 +344,11 @@ async fn a_date_after_today_names_today() {
 
     reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem::AFTER_TODAY);
     assert_eq!(reply.json()["today"], "2026-11-29");
-    let Recording::MoneyIn { date: at, .. } = &api.app.recorded_transactions()[0].1.recording;
-    assert_eq!(*at, date(2026, 11, 30));
+    let Recording::MoneyIn { valid_time, .. } = &api.app.recorded_transactions()[0].1.recording
+    else {
+        panic!("not money in");
+    };
+    assert_eq!(*valid_time, ValidTime::Date(date(2026, 11, 30)));
 }
 
 /// An unknown account or party names the ID that is unknown, in `accounts` or
@@ -412,8 +421,8 @@ async fn an_amount_too_large_to_read_is_out_of_range() {
 }
 
 /// A body that is not money in is rejected before the app sees it: `recording` is
-/// `money_in` (`money_out` and `transfer` come with S-006 and S-007, ADR-0061, decision
-/// 1); IDs are IDs; amounts are decimal strings, never JSON numbers (ADR-0036, decision
+/// `money_in` or `money_out` (`transfer` comes with S-007, ADR-0061, decision 1; money
+/// out is tested with S-006 below); IDs are IDs; amounts are decimal strings, never JSON numbers (ADR-0036, decision
 /// 12), in EUR only in R1 (ADR-0055); dates are `YYYY-MM-DD` (ADR-0036, decision 13);
 /// a note is a string or `null`.
 #[tokio::test]
@@ -435,7 +444,6 @@ async fn a_malformed_body_is_rejected() {
         json!({}),
         without("recording"),
         with("recording", json!("income")),
-        with("recording", json!("money_out")),
         with("recording", json!("transfer")),
         with("recording", json!("MoneyIn")),
         with("recording", Value::Null),
@@ -576,6 +584,248 @@ async fn the_route_and_its_problem_types_are_described() {
             "/problems/before-opening-balance",
             "/problems/zero-amount",
         ]
+    );
+}
+
+// --- S-006: money out and intervals ------------------------------------------------
+
+/// The household of `household()` with Corner Grocer, the third counterparty.
+fn household_with_grocer() -> (FakeApp, AccountId, PartyId) {
+    let (app, joint, _) = household();
+    let grocer = app.add_existing_counterparty("Corner Grocer", CounterpartyKind::LegalEntity);
+    (app, joint, grocer)
+}
+
+/// S-006's spending as the form sends it: EUR 54.20 at Corner Grocer from the joint
+/// current account at 2026-10-14.
+fn groceries() -> Value {
+    json!({
+        "recording": "money_out",
+        "account": account_id(0),
+        "counterparty": counterparty_id(2),
+        "date": "2026-10-14",
+        "amount": money("54.20"),
+        "note": null,
+    })
+}
+
+/// `body` with its date replaced by an interval.
+fn over(mut body: Value, first: &str, last: &str) -> Value {
+    body.as_object_mut().unwrap().remove("date");
+    body["interval"] = json!({ "first": first, "last": last });
+    body
+}
+
+/// S-006: "when I record spending of EUR 54.20 at Corner Grocer at 2026-10-14, then one
+/// transaction is stored with two flows, EUR -54.20 on the account and EUR +54.20 on
+/// Corner Grocer's implicit account". The API passes money out on with the same fields
+/// as money in (ADR-0065, decision 1), and answers 201 with the signed flows.
+#[tokio::test]
+async fn records_money_out() {
+    let (app, joint, grocer) = household_with_grocer();
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api.send(record(SETUP_EMAIL, groceries())).await;
+
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({
+            "id": transaction_id(0),
+            "version": {
+                "number": 1,
+                "recorded_at": "2026-11-29T03:00:00Z",
+                "recorded_by": ALEX_ID,
+            },
+            "valid_time": { "date": "2026-10-14" },
+            "note": null,
+            "flows": [
+                {
+                    "id": flow_id(0, 0),
+                    "account": {
+                        "kind": "registered",
+                        "id": account_id(0),
+                        "name": "Joint current account",
+                    },
+                    "amount": money("-54.20"),
+                },
+                {
+                    "id": flow_id(0, 1),
+                    "account": {
+                        "kind": "implicit",
+                        "id": implicit_account_id(2),
+                        "party": { "id": counterparty_id(2), "name": "Corner Grocer" },
+                    },
+                    "amount": money("54.20"),
+                },
+            ],
+        })
+    );
+    let recorded = api.app.recorded_transactions();
+    let Recording::MoneyOut {
+        account,
+        counterparty,
+        valid_time,
+        amount,
+    } = &recorded[0].1.recording
+    else {
+        panic!("not money out: {:?}", recorded[0].1.recording);
+    };
+    assert_eq!(*account, joint);
+    assert_eq!(*counterparty, grocer);
+    assert_eq!(*valid_time, ValidTime::Date(date(2026, 10, 14)));
+    assert_eq!(Money::eur(*amount).unwrap(), eur("54.20"));
+}
+
+/// S-006: "when I record an aggregate flow of EUR 640.00 for 2026-10-01 to 2026-10-31,
+/// then it is stored as one transaction with that valid-time interval". ADR-0065,
+/// decisions 2, 3 and 5: the interval is passed on as given, with its first and last
+/// day, and the answer's valid time names them.
+#[tokio::test]
+async fn an_interval_is_passed_on_and_answered() {
+    let (app, _, _) = household_with_grocer();
+    let api = TestApi::start_with_app(app).await;
+    let mut body = over(groceries(), "2026-10-01", "2026-10-31");
+    body["amount"] = money("640.00");
+
+    let reply = api.send(record(SETUP_EMAIL, body)).await;
+
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    assert_eq!(
+        reply.json()["valid_time"],
+        json!({ "first": "2026-10-01", "last": "2026-10-31" })
+    );
+    let Recording::MoneyOut { valid_time, .. } = &api.app.recorded_transactions()[0].1.recording
+    else {
+        panic!("not money out");
+    };
+    assert_eq!(
+        *valid_time,
+        ValidTime::Interval {
+            first: date(2026, 10, 1),
+            last: date(2026, 10, 31),
+        }
+    );
+}
+
+/// S-006: "Given an account and aggregate party "Tips", when I record an aggregate flow
+/// of money in of EUR 120.00 for 2026-10-01 to 2026-10-31": money in takes an interval
+/// too.
+#[tokio::test]
+async fn money_in_takes_an_interval() {
+    let (app, _, _) = household();
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api
+        .send(record(
+            SETUP_EMAIL,
+            over(salary(), "2026-10-01", "2026-10-31"),
+        ))
+        .await;
+
+    assert_eq!(reply.status, StatusCode::CREATED, "body: {}", reply.body);
+    let Recording::MoneyIn { valid_time, .. } = &api.app.recorded_transactions()[0].1.recording
+    else {
+        panic!("not money in");
+    };
+    assert_eq!(
+        *valid_time,
+        ValidTime::Interval {
+            first: date(2026, 10, 1),
+            last: date(2026, 10, 31),
+        }
+    );
+}
+
+/// S-006: "Given an interval whose end is before its start, when I record the flow, then
+/// it is rejected". The API passes the interval on as given, and the app's rejection is
+/// the new problem `ends-before-it-starts` (ADR-0065, decision 6).
+#[tokio::test]
+async fn an_interval_that_ends_before_it_starts_is_a_problem() {
+    let (app, _, _) = household_with_grocer();
+    app.fail_record_transaction(RecordTransactionError::EndsBeforeItStarts);
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api
+        .send(record(
+            SETUP_EMAIL,
+            over(groceries(), "2026-10-31", "2026-10-01"),
+        ))
+        .await;
+
+    reply.assert_problem(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        problem::ENDS_BEFORE_IT_STARTS,
+    );
+    assert_eq!(reply.json()["title"], "The interval ends before it starts");
+    let Recording::MoneyOut { valid_time, .. } = &api.app.recorded_transactions()[0].1.recording
+    else {
+        panic!("not money out");
+    };
+    assert_eq!(
+        *valid_time,
+        ValidTime::Interval {
+            first: date(2026, 10, 31),
+            last: date(2026, 10, 1),
+        }
+    );
+}
+
+/// ADR-0065, decision 2: a request has `date` or `interval`, never both and never
+/// neither; an interval has a first and a last day, each `YYYY-MM-DD` (ADR-0036,
+/// decision 13). Anything else is a malformed body, rejected before the app sees it.
+#[tokio::test]
+async fn a_malformed_date_or_interval_is_rejected() {
+    let (app, _, _) = household_with_grocer();
+    let api = TestApi::start_with_app(app).await;
+    let with_interval = |interval: Value| {
+        let mut body = groceries();
+        body.as_object_mut().unwrap().remove("date");
+        body["interval"] = interval;
+        body
+    };
+    let mut both = groceries();
+    both["interval"] = json!({ "first": "2026-10-01", "last": "2026-10-31" });
+    let mut neither = groceries();
+    neither.as_object_mut().unwrap().remove("date");
+
+    for body in [
+        both,
+        neither,
+        with_interval(Value::Null),
+        with_interval(json!("2026-10-01/2026-10-31")),
+        with_interval(json!({ "first": "2026-10-01" })),
+        with_interval(json!({ "last": "2026-10-31" })),
+        with_interval(json!({ "start": "2026-10-01", "end": "2026-10-31" })),
+        with_interval(json!({ "first": "1.10.2026", "last": "2026-10-31" })),
+        with_interval(json!({ "first": "2026-10-01", "last": "2026-10-32" })),
+        with_interval(json!({ "first": "2026-10-01", "last": null })),
+    ] {
+        let reply = api.send(record(SETUP_EMAIL, body.clone())).await;
+        reply.assert_problem(StatusCode::BAD_REQUEST, problem::INVALID_BODY);
+    }
+    assert!(api.app.recorded_transactions().is_empty());
+}
+
+/// ADR-0065, decision 6, ADR-0036, decision 1: the new problem type is described and
+/// serializes as its constant.
+#[tokio::test]
+async fn ends_before_it_starts_is_described() {
+    let description: Value =
+        serde_json::from_str(&iasion_api::openapi().to_json().unwrap()).unwrap();
+    let described = description["components"]["schemas"]["ProblemType"]["enum"]
+        .as_array()
+        .unwrap();
+
+    assert_eq!(
+        problem::ENDS_BEFORE_IT_STARTS,
+        "/problems/ends-before-it-starts"
+    );
+    assert!(described.contains(&json!(problem::ENDS_BEFORE_IT_STARTS)));
+    assert!(
+        ProblemType::ALL
+            .iter()
+            .any(|known| known.uri() == problem::ENDS_BEFORE_IT_STARTS)
     );
 }
 

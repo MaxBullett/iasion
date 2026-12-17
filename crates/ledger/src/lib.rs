@@ -162,11 +162,32 @@ where
     a
 }
 
-/// A transaction's valid time: a civil date. Intervals for aggregate flows come with
-/// S-006 (ADR-0009, ADR-0014).
+/// A transaction's valid time: a civil date, or for an aggregate flow an interval of
+/// dates whose ends both count (ADR-0009, ADR-0014). An interval of one day is a date
+/// (ADR-0065, decision 4): `check_valid_time` makes it one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidTime {
     Date(Date),
+    Interval { first: Date, last: Date },
+}
+
+impl ValidTime {
+    /// The first day: the date itself, or the interval's first.
+    pub fn first(&self) -> Date {
+        match *self {
+            Self::Date(date) => date,
+            Self::Interval { first, .. } => first,
+        }
+    }
+
+    /// The last day: the date itself, or the interval's last. A flow counts from the end
+    /// of it (ADR-0009, ADR-0014).
+    pub fn last(&self) -> Date {
+        match *self {
+            Self::Date(date) => date,
+            Self::Interval { last, .. } => last,
+        }
+    }
 }
 
 /// A signed change to the position of one account (ADR-0013).
@@ -256,6 +277,17 @@ pub fn money_in_flows(
     [(account, amount), (counterparty_account, amount.negated())]
 }
 
+/// The flows of money out (S-006, ADR-0065, decision 1): money in the other way round,
+/// the amount's negation on the household account and the amount on the counterparty's
+/// implicit account (ADR-0013).
+pub fn money_out_flows(
+    account: AccountId,
+    counterparty_account: AccountId,
+    amount: Money,
+) -> [(AccountId, Money); 2] {
+    [(account, amount.negated()), (counterparty_account, amount)]
+}
+
 /// Why an amount entered is not one a flow is recorded with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AmountError {
@@ -287,6 +319,8 @@ pub enum FlowDateError {
     OnOrBeforeOpeningBalance { opening_balance: Date },
     /// No fact is dated after today (ADR-0030).
     AfterToday { today: Date },
+    /// The interval's last day is before its first (ADR-0065, decision 6).
+    EndsBeforeItStarts,
 }
 
 /// The dates a flow on a registered account may have: after the date of its opening
@@ -307,6 +341,36 @@ pub fn check_flow_date(
         return Err(FlowDateError::AfterToday { today });
     }
     Ok(())
+}
+
+/// The valid times a flow on a registered account may have (ADR-0065, decision 6): an
+/// interval that does not end before it starts, then as `check_flow_date` checks a date,
+/// with the first day against the opening balance and the last against today, so the
+/// whole interval is tracked and over. An interval of one day comes back as that date
+/// (ADR-0065, decision 4).
+pub fn check_valid_time(
+    valid_time: ValidTime,
+    opening_balance: Option<Date>,
+    today: Date,
+) -> Result<ValidTime, FlowDateError> {
+    let (first, last) = (valid_time.first(), valid_time.last());
+    if last < first {
+        return Err(FlowDateError::EndsBeforeItStarts);
+    }
+    let Some(opening_balance) = opening_balance else {
+        return Err(FlowDateError::NotTracked);
+    };
+    if first <= opening_balance {
+        return Err(FlowDateError::OnOrBeforeOpeningBalance { opening_balance });
+    }
+    if last > today {
+        return Err(FlowDateError::AfterToday { today });
+    }
+    Ok(if first == last {
+        ValidTime::Date(first)
+    } else {
+        valid_time
+    })
 }
 
 /// Whose account a flow is on, as far as in and out goes (ADR-0011, ADR-0013, ADR-0056).
@@ -342,6 +406,35 @@ pub fn derived_position(flows: &[(Date, Money)], as_of: Date, unit: Unit) -> Mon
             .filter(|(date, _)| *date <= as_of)
             .map(|(_, money)| money),
     )
+}
+
+/// A derived position as a figure (ADR-0021): its amount, and whether it is approximate
+/// (glossary, Approximate (position)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    pub amount: Money,
+    pub approximate: bool,
+}
+
+/// The derived position in `unit` as of the end of `as_of`: the sum of the flows whose
+/// last day is on or before it, an aggregate flow counting from the end of its last day
+/// (ADR-0009, ADR-0014). Approximate when `as_of` is on or after the first day and
+/// before the last day of an interval (glossary, Approximate (position)).
+pub fn position(flows: &[(ValidTime, Money)], as_of: Date, unit: Unit) -> Position {
+    let amount = Money::total(
+        unit,
+        flows
+            .iter()
+            .filter(|(valid_time, _)| valid_time.last() <= as_of)
+            .map(|(_, money)| money),
+    );
+    let approximate = flows
+        .iter()
+        .any(|(valid_time, _)| valid_time.first() <= as_of && as_of < valid_time.last());
+    Position {
+        amount,
+        approximate,
+    }
 }
 
 #[cfg(test)]
@@ -1033,6 +1126,440 @@ mod money_in_tests {
                 } else {
                     prop_assert_eq!(checked, Ok(()));
                 }
+            }
+        }
+    }
+}
+
+/// S-006: Record spending, and aggregate flows over an interval for money in and money
+/// out alike (`docs/story-map.md`; ADR-0009, ADR-0065).
+#[cfg(test)]
+mod money_out_tests {
+    use super::*;
+    use iasion_shared_kernel::{Money, Unit};
+    use jiff::civil::date;
+    use uuid::Uuid;
+
+    fn eur(text: &str) -> Money {
+        Money::eur(text.parse().unwrap()).unwrap()
+    }
+
+    fn account(n: u128) -> AccountId {
+        AccountId::from_uuid(Uuid::from_u128(n))
+    }
+
+    /// The joint current account, a household account (`fixtures/README.md`).
+    fn joint() -> AccountId {
+        account(1)
+    }
+
+    /// Corner Grocer's implicit account.
+    fn grocer() -> AccountId {
+        account(6)
+    }
+
+    fn october(day: i8) -> Date {
+        date(2026, 10, day)
+    }
+
+    /// S-006's aggregate flow: 2026-10-01 to 2026-10-31.
+    fn october_interval() -> ValidTime {
+        ValidTime::Interval {
+            first: october(1),
+            last: october(31),
+        }
+    }
+
+    // --- Flows ------------------------------------------------------------------------
+
+    /// S-006: "when I record spending of EUR 54.20 at Corner Grocer at 2026-10-14, then
+    /// one transaction is stored with two flows, EUR -54.20 on the account and EUR
+    /// +54.20 on Corner Grocer's implicit account" (ADR-0013; ADR-0065, decision 1).
+    #[test]
+    fn money_out_is_the_amounts_negation_on_the_account_and_the_amount_on_the_counterparty() {
+        let flows = money_out_flows(joint(), grocer(), eur("54.20"));
+        assert_eq!(flows, [(joint(), eur("-54.20")), (grocer(), eur("54.20"))]);
+        assert_eq!(check_flows(&flows), Ok(()));
+    }
+
+    /// Glossary "In, out": the counterparty's flow of money out counts, as out (positive
+    /// on its account); the account's does not.
+    #[test]
+    fn only_the_counterpartys_flow_of_money_out_counts_in_in_and_out() {
+        assert_eq!(
+            counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::Counterparty]),
+            vec![false, true]
+        );
+        let flows = money_out_flows(joint(), grocer(), eur("54.20"));
+        assert!(flows[1].1.amount().is_sign_positive());
+    }
+
+    // --- Valid time -------------------------------------------------------------------
+
+    /// ADR-0009: a valid time is a date or an interval of dates whose ends both count.
+    #[test]
+    fn a_valid_time_has_a_first_and_a_last_day() {
+        let day = ValidTime::Date(october(14));
+        assert_eq!((day.first(), day.last()), (october(14), october(14)));
+        let month = october_interval();
+        assert_eq!((month.first(), month.last()), (october(1), october(31)));
+    }
+
+    /// S-006: "Given an interval whose end is before its start, when I record the flow,
+    /// then it is rejected" (ADR-0065, decision 6). It is the first date check.
+    #[test]
+    fn an_interval_that_ends_before_it_starts_is_rejected() {
+        let reversed = ValidTime::Interval {
+            first: october(31),
+            last: october(1),
+        };
+        for opening in [Some(date(2026, 9, 30)), None] {
+            assert_eq!(
+                check_valid_time(reversed, opening, date(2026, 11, 28)),
+                Err(FlowDateError::EndsBeforeItStarts)
+            );
+        }
+    }
+
+    /// ADR-0065, decision 4: an interval of one day is that date, so no aggregate flow of
+    /// one day exists.
+    #[test]
+    fn an_interval_of_one_day_is_that_date() {
+        let one_day = ValidTime::Interval {
+            first: october(14),
+            last: october(14),
+        };
+        assert_eq!(
+            check_valid_time(one_day, Some(date(2026, 9, 30)), date(2026, 11, 28)),
+            Ok(ValidTime::Date(october(14)))
+        );
+    }
+
+    /// S-006's aggregate flow, after the opening balance and ending before today, is
+    /// accepted as it is.
+    #[test]
+    fn an_interval_after_the_opening_balance_up_to_today_is_accepted() {
+        assert_eq!(
+            check_valid_time(
+                october_interval(),
+                Some(date(2026, 9, 30)),
+                date(2026, 11, 28)
+            ),
+            Ok(october_interval())
+        );
+        // Ending today is accepted.
+        assert_eq!(
+            check_valid_time(october_interval(), Some(date(2026, 9, 30)), october(31)),
+            Ok(october_interval())
+        );
+    }
+
+    /// S-005: "An aggregate flow whose interval ends after today is rejected the same
+    /// way" (ADR-0030; ADR-0065, decision 6): the last day is checked against today.
+    #[test]
+    fn an_interval_ending_after_today_is_rejected_naming_today() {
+        let today = date(2026, 11, 28);
+        let november = ValidTime::Interval {
+            first: date(2026, 11, 1),
+            last: date(2026, 11, 30),
+        };
+        assert_eq!(
+            check_valid_time(november, Some(date(2026, 9, 30)), today),
+            Err(FlowDateError::AfterToday { today })
+        );
+    }
+
+    /// ADR-0065, decision 6: the whole interval is after the opening balance, so its
+    /// first day is checked against it, naming its date (ADR-0014).
+    #[test]
+    fn an_interval_starting_on_or_before_the_opening_balance_is_rejected() {
+        let opening = date(2026, 9, 30);
+        for first in [opening, date(2026, 9, 1)] {
+            let interval = ValidTime::Interval {
+                first,
+                last: october(31),
+            };
+            assert_eq!(
+                check_valid_time(interval, Some(opening), date(2026, 11, 28)),
+                Err(FlowDateError::OnOrBeforeOpeningBalance {
+                    opening_balance: opening
+                }),
+                "starting {first}"
+            );
+        }
+    }
+
+    /// A date is checked as `check_flow_date` checks it (S-005).
+    #[test]
+    fn a_date_is_checked_as_before() {
+        let opening = Some(date(2026, 9, 30));
+        let today = date(2026, 11, 28);
+        for day in [date(2026, 9, 30), october(14), date(2026, 11, 29)] {
+            assert_eq!(
+                check_valid_time(ValidTime::Date(day), opening, today),
+                check_flow_date(day, opening, today).map(|()| ValidTime::Date(day)),
+                "dated {day}"
+            );
+        }
+        assert_eq!(
+            check_valid_time(ValidTime::Date(october(14)), None, today),
+            Err(FlowDateError::NotTracked)
+        );
+    }
+
+    /// The checks run in order: the interval itself, then not tracked, the opening
+    /// balance, today.
+    #[test]
+    fn the_valid_time_checks_run_in_order() {
+        let today = date(2026, 11, 28);
+        let reversed = ValidTime::Interval {
+            first: date(2026, 12, 31),
+            last: date(2026, 9, 1),
+        };
+        assert_eq!(
+            check_valid_time(reversed, None, today),
+            Err(FlowDateError::EndsBeforeItStarts)
+        );
+        let everything_wrong = ValidTime::Interval {
+            first: date(2026, 9, 1),
+            last: date(2026, 12, 31),
+        };
+        assert_eq!(
+            check_valid_time(everything_wrong, None, today),
+            Err(FlowDateError::NotTracked)
+        );
+        assert_eq!(
+            check_valid_time(everything_wrong, Some(date(2026, 9, 30)), today),
+            Err(FlowDateError::OnOrBeforeOpeningBalance {
+                opening_balance: date(2026, 9, 30)
+            })
+        );
+    }
+
+    // --- Positions --------------------------------------------------------------------
+
+    /// The joint current account: EUR 2,450.00 at the end of 2026-09-30 and S-006's
+    /// aggregate flow of EUR 640.00 for October.
+    fn with_aggregate() -> Vec<(ValidTime, Money)> {
+        vec![
+            (ValidTime::Date(date(2026, 9, 30)), eur("2450.00")),
+            (october_interval(), eur("-640.00")),
+        ]
+    }
+
+    fn exact(amount: &str) -> Position {
+        Position {
+            amount: eur(amount),
+            approximate: false,
+        }
+    }
+
+    fn approximate(amount: &str) -> Position {
+        Position {
+            amount: eur(amount),
+            approximate: true,
+        }
+    }
+
+    /// S-006: "when I record spending of EUR 54.20 ... the derived position decreases by
+    /// EUR 54.20 from that date" (ADR-0014).
+    #[test]
+    fn money_out_lowers_the_derived_position_from_its_date() {
+        let flows = [
+            (ValidTime::Date(date(2026, 9, 30)), eur("2450.00")),
+            (ValidTime::Date(october(14)), eur("-54.20")),
+        ];
+        assert_eq!(position(&flows, october(13), Unit::Eur), exact("2450.00"));
+        assert_eq!(position(&flows, october(14), Unit::Eur), exact("2395.80"));
+    }
+
+    /// S-006: "Given that aggregate flow, when I view the derived position as of
+    /// 2026-10-15, then it excludes the EUR 640.00 and is marked approximate" (ADR-0009).
+    #[test]
+    fn inside_the_interval_the_position_excludes_the_aggregate_and_is_approximate() {
+        assert_eq!(
+            position(&with_aggregate(), october(15), Unit::Eur),
+            approximate("2450.00")
+        );
+    }
+
+    /// S-006: "as of 2026-10-01, the first day of the interval, then it is marked
+    /// approximate as well (ADR-0014)".
+    #[test]
+    fn on_the_first_day_of_the_interval_the_position_is_approximate() {
+        assert_eq!(
+            position(&with_aggregate(), october(1), Unit::Eur),
+            approximate("2450.00")
+        );
+    }
+
+    /// S-006: "as of 2026-10-31 or later, then it includes the full EUR 640.00 and is not
+    /// marked approximate".
+    #[test]
+    fn from_the_last_day_on_the_position_includes_the_aggregate_exactly() {
+        for as_of in [october(31), date(2026, 11, 1), date(2027, 1, 1)] {
+            assert_eq!(
+                position(&with_aggregate(), as_of, Unit::Eur),
+                exact("1810.00"),
+                "as of {as_of}"
+            );
+        }
+    }
+
+    /// Glossary "Approximate (position)": only on or after the first day and before the
+    /// last. The day before the interval is exact.
+    #[test]
+    fn before_the_interval_the_position_is_exact() {
+        assert_eq!(
+            position(&with_aggregate(), date(2026, 9, 30), Unit::Eur),
+            exact("2450.00")
+        );
+    }
+
+    /// S-006: "Given Alex's cash wallet with a derived position of EUR 20.00, when I
+    /// record spending of EUR 30.00 from it, then it is accepted and the derived position
+    /// is EUR -10.00" (ADR-0030).
+    #[test]
+    fn a_position_may_be_negative() {
+        let flows = [
+            (ValidTime::Date(date(2026, 9, 30)), eur("20.00")),
+            (ValidTime::Date(october(14)), eur("-30.00")),
+        ];
+        assert_eq!(position(&flows, october(14), Unit::Eur), exact("-10.00"));
+    }
+
+    /// S-006: "Given that aggregate flow and an individual flow of EUR 54.20 at Corner
+    /// Grocer on the same account at 2026-10-14, then both count" (ADR-0009).
+    #[test]
+    fn an_aggregate_and_an_individual_flow_in_its_interval_both_count() {
+        let mut flows = with_aggregate();
+        flows.push((ValidTime::Date(october(14)), eur("-54.20")));
+        assert_eq!(
+            position(&flows, october(15), Unit::Eur),
+            approximate("2395.80")
+        );
+        assert_eq!(position(&flows, october(31), Unit::Eur), exact("1755.80"));
+    }
+
+    /// The position's amount is `derived_position`'s with each flow on its last day:
+    /// an aggregate flow counts from the last day (ADR-0009, ADR-0014).
+    #[test]
+    fn the_amount_is_the_derived_position_on_last_days() {
+        let flows = with_aggregate();
+        let on_last_days: Vec<(Date, Money)> = flows
+            .iter()
+            .map(|(valid_time, money)| (valid_time.last(), *money))
+            .collect();
+        for as_of in [october(1), october(15), october(31)] {
+            assert_eq!(
+                position(&flows, as_of, Unit::Eur).amount,
+                derived_position(&on_last_days, as_of, Unit::Eur)
+            );
+        }
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Whole cents, more than zero, at most EUR 10^10.
+        fn any_amount() -> impl Strategy<Value = Money> {
+            (1i64..=1_000_000_000_000i64)
+                .prop_map(|cents| Money::eur(Decimal::new(cents, 2)).unwrap())
+        }
+
+        /// A day in 2026.
+        fn any_date() -> impl Strategy<Value = Date> {
+            (0i32..365).prop_map(|days| {
+                date(2026, 1, 1)
+                    .checked_add(jiff::Span::new().days(days))
+                    .unwrap()
+            })
+        }
+
+        /// A date, or an interval whose ends may be in any order.
+        fn any_valid_time() -> impl Strategy<Value = ValidTime> {
+            prop_oneof![
+                any_date().prop_map(ValidTime::Date),
+                (any_date(), any_date())
+                    .prop_map(|(first, last)| ValidTime::Interval { first, last }),
+            ]
+        }
+
+        proptest! {
+            /// S-006: money out always nets to zero, the amount's negation on the
+            /// account, the amount on the counterparty's (ADR-0013).
+            #[test]
+            fn money_out_always_nets_to_zero(amount in any_amount()) {
+                let flows = money_out_flows(joint(), grocer(), amount);
+                prop_assert_eq!(check_flows(&flows), Ok(()));
+                prop_assert_eq!(flows[0], (joint(), amount.negated()));
+                prop_assert_eq!(flows[1], (grocer(), amount));
+            }
+
+            /// Money out is money in the other way round.
+            #[test]
+            fn money_out_mirrors_money_in(amount in any_amount()) {
+                let out = money_out_flows(joint(), grocer(), amount);
+                let into = money_in_flows(joint(), grocer(), amount);
+                prop_assert_eq!(out[0].1, into[0].1.negated());
+                prop_assert_eq!(out[1].1, into[1].1.negated());
+            }
+
+            /// ADR-0014, ADR-0015, ADR-0030, ADR-0065: a valid time is accepted exactly
+            /// when it does not end before it starts, starts after the opening balance and
+            /// ends on or before today; one of a single day is a date.
+            #[test]
+            fn a_valid_time_is_accepted_exactly_inside_the_tracked_days(
+                valid_time in any_valid_time(),
+                opening in any_date(),
+                today in any_date(),
+            ) {
+                prop_assume!(opening <= today);
+                let checked = check_valid_time(valid_time, Some(opening), today);
+                let (first, last) = (valid_time.first(), valid_time.last());
+                if last < first {
+                    prop_assert_eq!(checked, Err(FlowDateError::EndsBeforeItStarts));
+                } else if first <= opening {
+                    prop_assert_eq!(
+                        checked,
+                        Err(FlowDateError::OnOrBeforeOpeningBalance { opening_balance: opening })
+                    );
+                } else if last > today {
+                    prop_assert_eq!(checked, Err(FlowDateError::AfterToday { today }));
+                } else if first == last {
+                    prop_assert_eq!(checked, Ok(ValidTime::Date(first)));
+                } else {
+                    prop_assert_eq!(checked, Ok(valid_time));
+                }
+            }
+
+            /// Glossary "Approximate (position)", ADR-0009, ADR-0014: a position sums the
+            /// flows whose last day is on or before it, and is approximate exactly when
+            /// it falls on or after the first day and before the last day of an
+            /// interval.
+            #[test]
+            fn a_position_counts_last_days_and_is_approximate_inside_an_interval(
+                flows in proptest::collection::vec((any_valid_time(), any_amount()), 0..8),
+                as_of in any_date(),
+            ) {
+                let flows: Vec<(ValidTime, Money)> = flows
+                    .into_iter()
+                    .filter(|(valid_time, _)| valid_time.first() <= valid_time.last())
+                    .collect();
+                let figure = position(&flows, as_of, Unit::Eur);
+                let counted = Money::total(
+                    Unit::Eur,
+                    flows
+                        .iter()
+                        .filter(|(valid_time, _)| valid_time.last() <= as_of)
+                        .map(|(_, money)| money),
+                );
+                prop_assert_eq!(figure.amount, counted);
+                let inside = flows.iter().any(|(valid_time, _)| {
+                    valid_time.first() <= as_of && as_of < valid_time.last()
+                });
+                prop_assert_eq!(figure.approximate, inside);
             }
         }
     }

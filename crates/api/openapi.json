@@ -571,7 +571,7 @@
             }
           },
           "400": {
-            "description": "Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD` or an ID that is not one (`invalid-body`)",
+            "description": "Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that is not one (`invalid-body`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -591,7 +591,7 @@
             }
           },
           "422": {
-            "description": "An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); a date on or before it (`before-opening-balance`, naming `opening_balance_date`) or after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -976,6 +976,70 @@
           }
         }
       },
+      "NewFlow": {
+        "type": "object",
+        "description": "The fields of money in and money out (ADR-0061, decision 2; ADR-0065, decision 2).",
+        "required": [
+          "account",
+          "counterparty",
+          "amount"
+        ],
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "counterparty": {
+            "type": "string"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "One day. A request has `date` or `interval`, never both and never neither."
+          },
+          "interval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewInterval",
+                "description": "For an aggregate flow: a period whose first and last day both count (ADR-0009)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional; stored trimmed, and one that is empty after trimming is none\n(decision 7)."
+          }
+        }
+      },
+      "NewInterval": {
+        "type": "object",
+        "description": "An interval of civil dates, `YYYY-MM-DD`, both ends counting (ADR-0065, decision 3).",
+        "required": [
+          "first",
+          "last"
+        ],
+        "properties": {
+          "first": {
+            "type": "string",
+            "format": "date"
+          },
+          "last": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "NewMember": {
         "type": "object",
         "description": "Adding a member (S-001).",
@@ -1061,46 +1125,53 @@
       "NewTransaction": {
         "oneOf": [
           {
-            "type": "object",
-            "description": "Money in from `counterparty`, a party outside the boundary that is not a system\nparty, into the registered `account` on `date` (decision 2). The amount has no\nsign and is more than zero (decision 3).",
-            "required": [
-              "account",
-              "counterparty",
-              "date",
-              "amount",
-              "recording"
-            ],
-            "properties": {
-              "account": {
-                "type": "string"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NewFlow",
+                "description": "Money in from `counterparty`, a party outside the boundary that is not a system\nparty, into the registered `account` (decision 2). The amount has no sign and is\nmore than zero (decision 3)."
               },
-              "amount": {
-                "$ref": "#/components/schemas/Money"
-              },
-              "counterparty": {
-                "type": "string"
-              },
-              "date": {
-                "type": "string",
-                "format": "date"
-              },
-              "note": {
-                "type": [
-                  "string",
-                  "null"
+              {
+                "type": "object",
+                "required": [
+                  "recording"
                 ],
-                "description": "Optional; stored trimmed, and one that is empty after trimming is none\n(decision 7)."
-              },
-              "recording": {
-                "type": "string",
-                "enum": [
-                  "money_in"
-                ]
+                "properties": {
+                  "recording": {
+                    "type": "string",
+                    "enum": [
+                      "money_in"
+                    ]
+                  }
+                }
               }
-            }
+            ],
+            "description": "Money in from `counterparty`, a party outside the boundary that is not a system\nparty, into the registered `account` (decision 2). The amount has no sign and is\nmore than zero (decision 3)."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NewFlow",
+                "description": "Money out of the registered `account` to `counterparty`: the fields of money in,\nits flows the other way round (ADR-0065, decision 1)."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "recording"
+                ],
+                "properties": {
+                  "recording": {
+                    "type": "string",
+                    "enum": [
+                      "money_out"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Money out of the registered `account` to `counterparty`: the fields of money in,\nits flows the other way round (ADR-0065, decision 1)."
           }
         ],
-        "description": "What the flow form records (ADR-0061, decision 1). `money_out` comes with S-006 and\n`transfer` with S-007. The client sends no flows: the backend builds them\n(decision 4)."
+        "description": "What the flow form records (ADR-0061, decision 1). `transfer` comes with S-007. The\nclient sends no flows: the backend builds them (decision 4)."
       },
       "PartyKindName": {
         "type": "string",
@@ -1224,7 +1295,8 @@
           "/problems/not-a-counterparty",
           "/problems/not-tracked",
           "/problems/before-opening-balance",
-          "/problems/zero-amount"
+          "/problems/zero-amount",
+          "/problems/ends-before-it-starts"
         ]
       },
       "Session": {
@@ -1397,17 +1469,38 @@
         }
       },
       "TransactionValidTime": {
-        "type": "object",
-        "description": "A civil date, `YYYY-MM-DD` (ADR-0014). Intervals for aggregate flows come with\nS-006.",
-        "required": [
-          "date"
-        ],
-        "properties": {
-          "date": {
-            "type": "string",
-            "format": "date"
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "date"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "first",
+              "last"
+            ],
+            "properties": {
+              "first": {
+                "type": "string",
+                "format": "date"
+              },
+              "last": {
+                "type": "string",
+                "format": "date"
+              }
+            }
           }
-        }
+        ],
+        "description": "A transaction's valid time (ADR-0065, decision 5): a civil date, `YYYY-MM-DD`\n(ADR-0014), or for an aggregate flow an interval whose first and last day both count\n(ADR-0009)."
       },
       "TransactionVersion": {
         "type": "object",

@@ -319,6 +319,19 @@ const monthYear = (month: number, latest: Civil) =>
 /** Two dates joined by "to", an en or em dash, or a hyphen with spaces around it. */
 const joiner = /\s+(?:to|-|–|—)\s+|\s*[–—]\s*/i
 
+/** A joining word with nothing after it: "1.10 to", "1.10 –" (ADR-0064, decision 3). */
+const trailingJoiner = /(?:\s+(?:to|-)|\s*[–—])\s*$/i
+
+/**
+ * Which step of picking an interval the field is in (ADR-0064, decision 3): `end` when
+ * it holds a start followed by a joining word and nothing after it, `start` otherwise.
+ */
+export function intervalStep(text: string): 'start' | 'end' {
+  const typed = text.trim().replace(/\s+/g, ' ')
+  const start = typed.replace(trailingJoiner, '')
+  return start !== typed && start !== '' ? 'end' : 'start'
+}
+
 const unreadable = (text: string): DateReading => ({
   kind: 'rejected',
   reason: `Can't read “${text}” as a date. Try 30.9 or 30 Sep.`,
@@ -344,6 +357,10 @@ export function readDate(
 ): DateReading {
   const typed = text.trim().replace(/\s+/g, ' ')
   if (typed === '') return { kind: 'empty' }
+  if (mode === 'interval' && intervalStep(typed) === 'end') {
+    // A start with nothing after its joining word is read alone (ADR-0064, decision 4).
+    return readDate(typed.replace(trailingJoiner, ''), latest, mode, today)
+  }
   const last = fromIso(latest)
   const now = fromIso(today)
   const pieces = typed.split(joiner)

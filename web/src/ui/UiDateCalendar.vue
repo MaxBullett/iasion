@@ -8,7 +8,13 @@
 // whichever it fits, and stays in the window (calendar.ts). The keyboard follows the
 // WAI-ARIA Authoring Practices date picker dialog. Weeks start on Monday on every device,
 // and every month shows six weeks, so the calendar keeps its size as it pages. Days,
-// months and years after the latest date are shown but cannot be chosen.
+// months and years after the latest date are shown but cannot be chosen. In an interval
+// field it picks a period in two steps, start then end, naming the step above its title
+// and staying open after the start, the range following the pointer (ADR-0064); in the
+// end step the step name says that the start chosen again keeps that one day. It opens
+// on what the field holds, and Today, at the end of the same top row, brings back
+// today's month without choosing it (ADR-0068). The same calendar serves every device,
+// its targets touch-sized with a coarse pointer (ADR-0066).
 import { computed, nextTick, ref } from 'vue'
 import { calendarPlace, calendarWidth, yearsFrom } from './calendar'
 import { dateLabel } from './readDate'
@@ -23,6 +29,12 @@ const props = defineProps<{
   latest: string
   /** `YYYY-MM-DD`, the field's date, or `null`. */
   value: string | null
+  /** The period the field holds, marked (ADR-0066, decision 4). */
+  period?: { first: string; last: string } | null
+  /** In an interval field, the step the field is in (ADR-0064, decision 3). */
+  phase?: 'start' | 'end' | null
+  /** In the end step, the start already chosen, `YYYY-MM-DD`. */
+  start?: string | null
 }>()
 
 const emit = defineEmits<{ choose: [date: string]; closed: [] }>()
@@ -47,6 +59,49 @@ const placed = ref(false)
 /** The height of the six weeks, kept by the months and the years. */
 const bodyHeight = ref<number | null>(null)
 const titleId = `${props.id}-title`
+/** The day under the pointer, for the range shown in the end step. */
+const hovered = ref<string | null>(null)
+
+/** The step's name; in the end step it says how to keep one day (ADR-0068, decision 2). */
+const prompt = computed(() => {
+  switch (props.phase) {
+    case 'start':
+      return 'Choose the start date'
+    case 'end':
+      return props.start
+        ? `Choose the end date, or ${dayAndMonth(props.start)} again for one day`
+        : 'Choose the end date'
+    default:
+      return null
+  }
+})
+
+/** "1 Oct": the day and month of a date's label, without its weekday and year. */
+function dayAndMonth(date: string): string {
+  return dateLabel(date)
+    .replace(/^\S+ /, '')
+    .replace(/ \d{4}$/, '')
+}
+
+/**
+ * In the end step, the days from the start to the one pointed at or focused; otherwise
+ * the days inside the period the field holds.
+ */
+function inRange(date: string): boolean {
+  if (props.phase === 'end' && props.start) {
+    const end = hovered.value ?? focusDate.value
+    return end > props.start && date > props.start && date <= end
+  }
+  const period = props.period
+  return !!period && date > period.first && date < period.last
+}
+
+/** Whether a day is chosen: the field's date, the start, or either end of its period. */
+function isSelected(date: string): boolean {
+  if (date === props.value) return true
+  if (props.phase === 'end' && date === props.start) return true
+  return !!props.period && (date === props.period.first || date === props.period.last)
+}
 
 const monthNames = [
   'January',
@@ -105,6 +160,15 @@ function sameDayIn(first: string, date: string): string {
 const weekday = (date: string) => (new Date(asTime(date)).getUTCDay() + 6) % 7
 
 const latestYear = computed(() => yearOf(props.latest))
+/** Today, or the latest date if today is after it. */
+const todayShown = computed(() => (props.today > props.latest ? props.latest : props.today))
+/** Whether Today would change nothing: today's month shown, the focus on today. */
+const atToday = computed(
+  () =>
+    view.value === 'days' &&
+    month.value === firstOf(todayShown.value) &&
+    focusDate.value === todayShown.value,
+)
 const latestMonth = computed(() => firstOf(props.latest))
 /** The last day that can be shown: the end of the latest date's month. */
 const lastShown = computed(() => addDays(firstOf(addMonths(latestMonth.value, 1)), -1))
@@ -219,8 +283,9 @@ function dayOf(date: string): number {
 
 function onBeforeToggle(event: Event) {
   if ((event as ToggleEvent).newState !== 'open') return
-  const start = props.value ?? (props.today > props.latest ? props.latest : props.today)
+  const start = props.value ?? props.period?.first ?? props.start ?? todayShown.value
   view.value = 'days'
+  hovered.value = null
   focusDate.value = start
   month.value = firstOf(start)
   placed.value = false
@@ -242,14 +307,20 @@ function onToggle(event: Event) {
   }
 }
 
-/** Beside the field, as wide as it but at least 16rem, within the window. */
+/**
+ * Beside the field, as wide as it but at least 16rem, within the window. With a coarse
+ * pointer at least seven control-lg days wide, with their spacing and the padding
+ * (ADR-0066, decision 1).
+ */
 function place() {
   const element = root.value
   if (!props.anchor || !element) return
   const rect = props.anchor.getBoundingClientRect()
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const margin = rem / 2
-  const width = calendarWidth(rect.width, 16 * rem, window.innerWidth, margin)
+  const coarse = window.matchMedia('(pointer: coarse)').matches
+  const minimum = coarse ? 7 * 2.75 * rem + 8 * 2 + 2 * (rem / 2) + 2 : 16 * rem
+  const width = calendarWidth(rect.width, minimum, window.innerWidth, margin)
   element.style.inlineSize = `${width}px`
   const { top, left } = calendarPlace(
     rect,
@@ -278,10 +349,22 @@ function focusCell() {
 
 // --- Days ------------------------------------------------------------------------------
 
+/**
+ * Choosing a day writes it into the field. A start, or in the end step a day before the
+ * start (the new start), keeps the calendar open for the end (ADR-0064, decision 5).
+ */
 function choose(date: string) {
   if (date > props.latest) return
   emit('choose', date)
-  hide()
+  const startChosen =
+    props.phase === 'start' || (props.phase === 'end' && !!props.start && date < props.start)
+  if (!startChosen) hide()
+}
+
+/** Today's month, with the focus on today; nothing is chosen (ADR-0066, decision 5). */
+function goToToday() {
+  view.value = 'days'
+  moveTo(todayShown.value)
 }
 
 function moveTo(date: string) {
@@ -453,6 +536,10 @@ function onKeydown(event: KeyboardEvent) {
     @toggle="onToggle"
     @focusout="onFocusout"
   >
+    <div class="top" :class="{ stepped: prompt }">
+      <p v-if="prompt" class="prompt">{{ prompt }}</p>
+      <button type="button" class="today" :disabled="atToday" @click="goToToday">Today</button>
+    </div>
     <div class="head">
       <button type="button" class="step" :aria-label="stepLabels[view][0]" @click="step(-1)">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
@@ -514,10 +601,13 @@ function onKeydown(event: KeyboardEvent) {
                 :data-key="date"
                 :tabindex="date === focusKey ? 0 : -1"
                 :aria-label="dateLabel(date)"
-                :aria-selected="date === value"
+                :class="{ 'in-range': inRange(date) }"
+                :aria-selected="isSelected(date)"
                 :aria-current="date === today ? 'date' : undefined"
                 :aria-disabled="date > latest ? 'true' : undefined"
                 @click="choose(date)"
+                @pointerenter="hovered = date"
+                @pointerleave="hovered = null"
               >
                 {{ dayOf(date) }}
               </td>
@@ -568,6 +658,30 @@ function onKeydown(event: KeyboardEvent) {
 
 .calendar.placed {
   visibility: visible;
+}
+
+/* The step's name and Today, in every mode, so the calendar keeps its shape (ADR-0068,
+   decision 1). */
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-md);
+  margin-block-end: var(--space-1);
+}
+
+/* Room for the step's name on two lines, which it takes in the end step at phone width,
+   in both steps, so the days never move between them. */
+.top.stepped {
+  min-block-size: max(var(--control-md), calc(2 * var(--message-line)));
+}
+
+.prompt {
+  min-inline-size: 0;
+  color: var(--ink-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
 }
 
 .head {
@@ -671,6 +785,10 @@ th {
   box-shadow: inset 0 0 0 1px var(--control);
 }
 
+.day.in-range {
+  background: var(--surface-3);
+}
+
 .day[aria-selected='true'] {
   background: var(--signal);
   color: var(--on-signal);
@@ -684,5 +802,60 @@ th {
 .day:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+
+/* An action link (components.md, Button; ADR-0068, decision 3). */
+.today {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--label-weight);
+  text-decoration: underline;
+  text-decoration-color: var(--signal);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.today:disabled {
+  color: var(--ink-3);
+  text-decoration: none;
+  cursor: default;
+}
+
+.today:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Touch-sized targets with a coarse pointer (ADR-0066, decision 1). */
+@media (pointer: coarse) {
+  .calendar {
+    padding: var(--space-2);
+  }
+
+  .day {
+    block-size: var(--control-lg);
+  }
+
+  .step {
+    inline-size: var(--control-lg);
+    block-size: var(--control-lg);
+  }
+
+  .top,
+  .top.stepped,
+  .zoom {
+    min-block-size: max(var(--control-lg), calc(2 * var(--message-line)));
+  }
+
+  .today {
+    min-block-size: var(--control-lg);
+    padding-inline: var(--space-2);
+  }
 }
 </style>

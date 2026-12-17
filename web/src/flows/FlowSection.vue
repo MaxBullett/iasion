@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// Recording a flow (S-005): one form for what the flow form records (ADR-0060), with
-// money in only until S-006 adds money out and the toggle. In a section of its own on
-// the page until the app shell exists (OQ-049); the form does not depend on where it
-// sits. It offers the accounts with a starting point and every counterparty, with a
-// way to register a new one in a dialog. After a save the form stays: every field
-// goes back to its default (today, the account used last, the rest empty), focus goes
-// to the first field, and the status line says what was saved until the next save
-// (ADR-0059). A failed save clears nothing. A refusal shows at the field it is about, a
+// Recording a flow (S-005, S-006): one form for what the flow form records, chosen with
+// the "Recording" toggle at its top: money in or money out; transfers come with S-007
+// (ADR-0060). Every field is there from the start, so nothing moves when a choice is
+// made; the counterparty is "From" for money in and "To" for money out. "When" takes a
+// date or a period (ADR-0064). In a section of its own on the page until the app shell
+// exists (OQ-049); the form does not depend on where it sits. It offers the accounts
+// with a starting point and every counterparty, with a way to register a new one in a
+// dialog. After a save the form stays: every field goes back to its default (nothing
+// chosen, today, the account used last, the rest empty), focus goes to the toggle, and
+// the status line says what was saved until the next save (ADR-0059, ADR-0060). A failed save clears nothing. A refusal shows at the field it is about, a
 // failure of the whole request above the button.
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
@@ -21,14 +23,16 @@ import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiStatusLine from '../ui/UiStatusLine.vue'
+import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import {
   initialEntry,
-  recordMoneyIn,
+  recordFlow,
   rememberAccount,
   rememberedAccount,
   statusText,
   trackedAccounts,
   type FlowField,
+  type FlowKind,
 } from './flows'
 
 const props = defineProps<{
@@ -44,11 +48,26 @@ type Message = { field: FlowField; text: string } | { field: null; text: string 
 const directory = usePartyDirectory()
 const tracked = computed(() => trackedAccounts(props.accounts ?? []))
 const entry = reactive(initialEntry(props.today, [], null))
+/** What is recorded: nothing chosen at first nor after a save (ADR-0060, decision 4). */
+const kind = ref<FlowKind | null>(null)
+const kindOptions = [
+  { value: 'money_in', label: 'Money in' },
+  { value: 'money_out', label: 'Money out' },
+] as const
+const counterpartyLabel = computed(() => {
+  switch (kind.value) {
+    case 'money_in':
+      return 'From'
+    case 'money_out':
+      return 'To'
+    default:
+      return 'Counterparty'
+  }
+})
 const message = ref<Message | null>(null)
 const status = ref<string | null>(null)
 const busy = ref(false)
 const newName = ref('')
-const accountField = ref<InstanceType<typeof UiCombobox> | null>(null)
 const counterpartyDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 
 const accountOptions = computed(() =>
@@ -67,9 +86,10 @@ function fieldMessage(field: FlowField): FieldMessage | null {
   return current?.field === field ? { level: 'error', text: current.text } : null
 }
 
-/** Every field back to its default (ADR-0059, decision 2). */
+/** Every field back to its default (ADR-0059, decision 2), nothing chosen (ADR-0060). */
 function reset() {
   Object.assign(entry, initialEntry(props.today, tracked.value, rememberedAccount(localStorage)))
+  kind.value = null
 }
 
 // The accounts arrive after the form: the account used last is chosen once they do.
@@ -84,8 +104,12 @@ watch(
 )
 
 async function submit() {
+  if (kind.value === null) {
+    message.value = { field: 'kind', text: 'Choose what you are recording.' }
+    return
+  }
   busy.value = true
-  const result = await recordMoneyIn(props.client, entry, props.today)
+  const result = await recordFlow(props.client, kind.value, entry, props.today)
   busy.value = false
   switch (result.kind) {
     case 'recorded':
@@ -95,7 +119,8 @@ async function submit() {
       // Resetting is a change; what was said about the last entry no longer holds.
       await nextTick()
       message.value = null
-      accountField.value?.focus()
+      // Choosing costs one key (ADR-0060, decision 4).
+      document.getElementById('record-flow-kind-money_in')?.focus()
       break
     case 'invalid':
       message.value = { field: result.field, text: result.message }
@@ -121,7 +146,7 @@ function counterpartyRegistered(counterparty: CounterpartyRow) {
 }
 
 // Changing what was entered clears what was said about it: it may no longer hold.
-watch(entry, () => {
+watch([entry, kind], () => {
   message.value = null
 })
 
@@ -141,9 +166,15 @@ void directory.load()
       novalidate
       @submit.prevent="submit"
     >
+      <UiToggleGroup
+        id="record-flow-kind"
+        v-model="kind"
+        label="Recording"
+        :options="kindOptions"
+        :message="fieldMessage('kind')"
+      />
       <UiCombobox
         id="record-flow-account"
-        ref="accountField"
         v-model="entry.account"
         label="Account"
         :options="accountOptions"
@@ -152,7 +183,7 @@ void directory.load()
       <UiCombobox
         id="record-flow-from"
         v-model="entry.counterparty"
-        label="From"
+        :label="counterpartyLabel"
         :options="counterpartyOptions"
         create-label="New counterparty…"
         :message="fieldMessage('counterparty')"
@@ -161,7 +192,8 @@ void directory.load()
       <UiDateField
         id="record-flow-date"
         v-model="entry.date"
-        label="Date"
+        label="When"
+        mode="interval"
         :today="today"
         :message="fieldMessage('date')"
       />

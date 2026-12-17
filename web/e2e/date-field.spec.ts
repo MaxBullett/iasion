@@ -9,7 +9,7 @@
 // that closes the one around it. Each test sets up its own household (ADR-0047). The
 // instance runs on the real clock, so the tests take today from the session; dates
 // typed with a year do not depend on it.
-import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
 import { addDays, dateLabel, monthTitle, previousMonth, sameMonth } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
 
@@ -145,14 +145,17 @@ test('keeps the form still as the reading appears and goes', async ({ page }) =>
 
 /**
  * ADR-0057 decision 9 with ADR-0058 decision 1: a date field starts on today, and
- * nothing beside it says so: the date and its weekday do.
+ * nothing beside it says so: the date and its weekday do. (The closed calendar's Today,
+ * ADR-0066, is not shown.)
  */
 test('starts on today, with nothing beside it', async ({ page, request }) => {
   const now = await today(request)
   await fromABalance(page)
 
   await expect(atTheEndOf(page)).toHaveValue(dateLabel(now))
-  await expect(form(page).getByText('Today', { exact: true })).toHaveCount(0)
+  await expect(
+    form(page).getByText('Today', { exact: true }).filter({ visible: true }),
+  ).toHaveCount(0)
 })
 
 /** ADR-0058 decision 1: no "Yesterday" either, and the input keeps its width. */
@@ -491,68 +494,66 @@ test('keeps the calendar in the window, clear of the field', async ({ page }) =>
   }
 })
 
+// --- Opening on what the field holds, and Today ------------------------------------
+
+/**
+ * ADR-0066, decision 5, with ADR-0068, decision 1: Today, in the top row of a date
+ * field's calendar too, shows today's month and puts the focus on today, without
+ * choosing it; it is disabled while that is already so.
+ */
+test("goes back to today's month with Today, without choosing it", async ({ page, request }) => {
+  const now = await today(request)
+  await fromABalance(page)
+  await atTheEndOf(page).fill('30.9.2025')
+  await chooseDate(page).click()
+  const todayButton = calendar(page).getByRole('button', { name: 'Today' })
+  await expect(todayButton).toBeEnabled()
+  const link = (await todayButton.boundingBox())!
+  expect(link.y + link.height).toBeLessThanOrEqual((await title(page).boundingBox())!.y)
+
+  await todayButton.click()
+
+  await expect(calendar(page)).toHaveAccessibleName(monthTitle(now))
+  await expect(day(page, now)).toBeFocused()
+  await expect(day(page, now)).not.toHaveAttribute('aria-selected', 'true')
+  await expect(todayButton).toBeDisabled()
+  await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+})
+
 // --- Touch ---------------------------------------------------------------------------
 
 test.describe('with a coarse pointer', () => {
   test.use({ hasTouch: true })
 
-  /** Records the pickers opened, instead of opening the system's, which a test cannot use. */
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      const opened: { type: string; max: string; value: string }[] = []
-      Object.assign(window, { openedPickers: opened })
-      HTMLInputElement.prototype.showPicker = function (this: HTMLInputElement) {
-        opened.push({ type: this.type, max: this.max, value: this.value })
-      }
-    })
+  /** ADR-0066, decision 1: the same calendar opens on every device, and no system picker. */
+  test('opens the same calendar, and no date input behind the button', async ({ page }) => {
+    await fromABalance(page)
+    await atTheEndOf(page).fill('30.9.2025')
+
+    await chooseDate(page).click()
+
+    await expect(calendar(page)).toHaveAccessibleName('September 2025')
+    await expect(form(page).locator('input[type="date"]')).toHaveCount(0)
+    await day(page, '2025-09-15').click()
+    await expect(atTheEndOf(page)).toHaveValue('Mon 15 Sep 2025')
   })
-
-  async function openedPickers(page: Page) {
-    return page.evaluate(
-      () =>
-        (window as unknown as { openedPickers: { type: string; max: string; value: string }[] })
-          .openedPickers,
-    )
-  }
-
-  function pickerInput(page: Page): Locator {
-    return form(page).locator('input[type="date"]')
-  }
 
   /**
-   * ADR-0058 decision 4: on a touch device the button opens the system's date picker,
-   * for the field's date, up to today; not the calendar.
+   * ADR-0066, decision 1: with a coarse pointer the days are at least control-lg (44px)
+   * tall and wide, and the calendar stays in the window.
    */
-  test("opens the system's date picker, up to today", async ({ page, request }) => {
-    const now = await today(request)
-    await fromABalance(page)
-    await atTheEndOf(page).fill('30.9.2025')
-
-    await chooseDate(page).click()
-
-    await expect(calendar(page)).toHaveCount(0)
-    expect(await openedPickers(page)).toEqual([{ type: 'date', max: now, value: '2025-09-30' }])
-  })
-
-  /** The date picked is written into the field as if it had been typed. */
-  test('writes the date picked into the field', async ({ page }) => {
+  test('gives every day a touch-sized target, within the window', async ({ page }) => {
+    const viewport = page.viewportSize()!
     await fromABalance(page)
     await chooseDate(page).click()
 
-    await pickerInput(page).fill('2025-09-30', { force: true })
-
-    await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
-  })
-
-  /** Typing works as on every device; the date input behind the button is not a field. */
-  test('reads what is typed, and keeps the picker out of the way', async ({ page }) => {
-    await fromABalance(page)
-
-    await atTheEndOf(page).fill('30.9.2025')
-    await atTheEndOf(page).press('Tab')
-
-    await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
-    await expect(pickerInput(page)).toHaveAttribute('tabindex', '-1')
-    await expect(pickerInput(page)).toHaveAttribute('aria-hidden', 'true')
+    const box = (await calendar(page).boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+    for (const cell of await calendar(page).getByRole('gridcell').filter({ hasText: /\d/ }).all()) {
+      const target = (await cell.boundingBox())!
+      expect(target.height).toBeGreaterThanOrEqual(44)
+      expect(target.width).toBeGreaterThanOrEqual(44 - 0.5)
+    }
   })
 })
