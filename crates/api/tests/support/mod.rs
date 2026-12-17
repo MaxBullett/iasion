@@ -453,15 +453,13 @@ impl FakeState {
     }
 }
 
-/// The date and balance of the opening balance a starting point gives. "New account,
-/// opened on D": 0.00 at the end of D-1 (ADR-0015).
+/// The date and balance of the opening balance a starting point gives: its balance at
+/// the end of the day before its first day (ADR-0069, decision 3).
 fn opening(starting_point: StartingPoint) -> (jiff::civil::Date, Money) {
-    match starting_point {
-        StartingPoint::ExistingAccount { date, balance } => (date, Money::eur(balance).unwrap()),
-        StartingPoint::NewAccount { opened_on } => {
-            (opened_on.yesterday().unwrap(), Money::zero(Unit::Eur))
-        }
-    }
+    (
+        starting_point.first_day.yesterday().unwrap(),
+        Money::eur(starting_point.balance).unwrap(),
+    )
 }
 
 /// The first version of a fact the fake records, by `acting`.

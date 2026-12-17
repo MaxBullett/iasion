@@ -43,26 +43,15 @@ function form(page: Page) {
   return dialog(page).getByRole('form', { name: 'Record starting point' })
 }
 
-/** Opens the dialog for the wallet and starts tracking it from a balance. */
-async function fromABalance(page: Page) {
+/** Opens the dialog for the wallet's starting point: its first day (ADR-0069). */
+async function openStartingPoint(page: Page) {
   await page.goto('/')
   await page.getByRole('button', { name: `Record starting point for ${wallet}` }).click()
-  await form(page).getByRole('radio', { name: 'From a balance' }).check()
 }
 
-/** Opens the dialog for the wallet and starts tracking it from its opening day. */
-async function fromItsOpeningDay(page: Page) {
-  await page.goto('/')
-  await page.getByRole('button', { name: `Record starting point for ${wallet}` }).click()
-  await form(page).getByRole('radio', { name: 'From its opening day' }).check()
-}
-
-function atTheEndOf(page: Page) {
-  return form(page).getByRole('textbox', { name: 'At the end of' })
-}
-
-function openedOn(page: Page) {
-  return form(page).getByRole('textbox', { name: 'Opened on' })
+/** The date field of the dialog, the first day tracked (ADR-0069). */
+function firstDay(page: Page) {
+  return form(page).getByRole('textbox', { name: 'First day' })
 }
 
 function chooseDate(page: Page) {
@@ -105,23 +94,23 @@ function day(page: Page, date: string) {
  * text becomes the reading, and the date read is the one recorded.
  */
 test('reads a typed date, shows the reading, and records that date', async ({ page }) => {
-  await fromABalance(page)
-  await form(page).getByRole('textbox', { name: 'Balance' }).fill('2450.00')
+  await openStartingPoint(page)
+  await form(page).getByRole('textbox', { name: 'Balance at its start' }).fill('2450.00')
 
-  await atTheEndOf(page).fill('30.9.2025')
+  await firstDay(page).fill('30.9.2025')
 
   await expect(form(page).getByText('Tue 30 Sep 2025', { exact: true })).toBeVisible()
 
-  await atTheEndOf(page).press('Tab')
+  await firstDay(page).press('Tab')
 
-  await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+  await expect(firstDay(page)).toHaveValue('Tue 30 Sep 2025')
   await expect(form(page).getByText('Tue 30 Sep 2025', { exact: true })).toHaveCount(0)
 
   await form(page).getByRole('button', { name: 'Record', exact: true }).click()
 
   await expect(dialog(page)).toHaveCount(0)
   await expect(
-    page.getByText('Opening balance EUR 2,450.00 at the end of 30 Sep 2025', { exact: true }),
+    page.getByText('Tracked from Tue 30 Sep 2025, starting at EUR 2,450.00', { exact: true }),
   ).toBeVisible()
 })
 
@@ -130,16 +119,16 @@ test('reads a typed date, shows the reading, and records that date', async ({ pa
  * The field keeps the line for it, so a press on Record right after typing lands.
  */
 test('keeps the form still as the reading appears and goes', async ({ page }) => {
-  await fromABalance(page)
+  await openStartingPoint(page)
   const record = form(page).getByRole('button', { name: 'Record', exact: true })
   const before = (await record.boundingBox())!.y
 
-  await atTheEndOf(page).fill('30.9.2025')
+  await firstDay(page).fill('30.9.2025')
   await expect(form(page).getByText('Tue 30 Sep 2025', { exact: true })).toBeVisible()
   expect((await record.boundingBox())!.y).toBe(before)
 
-  await atTheEndOf(page).press('Tab')
-  await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+  await firstDay(page).press('Tab')
+  await expect(firstDay(page)).toHaveValue('Tue 30 Sep 2025')
   expect((await record.boundingBox())!.y).toBe(before)
 })
 
@@ -150,9 +139,9 @@ test('keeps the form still as the reading appears and goes', async ({ page }) =>
  */
 test('starts on today, with nothing beside it', async ({ page, request }) => {
   const now = await today(request)
-  await fromABalance(page)
+  await openStartingPoint(page)
 
-  await expect(atTheEndOf(page)).toHaveValue(dateLabel(now))
+  await expect(firstDay(page)).toHaveValue(dateLabel(now))
   await expect(
     form(page).getByText('Today', { exact: true }).filter({ visible: true }),
   ).toHaveCount(0)
@@ -161,15 +150,15 @@ test('starts on today, with nothing beside it', async ({ page, request }) => {
 /** ADR-0058 decision 1: no "Yesterday" either, and the input keeps its width. */
 test('reads "yesterday" without naming it or moving', async ({ page, request }) => {
   const now = await today(request)
-  await fromABalance(page)
-  const before = (await atTheEndOf(page).boundingBox())!
+  await openStartingPoint(page)
+  const before = (await firstDay(page).boundingBox())!
 
-  await atTheEndOf(page).fill('yesterday')
-  await atTheEndOf(page).press('Tab')
+  await firstDay(page).fill('yesterday')
+  await firstDay(page).press('Tab')
 
-  await expect(atTheEndOf(page)).toHaveValue(dateLabel(addDays(now, -1)))
+  await expect(firstDay(page)).toHaveValue(dateLabel(addDays(now, -1)))
   await expect(form(page).getByText('Yesterday', { exact: true })).toHaveCount(0)
-  const after = (await atTheEndOf(page).boundingBox())!
+  const after = (await firstDay(page).boundingBox())!
   expect(after.width).toBe(before.width)
   expect(after.x).toBe(before.x)
 })
@@ -183,16 +172,16 @@ test('rejects what it cannot read, keeps it, and sends nothing', async ({ page }
   page.on('request', (request) => {
     if (request.url().endsWith('/opening-balance')) sent.push(request.url())
   })
-  await fromABalance(page)
-  await form(page).getByRole('textbox', { name: 'Balance' }).fill('2450.00')
+  await openStartingPoint(page)
+  await form(page).getByRole('textbox', { name: 'Balance at its start' }).fill('2450.00')
 
-  await atTheEndOf(page).fill('xyz')
-  await atTheEndOf(page).press('Tab')
+  await firstDay(page).fill('xyz')
+  await firstDay(page).press('Tab')
 
   const message = "Can't read “xyz” as a date. Try 30.9 or 30 Sep."
   await expect(form(page).getByText(message)).toBeVisible()
-  await expect(atTheEndOf(page)).toHaveValue('xyz')
-  await expect(atTheEndOf(page)).toHaveAttribute('aria-invalid', 'true')
+  await expect(firstDay(page)).toHaveValue('xyz')
+  await expect(firstDay(page)).toHaveAttribute('aria-invalid', 'true')
 
   await form(page).getByRole('button', { name: 'Record', exact: true }).click()
 
@@ -203,33 +192,33 @@ test('rejects what it cannot read, keeps it, and sends nothing', async ({ page }
 
 /** ADR-0057 decision 5: a date that does not exist is rejected, not rolled over. */
 test('rejects a day the month does not have', async ({ page }) => {
-  await fromABalance(page)
+  await openStartingPoint(page)
 
-  await atTheEndOf(page).fill('31.9.2025')
-  await atTheEndOf(page).press('Tab')
+  await firstDay(page).fill('31.9.2025')
+  await firstDay(page).press('Tab')
 
   await expect(form(page).getByText('September has 30 days.')).toBeVisible()
-  await expect(atTheEndOf(page)).toHaveValue('31.9.2025')
+  await expect(firstDay(page)).toHaveValue('31.9.2025')
 })
 
 /** ADR-0057 decision 8: no steppers; the arrow keys do not change the date. */
 test('does not step the date with the arrow keys', async ({ page }) => {
-  await fromABalance(page)
-  await atTheEndOf(page).fill('Tue 30 Sep 2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('Tue 30 Sep 2025')
 
-  await atTheEndOf(page).press('ArrowUp')
-  await atTheEndOf(page).press('ArrowDown')
+  await firstDay(page).press('ArrowUp')
+  await firstDay(page).press('ArrowDown')
 
-  await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+  await expect(firstDay(page)).toHaveValue('Tue 30 Sep 2025')
 })
 
 // --- Calendar ------------------------------------------------------------------------
 
 /** ADR-0057 decision 7: the calendar opens from its button, never on focus. */
 test('opens the calendar from its button, not on focus', async ({ page }) => {
-  await fromABalance(page)
+  await openStartingPoint(page)
 
-  await atTheEndOf(page).focus()
+  await firstDay(page).focus()
   await expect(calendar(page)).toHaveCount(0)
 
   await chooseDate(page).click()
@@ -246,7 +235,7 @@ test("opens on today's month, weeks from Monday, with today marked and later day
 }) => {
   const now = await today(request)
   const tomorrow = addDays(now, 1)
-  await fromABalance(page)
+  await openStartingPoint(page)
 
   await chooseDate(page).click()
 
@@ -264,8 +253,8 @@ test("opens on today's month, weeks from Monday, with today marked and later day
 test("opens on the month of the field's date, and writes the day chosen into it", async ({
   page,
 }) => {
-  await fromABalance(page)
-  await atTheEndOf(page).fill('30.9.2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('30.9.2025')
 
   await chooseDate(page).click()
 
@@ -275,13 +264,13 @@ test("opens on the month of the field's date, and writes the day chosen into it"
   await day(page, '2025-09-15').click()
 
   await expect(calendar(page)).toHaveCount(0)
-  await expect(atTheEndOf(page)).toHaveValue('Mon 15 Sep 2025')
+  await expect(firstDay(page)).toHaveValue('Mon 15 Sep 2025')
   await expect(dialog(page)).toBeVisible()
 })
 
 test('pages by month with its buttons', async ({ page }) => {
-  await fromABalance(page)
-  await atTheEndOf(page).fill('30.9.2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('30.9.2025')
   await chooseDate(page).click()
 
   await calendar(page).getByRole('button', { name: 'Previous month' }).click()
@@ -298,7 +287,7 @@ test('pages by month with its buttons', async ({ page }) => {
  */
 test('chooses a day with the keyboard', async ({ page, request }) => {
   const now = await today(request)
-  await fromABalance(page)
+  await openStartingPoint(page)
 
   await chooseDate(page).focus()
   await page.keyboard.press('Enter')
@@ -314,13 +303,13 @@ test('chooses a day with the keyboard', async ({ page, request }) => {
   await page.keyboard.press('Enter')
 
   await expect(calendar(page)).toHaveCount(0)
-  await expect(atTheEndOf(page)).toHaveValue(dateLabel(addDays(now, -8)))
+  await expect(firstDay(page)).toHaveValue(dateLabel(addDays(now, -8)))
   await expect(chooseDate(page)).toBeFocused()
 })
 
 test('pages by month with Page Up, and closes with Escape inside the dialog', async ({ page }) => {
-  await fromABalance(page)
-  await atTheEndOf(page).fill('15.9.2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('15.9.2025')
   await chooseDate(page).click()
   // Focus moves to the day once the calendar is open, a task after the click.
   await expect(day(page, '2025-09-15')).toBeFocused()
@@ -337,17 +326,17 @@ test('pages by month with Page Up, and closes with Escape inside the dialog', as
   await expect(calendar(page)).toHaveCount(0)
   await expect(dialog(page)).toBeVisible()
   await expect(chooseDate(page)).toBeFocused()
-  await expect(atTheEndOf(page)).toHaveValue('Mon 15 Sep 2025')
+  await expect(firstDay(page)).toHaveValue('Mon 15 Sep 2025')
 })
 
 /**
- * ADR-0058 decision 5: an account opens today at the latest, so the calendar of "Opened
- * on" stops at today like every other.
+ * ADR-0069 decision 4: tracking starts today at the latest, so the calendar of "First
+ * day" stops at today like every other.
  */
-test('stops the calendar of "Opened on" at today', async ({ page, request }) => {
+test('stops the calendar of "First day" at today', async ({ page, request }) => {
   const now = await today(request)
   const tomorrow = addDays(now, 1)
-  await fromItsOpeningDay(page)
+  await openStartingPoint(page)
 
   await chooseDate(page).click()
 
@@ -368,8 +357,8 @@ test('stops the calendar of "Opened on" at today', async ({ page, request }) => 
  */
 test('chooses the year and the month from the title, then the day', async ({ page, request }) => {
   const latest = Number((await today(request)).slice(0, 4))
-  await fromABalance(page)
-  await atTheEndOf(page).fill('15.9.2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('15.9.2025')
   await chooseDate(page).click()
 
   await expect(title(page)).toHaveText('September 2025')
@@ -402,7 +391,7 @@ test('chooses the year and the month from the title, then the day', async ({ pag
   await day(page, '2019-03-14').click()
 
   await expect(calendar(page)).toHaveCount(0)
-  await expect(atTheEndOf(page)).toHaveValue('Thu 14 Mar 2019')
+  await expect(firstDay(page)).toHaveValue('Thu 14 Mar 2019')
 })
 
 /**
@@ -413,7 +402,7 @@ test('disables the months and years after today', async ({ page, request }) => {
   const now = await today(request)
   const year = now.slice(0, 4)
   const month = Number(now.slice(5, 7))
-  await fromABalance(page)
+  await openStartingPoint(page)
   await chooseDate(page).click()
 
   await title(page).click()
@@ -438,8 +427,8 @@ test('disables the months and years after today', async ({ page, request }) => {
  * with Page Up moves the days by a year (WAI-ARIA date picker).
  */
 test('moves through the months with the keyboard and chooses with Enter', async ({ page }) => {
-  await fromABalance(page)
-  await atTheEndOf(page).fill('15.9.2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('15.9.2025')
   await chooseDate(page).click()
   await title(page).click()
 
@@ -472,10 +461,7 @@ test('moves through the months with the keyboard and chooses with Enter', async 
 test('keeps the calendar in the window, clear of the field', async ({ page }) => {
   const viewport = page.viewportSize()!
 
-  for (const [open, field] of [
-    [fromABalance, atTheEndOf],
-    [fromItsOpeningDay, openedOn],
-  ] as const) {
+  for (const [open, field] of [[openStartingPoint, firstDay]] as const) {
     await open(page)
     await chooseDate(page).click()
     await expect(calendar(page)).toBeVisible()
@@ -503,8 +489,8 @@ test('keeps the calendar in the window, clear of the field', async ({ page }) =>
  */
 test("goes back to today's month with Today, without choosing it", async ({ page, request }) => {
   const now = await today(request)
-  await fromABalance(page)
-  await atTheEndOf(page).fill('30.9.2025')
+  await openStartingPoint(page)
+  await firstDay(page).fill('30.9.2025')
   await chooseDate(page).click()
   const todayButton = calendar(page).getByRole('button', { name: 'Today' })
   await expect(todayButton).toBeEnabled()
@@ -517,7 +503,7 @@ test("goes back to today's month with Today, without choosing it", async ({ page
   await expect(day(page, now)).toBeFocused()
   await expect(day(page, now)).not.toHaveAttribute('aria-selected', 'true')
   await expect(todayButton).toBeDisabled()
-  await expect(atTheEndOf(page)).toHaveValue('Tue 30 Sep 2025')
+  await expect(firstDay(page)).toHaveValue('Tue 30 Sep 2025')
 })
 
 // --- Touch ---------------------------------------------------------------------------
@@ -527,15 +513,15 @@ test.describe('with a coarse pointer', () => {
 
   /** ADR-0066, decision 1: the same calendar opens on every device, and no system picker. */
   test('opens the same calendar, and no date input behind the button', async ({ page }) => {
-    await fromABalance(page)
-    await atTheEndOf(page).fill('30.9.2025')
+    await openStartingPoint(page)
+    await firstDay(page).fill('30.9.2025')
 
     await chooseDate(page).click()
 
     await expect(calendar(page)).toHaveAccessibleName('September 2025')
     await expect(form(page).locator('input[type="date"]')).toHaveCount(0)
     await day(page, '2025-09-15').click()
-    await expect(atTheEndOf(page)).toHaveValue('Mon 15 Sep 2025')
+    await expect(firstDay(page)).toHaveValue('Mon 15 Sep 2025')
   })
 
   /**
@@ -544,7 +530,7 @@ test.describe('with a coarse pointer', () => {
    */
   test('gives every day a touch-sized target, within the window', async ({ page }) => {
     const viewport = page.viewportSize()!
-    await fromABalance(page)
+    await openStartingPoint(page)
     await chooseDate(page).click()
 
     const box = (await calendar(page).boundingBox())!

@@ -74,18 +74,20 @@ fn household() -> (FakeApp, AccountId) {
     (app, joint)
 }
 
-/// "Existing account": EUR 2,450.00 at the end of 2026-09-30, as in S-004.
+/// "From a day": EUR 2,450.00 at the start of 2026-10-01, as in S-004 (ADR-0069).
 fn existing_account() -> Value {
     json!({
-        "starting_point": "existing_account",
-        "date": "2026-09-30",
+        "first_day": "2026-10-01",
         "balance": { "amount": "2450.00", "unit": "EUR" },
     })
 }
 
-/// "New account", opened on 2026-10-15, as in S-004.
+/// "From a day": a new account opened on 2026-10-15, at EUR 0.00, as in S-004.
 fn new_account() -> Value {
-    json!({ "starting_point": "new_account", "opened_on": "2026-10-15" })
+    json!({
+        "first_day": "2026-10-15",
+        "balance": { "amount": "0.00", "unit": "EUR" },
+    })
 }
 
 /// The joint account as the API shows it, with `opening_balance`.
@@ -103,9 +105,20 @@ fn joint_shown(opening_balance: Value) -> Value {
     })
 }
 
-/// An opening balance as the API shows it.
+/// An opening balance as the API shows it: at the end of `date`, so tracked from the
+/// day after, its `first_day` (ADR-0069, decision 5).
 fn opening_balance_shown(date: &str, amount: &str) -> Value {
-    json!({ "date": date, "balance": { "amount": amount, "unit": "EUR" } })
+    let first_day = date
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .tomorrow()
+        .unwrap()
+        .to_string();
+    json!({
+        "date": date,
+        "first_day": first_day,
+        "balance": { "amount": amount, "unit": "EUR" },
+    })
 }
 
 /// Sam's login identity, where a test gives Sam one.
@@ -116,11 +129,12 @@ const ACME_IMPLICIT_ACCOUNT: &str = "019acb3e-0000-7000-a000-0000000000ff";
 
 // --- POST /api/accounts/{id}/opening-balance --------------------------------------
 
-/// S-004: "Given an account without an opening balance, when I record an opening
-/// balance of EUR 2,450.00 for the end of 2026-09-30, then …" The API passes on an
-/// "existing account" starting point with its date and balance, and answers 201 with
-/// the account, which now shows its opening balance. ADR-0036, decision 8: the acting
-/// member is the signed-in one, never something in the body.
+/// S-004: "Given an account holding EUR 2,450.00 at the start of 2026-10-01, when I
+/// start tracking it from that day, then an opening balance of EUR 2,450.00 is
+/// recorded for the end of 2026-09-30." The API passes on the first day and the
+/// balance (ADR-0069), and answers 201 with the account, which now shows its opening
+/// balance. ADR-0036, decision 8: the acting member is the signed-in one, never
+/// something in the body.
 #[tokio::test]
 async fn records_an_existing_accounts_balance_as_the_signed_in_member() {
     let (app, joint) = household();
@@ -140,19 +154,17 @@ async fn records_an_existing_accounts_balance_as_the_signed_in_member() {
     let (acting, command) = &recorded[0];
     assert_eq!(acting.to_string(), ALEX_ID);
     assert_eq!(command.account, joint);
-    match &command.starting_point {
-        StartingPoint::ExistingAccount { date: at, balance } => {
-            assert_eq!(*at, date(2026, 9, 30));
-            assert_eq!(Money::eur(*balance).unwrap(), eur("2450.00"));
-        }
-        other => panic!("expected an existing account, got {other:?}"),
-    }
+    assert_eq!(command.starting_point.first_day, date(2026, 10, 1));
+    assert_eq!(
+        Money::eur(command.starting_point.balance).unwrap(),
+        eur("2450.00")
+    );
 }
 
-/// S-004: "Given a new account opened on 2026-10-15, when I record its starting point
-/// as "new account", then an opening balance of EUR 0.00 is recorded for the end of
-/// 2026-10-14 (ADR-0015)." The API passes on the day the account was opened; the app
-/// works out the day before, and the account shows it.
+/// S-004: "Given a new account opened on 2026-10-15, when I start tracking it from that
+/// day with a balance of EUR 0.00 at its start, then an opening balance of EUR 0.00 is
+/// recorded for the end of 2026-10-14." The API passes on the first day; the app works
+/// out the day before, and the account shows both.
 #[tokio::test]
 async fn records_a_new_accounts_starting_point() {
     let (app, joint) = household();
@@ -170,10 +182,8 @@ async fn records_a_new_accounts_starting_point() {
     let recorded = api.app.recorded_opening_balances();
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].1.account, joint);
-    match &recorded[0].1.starting_point {
-        StartingPoint::NewAccount { opened_on } => assert_eq!(*opened_on, date(2026, 10, 15)),
-        other => panic!("expected a new account, got {other:?}"),
-    }
+    assert_eq!(recorded[0].1.starting_point.first_day, date(2026, 10, 15));
+    assert_eq!(recorded[0].1.starting_point.balance.to_string(), "0.00");
 }
 
 /// ADR-0036, decision 8; ADR-0028: the opening balance is recorded by whoever signed
@@ -279,27 +289,27 @@ async fn an_implicit_account_takes_no_opening_balance() {
     assert_eq!(recorded[0].1.account.to_string(), ACME_IMPLICIT_ACCOUNT);
 }
 
-/// ADR-0030, decision 2: an opening balance's date is not after today in the
-/// household's time zone. The problem names today, as a date.
+/// ADR-0069, decision 4: tracking starts today at the latest, in the household's time
+/// zone. The problem names today, as a date.
 #[tokio::test]
-async fn a_date_after_today_names_today() {
+async fn a_first_day_after_today_names_today() {
     let (app, _) = household();
     app.fail_record_opening_balance(RecordOpeningBalanceError::AfterToday {
         today: date(2026, 11, 29),
     });
     let api = TestApi::start_with_app(app).await;
     let mut body = existing_account();
-    body["date"] = json!("2026-11-30");
+    body["first_day"] = json!("2026-11-30");
 
     let reply = api.send(record(SETUP_EMAIL, &account_id(0), body)).await;
 
     reply.assert_problem(StatusCode::UNPROCESSABLE_ENTITY, problem::AFTER_TODAY);
     assert_eq!(reply.json()["title"], "The date is after today");
     assert_eq!(reply.json()["today"], "2026-11-29");
-    match &api.app.recorded_opening_balances()[0].1.starting_point {
-        StartingPoint::ExistingAccount { date: at, .. } => assert_eq!(*at, date(2026, 11, 30)),
-        other => panic!("expected an existing account, got {other:?}"),
-    }
+    assert_eq!(
+        api.app.recorded_opening_balances()[0].1.starting_point.first_day,
+        date(2026, 11, 30)
+    );
 }
 
 /// ADR-0019, ADR-0033 decision 11: an amount that is not in whole cents is the app's
@@ -319,12 +329,14 @@ async fn an_amount_not_in_whole_cents_is_passed_on_and_rejected() {
         problem::NOT_WHOLE_MINOR_UNITS,
     );
     assert_eq!(reply.json()["title"], "The amount is not in whole cents");
-    match &api.app.recorded_opening_balances()[0].1.starting_point {
-        StartingPoint::ExistingAccount { balance, .. } => {
-            assert_eq!(balance.to_string(), "2450.001");
-        }
-        other => panic!("expected an existing account, got {other:?}"),
-    }
+    assert_eq!(
+        api.app.recorded_opening_balances()[0]
+            .1
+            .starting_point
+            .balance
+            .to_string(),
+        "2450.001"
+    );
 }
 
 /// An amount whose absolute value is 10^18 or more is out of range (S-004 contract,
@@ -391,52 +403,48 @@ async fn unavailable_is_a_problem() {
     );
 }
 
-/// A body that is not a starting point is rejected before the app sees it: the
-/// starting point is `existing_account` or `new_account`; amounts are decimal strings,
-/// never JSON numbers (ADR-0036, decision 12), in EUR only in R1 (ADR-0055); dates are
-/// `YYYY-MM-DD` (ADR-0036, decision 13).
+/// A body that is not a starting point is rejected before the app sees it: a first day
+/// and a balance (ADR-0069, decision 5), the old `starting_point` shapes included;
+/// amounts are decimal strings, never JSON numbers (ADR-0036, decision 12), in EUR only
+/// in R1 (ADR-0055); dates are `YYYY-MM-DD` (ADR-0036, decision 13).
 #[tokio::test]
 async fn a_malformed_starting_point_is_rejected() {
     let (app, _) = household();
     let api = TestApi::start_with_app(app).await;
-    let existing = |date: Value, balance: Value| json!({ "starting_point": "existing_account", "date": date, "balance": balance });
+    let from = |first_day: Value, balance: Value| json!({ "first_day": first_day, "balance": balance });
     let eur = |amount: Value| json!({ "amount": amount, "unit": "EUR" });
 
     for body in [
         json!({}),
+        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": eur(json!("2450.00")) }),
+        json!({ "starting_point": "new_account", "opened_on": "2026-10-15" }),
         json!({ "date": "2026-09-30", "balance": eur(json!("2450.00")) }),
-        json!({ "starting_point": "opening_balance", "date": "2026-09-30", "balance": eur(json!("2450.00")) }),
-        json!({ "starting_point": "existing", "date": "2026-09-30", "balance": eur(json!("2450.00")) }),
-        json!({ "starting_point": "existing_account", "balance": eur(json!("2450.00")) }),
-        json!({ "starting_point": "existing_account", "date": "2026-09-30" }),
-        json!({ "starting_point": "existing_account", "opened_on": "2026-10-15" }),
-        existing(json!("2026-09-30"), json!("2450.00")),
-        existing(json!("2026-09-30"), json!({ "amount": "2450.00" })),
-        existing(json!("2026-09-30"), json!({ "unit": "EUR" })),
-        existing(json!("2026-09-30"), eur(json!(2450.00))),
-        existing(json!("2026-09-30"), eur(json!(2450))),
-        existing(json!("2026-09-30"), eur(json!("abc"))),
-        existing(json!("2026-09-30"), eur(json!(""))),
-        existing(json!("2026-09-30"), eur(json!("2,450.00"))),
-        existing(json!("2026-09-30"), eur(Value::Null)),
-        existing(
-            json!("2026-09-30"),
+        json!({ "first_day": "2026-10-01" }),
+        json!({ "balance": eur(json!("2450.00")) }),
+        from(json!("2026-10-01"), json!("2450.00")),
+        from(json!("2026-10-01"), json!({ "amount": "2450.00" })),
+        from(json!("2026-10-01"), json!({ "unit": "EUR" })),
+        from(json!("2026-10-01"), eur(json!(2450.00))),
+        from(json!("2026-10-01"), eur(json!(2450))),
+        from(json!("2026-10-01"), eur(json!("abc"))),
+        from(json!("2026-10-01"), eur(json!(""))),
+        from(json!("2026-10-01"), eur(json!("2,450.00"))),
+        from(json!("2026-10-01"), eur(Value::Null)),
+        from(
+            json!("2026-10-01"),
             json!({ "amount": "2450.00", "unit": "USD" }),
         ),
-        existing(
-            json!("2026-09-30"),
+        from(
+            json!("2026-10-01"),
             json!({ "amount": "2450.00", "unit": 978 }),
         ),
-        existing(json!("30.09.2026"), eur(json!("2450.00"))),
-        existing(json!("2026-9-30"), eur(json!("2450.00"))),
-        existing(json!("2026-02-30"), eur(json!("2450.00"))),
-        existing(json!("2026-09-30T00:00:00Z"), eur(json!("2450.00"))),
-        existing(Value::Null, eur(json!("2450.00"))),
-        json!({ "starting_point": "new_account" }),
-        json!({ "starting_point": "new_account", "date": "2026-10-15" }),
-        json!({ "starting_point": "new_account", "opened_on": "tomorrow" }),
-        json!({ "starting_point": "new_account", "opened_on": "2026-13-01" }),
-        json!({ "starting_point": "new_account", "opened_on": 20261015 }),
+        from(json!("01.10.2026"), eur(json!("2450.00"))),
+        from(json!("2026-10-1"), eur(json!("2450.00"))),
+        from(json!("2026-02-30"), eur(json!("2450.00"))),
+        from(json!("2026-10-01T00:00:00Z"), eur(json!("2450.00"))),
+        from(json!("tomorrow"), eur(json!("2450.00"))),
+        from(json!(20261001), eur(json!("2450.00"))),
+        from(Value::Null, eur(json!("2450.00"))),
     ] {
         let reply = api
             .send(record(SETUP_EMAIL, &account_id(0), body.clone()))
@@ -477,7 +485,7 @@ fn joint_from(opening_balance: Value) -> Value {
     })
 }
 
-/// S-004: "Given I register an account and start tracking it from a balance …, then the
+/// S-004: "Given I register an account and start tracking it from a day, then the
 /// account and its opening balance are recorded together." The registration carries
 /// the starting point, in the shape of `POST /api/accounts/{id}/opening-balance`, and
 /// answers 201 with the account showing its opening balance.
@@ -496,19 +504,15 @@ async fn registers_an_account_from_a_balance() {
     );
     let registered = api.app.registered_accounts();
     assert_eq!(registered.len(), 1);
-    match &registered[0].1.starting_point {
-        Some(StartingPoint::ExistingAccount { date: at, balance }) => {
-            assert_eq!(*at, date(2026, 9, 30));
-            assert_eq!(Money::eur(*balance).unwrap(), eur("2450.00"));
-        }
-        other => panic!("expected a balance, got {other:?}"),
-    }
+    let starting_point = registered[0].1.starting_point.as_ref().unwrap();
+    assert_eq!(starting_point.first_day, date(2026, 10, 1));
+    assert_eq!(Money::eur(starting_point.balance).unwrap(), eur("2450.00"));
     // One command: nothing is recorded separately.
     assert!(api.app.recorded_opening_balances().is_empty());
 }
 
-/// S-004: "… start tracking it from its opening day …": the registration passes on the
-/// day it opened, and the account shows EUR 0.00 at the end of the day before.
+/// S-004: a new account, started from its opening day at EUR 0.00: the registration
+/// passes on the first day, and the account shows EUR 0.00 at the end of the day before.
 #[tokio::test]
 async fn registers_an_account_from_its_opening_day() {
     let api = TestApi::start_with_app(household_without_accounts()).await;
@@ -522,12 +526,8 @@ async fn registers_an_account_from_its_opening_day() {
         reply.json(),
         joint_shown(opening_balance_shown("2026-10-14", "0.00"))
     );
-    match &api.app.registered_accounts()[0].1.starting_point {
-        Some(StartingPoint::NewAccount { opened_on }) => {
-            assert_eq!(*opened_on, date(2026, 10, 15));
-        }
-        other => panic!("expected an opening day, got {other:?}"),
-    }
+    let starting_point = api.app.registered_accounts()[0].1.starting_point.clone().unwrap();
+    assert_eq!(starting_point.first_day, date(2026, 10, 15));
 }
 
 /// S-004: "Given I register an account and choose to start tracking it later, then it
@@ -563,13 +563,14 @@ async fn registering_with_a_malformed_opening_balance_is_rejected() {
         json!({}),
         json!("later"),
         json!({ "starting_point": "later" }),
-        json!({ "starting_point": "existing_account", "date": "2026-09-30" }),
-        json!({ "starting_point": "existing_account", "date": "30.09.2026", "balance": { "amount": "2450.00", "unit": "EUR" } }),
-        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": 2450, "unit": "EUR" } }),
-        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": "2,450.00", "unit": "EUR" } }),
-        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": "2450.00", "unit": "USD" } }),
-        json!({ "starting_point": "new_account" }),
-        json!({ "starting_point": "new_account", "opened_on": "tomorrow" }),
+        json!({ "starting_point": "existing_account", "date": "2026-09-30", "balance": { "amount": "2450.00", "unit": "EUR" } }),
+        json!({ "starting_point": "new_account", "opened_on": "2026-10-15" }),
+        json!({ "first_day": "2026-10-01" }),
+        json!({ "first_day": "01.10.2026", "balance": { "amount": "2450.00", "unit": "EUR" } }),
+        json!({ "first_day": "2026-10-01", "balance": { "amount": 2450, "unit": "EUR" } }),
+        json!({ "first_day": "2026-10-01", "balance": { "amount": "2,450.00", "unit": "EUR" } }),
+        json!({ "first_day": "2026-10-01", "balance": { "amount": "2450.00", "unit": "USD" } }),
+        json!({ "first_day": "tomorrow", "balance": { "amount": "0.00", "unit": "EUR" } }),
     ] {
         let reply = api
             .send(register(SETUP_EMAIL, joint_from(opening_balance.clone())))

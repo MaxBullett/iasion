@@ -169,25 +169,31 @@ fn eur(text: &str) -> Money {
     Money::eur(text.parse().unwrap()).unwrap()
 }
 
-/// "Existing account": its balance at the end of `date`.
-fn existing(account: AccountId, date: Date, balance: &str) -> RecordOpeningBalance {
+/// "From a day": tracked from `first_day`, with `balance` at its start (ADR-0069).
+fn from_day(account: AccountId, first_day: Date, balance: &str) -> RecordOpeningBalance {
     RecordOpeningBalance {
         account,
-        starting_point: StartingPoint::ExistingAccount {
-            date,
-            // A decimal (ADR-0033, decision 11), inferred from the command's field type:
-            // iasion-app does not depend on rust_decimal directly.
-            balance: balance.parse().unwrap(),
-        },
+        starting_point: starting_point(first_day, balance),
     }
 }
 
-/// "New account, opened on `opened_on`".
-fn new_account(account: AccountId, opened_on: Date) -> RecordOpeningBalance {
-    RecordOpeningBalance {
-        account,
-        starting_point: StartingPoint::NewAccount { opened_on },
+fn starting_point(first_day: Date, balance: &str) -> StartingPoint {
+    StartingPoint {
+        first_day,
+        // A decimal (ADR-0033, decision 11), inferred from the command's field type:
+        // iasion-app does not depend on rust_decimal directly.
+        balance: balance.parse().unwrap(),
     }
+}
+
+/// The balance at the end of `date`: tracked from the day after (ADR-0069, decision 3).
+fn existing(account: AccountId, date: Date, balance: &str) -> RecordOpeningBalance {
+    from_day(account, date.tomorrow().unwrap(), balance)
+}
+
+/// A new account opened on `opened_on`: tracked from that day, at 0.00 (ADR-0069).
+fn new_account(account: AccountId, opened_on: Date) -> RecordOpeningBalance {
+    from_day(account, opened_on, "0.00")
 }
 
 /// The date of the criteria: EUR 2,450.00 for the end of 2026-09-30.
@@ -710,10 +716,13 @@ async fn a_zero_opening_balance_is_accepted(pool: PgPoolOptions, connect: PgConn
 
 // --- Today ----------------------------------------------------------------------------
 
-/// ADR-0030, decision 2: no fact is dated after today. An opening balance for the end
-/// of tomorrow is rejected, naming today; one for the end of today is accepted.
+/// Given today is 2026-12-15, when I start tracking an account from 2026-12-16,
+/// whatever its balance, then it is rejected: tracking starts today at the latest
+/// (ADR-0058, ADR-0069, decision 4). Here today is 2026-11-28: a first day tomorrow
+/// is rejected naming today, though its opening balance would be dated today; a first
+/// day today is accepted, dated yesterday.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn an_opening_balance_after_today_is_rejected(
+async fn tracking_starts_today_at_the_latest_whatever_the_balance(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -723,7 +732,7 @@ async fn an_opening_balance_after_today_is_rejected(
     let tomorrow = app
         .record_opening_balance(
             household.alex,
-            existing(household.joint, date(2026, 11, 29), "2450.00"),
+            from_day(household.joint, date(2026, 11, 29), "2450.00"),
         )
         .await;
 
@@ -735,17 +744,50 @@ async fn an_opening_balance_after_today_is_rejected(
 
     app.record_opening_balance(
         household.alex,
-        existing(household.joint, today(), "2450.00"),
+        from_day(household.joint, today(), "2450.00"),
     )
     .await
     .unwrap();
+    let opening_balance = app
+        .opening_balance(household.joint)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(opening_balance.date, date(2026, 11, 27));
+    assert_eq!(opening_balance.first_day(), today());
+}
+
+/// Given an account holding EUR 2,450.00 at the start of 2026-10-01, when I start
+/// tracking it from that day, then an opening balance of EUR 2,450.00 is recorded for
+/// the end of 2026-09-30 (ADR-0069, decision 3).
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn a_balance_at_the_start_of_a_day_is_the_end_of_the_day_before(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+
+    app.record_opening_balance(
+        household.alex,
+        from_day(household.joint, date(2026, 10, 1), "2450.00"),
+    )
+    .await
+    .unwrap();
+
+    let opening_balance = app
+        .opening_balance(household.joint)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(opening_balance.date, september_30());
+    assert_eq!(opening_balance.first_day(), date(2026, 10, 1));
+    assert_eq!(opening_balance.balance, eur("2450.00"));
     assert_eq!(
-        app.opening_balance(household.joint)
+        app.derived_position(household.joint, september_30())
             .await
-            .unwrap()
-            .unwrap()
-            .date,
-        today()
+            .unwrap(),
+        Some(eur("2450.00"))
     );
 }
 
@@ -796,7 +838,7 @@ async fn today_is_in_the_households_time_zone_ahead_of_utc(
     let recorded = app
         .record_opening_balance(
             household.alex,
-            existing(household.joint, date(2026, 11, 29), "2450.00"),
+            from_day(household.joint, date(2026, 11, 29), "2450.00"),
         )
         .await;
 
@@ -816,7 +858,7 @@ async fn today_is_in_the_households_time_zone_behind_utc(
     let rejected = app
         .record_opening_balance(
             household.alex,
-            existing(household.joint, date(2026, 11, 28), "2450.00"),
+            from_day(household.joint, date(2026, 11, 28), "2450.00"),
         )
         .await;
 
@@ -1155,17 +1197,14 @@ fn alex_current(household: &Household, starting_point: Option<StartingPoint>) ->
     }
 }
 
-/// "From a balance": its balance at the end of `date`.
+/// "From a day", with the balance at the end of `date`: tracked from the day after.
 fn from_a_balance(date: Date, balance: &str) -> Option<StartingPoint> {
-    Some(StartingPoint::ExistingAccount {
-        date,
-        balance: balance.parse().unwrap(),
-    })
+    Some(starting_point(date.tomorrow().unwrap(), balance))
 }
 
-/// "From its opening day": opened on `opened_on`.
+/// "From a day", a new account opened on `opened_on`: 0.00 at its start.
 fn from_its_opening_day(opened_on: Date) -> Option<StartingPoint> {
-    Some(StartingPoint::NewAccount { opened_on })
+    Some(starting_point(opened_on, "0.00"))
 }
 
 /// Given I register an account and start tracking it from a balance, then the account

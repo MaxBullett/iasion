@@ -19,8 +19,7 @@ test.beforeEach(async ({ request }) => {
     owners: [{ party: session.member.id, share: { numerator: 1, denominator: 1 } }],
   })
   await create(request, `/api/accounts/${joint.id}/opening-balance`, {
-    starting_point: 'existing_account',
-    date: '2026-09-30',
+    first_day: '2026-10-01',
     balance: { amount: '2450.00', unit: 'EUR' },
   })
 })

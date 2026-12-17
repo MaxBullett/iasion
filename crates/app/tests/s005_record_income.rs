@@ -79,8 +79,9 @@ async fn set_up_in(app: &PgApp, time_zone: &str) -> Household {
         alex,
         RecordOpeningBalance {
             account: joint,
-            starting_point: StartingPoint::ExistingAccount {
-                date: september_30(),
+            // The balance at the end of 2026-09-30: tracked from 2026-10-01 (ADR-0069).
+            starting_point: StartingPoint {
+                first_day: september_30().tomorrow().unwrap(),
                 balance: "2450.00".parse().unwrap(),
             },
         },
