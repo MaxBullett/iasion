@@ -12,11 +12,13 @@
 // counterparty, with a way to register a new one in a dialog. After a save the form
 // stays: every field goes back to its default (today, the account used last, the rest
 // empty), nothing is chosen, so the form folds back to the toggle with focus on it,
-// Record says what its request is doing, and what was saved shows in "Recorded just now"
-// under the form and is said to screen readers (ADR-0059, ADR-0060, ADR-0073, ADR-0074).
+// Record says what its request is doing, and what was saved shows at the top of "Last
+// recorded" under the form and is said to screen readers (ADR-0059, ADR-0060, ADR-0073,
+// ADR-0074). "Last recorded" is what the signed-in member recorded, read from the API:
+// three at first, ten more per "Show more".
 // A failed save clears nothing. A refusal shows at the field it is about, a failure of
 // the whole request above the button.
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
 import type { ApiClient } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
@@ -39,6 +41,7 @@ import {
   initialEntry,
   kindHint,
   prefilledChargedBy,
+  lastRecorded,
   recentEntry,
   recordFlow,
   rememberAccount,
@@ -57,6 +60,8 @@ const props = defineProps<{
   today: string
   /** The accounts as the accounts section lists them; `null` until loaded. */
   accounts: AccountRow[] | null
+  /** The signed-in member, whose last recorded the recent entries show (ADR-0074). */
+  member: string
 }>()
 
 type Message = { field: FlowField; text: string } | { field: null; text: string }
@@ -78,6 +83,50 @@ const otherLabel = computed(() => (moneyOut.value ? 'To' : 'From'))
 const message = ref<Message | null>(null)
 const status = ref<string | null>(null)
 const recent = ref<RecentEntry[]>([])
+/** The recent entries as read from the API (ADR-0074, decisions 2 and 8). */
+const recentState = ref<'loading' | 'listed' | 'failed'>('loading')
+const recentMore = ref<'none' | 'more' | 'loading' | 'failed'>('none')
+const recentFailure = ref<string | null>(null)
+const recentNext = ref<string | null>(null)
+/** The row the last save added, to flash once. */
+const arrived = ref<string | null>(null)
+
+function failureText(result: { kind: 'refused'; title: string } | { kind: 'unreachable' }) {
+  return result.kind === 'refused' ? result.title : 'The server cannot be reached.'
+}
+
+/** The last three, latest first; a save made meanwhile stays at the top. */
+async function loadRecent() {
+  recentState.value = 'loading'
+  const result = await lastRecorded(props.client, props.member)
+  if (result.kind !== 'listed') {
+    recentFailure.value = failureText(result)
+    recentState.value = 'failed'
+    return
+  }
+  const read = new Set(result.entries.map((each) => each.id))
+  recent.value = [...recent.value.filter((each) => !read.has(each.id)), ...result.entries]
+  recentNext.value = result.next
+  recentMore.value = result.next === null ? 'none' : 'more'
+  recentState.value = 'listed'
+}
+
+/** "Show more": the next ten after the last page (decision 8). */
+async function showMoreRecent() {
+  if (recentNext.value === null || recentMore.value === 'loading') return
+  recentMore.value = 'loading'
+  const result = await lastRecorded(props.client, props.member, recentNext.value)
+  if (result.kind !== 'listed') {
+    recentFailure.value = failureText(result)
+    recentMore.value = 'failed'
+    return
+  }
+  recent.value = [...recent.value, ...result.entries]
+  recentNext.value = result.next
+  recentMore.value = result.next === null ? 'none' : 'more'
+}
+
+onMounted(loadRecent)
 /** Record while its request runs, and just after it succeeded (ADR-0074, decision 1). */
 const busy = ref(false)
 const done = ref(false)
@@ -159,6 +208,7 @@ async function submit() {
       reset()
       status.value = statusText(result.transaction)
       recent.value = addedEntry(recent.value, recentEntry(result.transaction))
+      arrived.value = result.transaction.id
       showDone()
       // Resetting is a change; what was said about the last entry no longer holds.
       await nextTick()
@@ -335,9 +385,15 @@ void directory.load()
     </form>
     <UiRecentEntries
       id="record-flow-recent"
-      heading="Recorded just now"
+      heading="Last recorded"
       :entries="recent"
+      :state="recentState"
+      :more="recentMore"
+      :failure="recentFailure"
+      :arrived="arrived"
       :announcement="status"
+      @more="showMoreRecent"
+      @retry="loadRecent"
     />
     <UiDialog id="new-counterparty" ref="counterpartyDialog" title="New counterparty">
       <template #default="{ titleId }">

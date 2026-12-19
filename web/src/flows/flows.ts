@@ -437,7 +437,46 @@ export function recentEntry(transaction: Transaction): RecentEntry {
     id: transaction.id,
     title: `${name(from)} → ${name(to)}`,
     detail: `${when} · ${kind}${fee}`,
+    note: transaction.note,
     amount: amountText(to?.amount.amount ?? '0'),
     unit: to?.amount.unit ?? 'EUR',
+  }
+}
+
+export type LastRecordedResult =
+  | { kind: 'listed'; entries: RecentEntry[]; next: string | null }
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+/** How many the list shows at first, and how many more "Show more" fetches (ADR-0074). */
+const firstPage = 3
+const nextPage = 10
+
+/**
+ * What `member` recorded, latest first, as rows (ADR-0074, decisions 2 and 8): the last
+ * three, or after `after`, the next ten. `next` asks for the ones that follow.
+ */
+export async function lastRecorded(
+  client: ApiClient,
+  member: string,
+  after?: string,
+): Promise<LastRecordedResult> {
+  const query =
+    after === undefined
+      ? { recorded_by: member, limit: firstPage }
+      : { recorded_by: member, limit: nextPage, after }
+  try {
+    const { data, error, response } = await client.GET('/api/transactions', {
+      params: { query },
+    })
+    if (data)
+      return { kind: 'listed', entries: data.transactions.map(recentEntry), next: data.next }
+    return {
+      kind: 'refused',
+      status: response.status,
+      title: error?.title ?? `The server answered ${response.status}`,
+    }
+  } catch {
+    return { kind: 'unreachable' }
   }
 }

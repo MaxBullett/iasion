@@ -1,35 +1,50 @@
 <script setup lang="ts">
-// Recent entries (docs/design/components.md, Recent entries; ADR-0074): what a form saved
-// since the page was opened, newest first, so each entry can be checked against what it
-// was entered from. Five rows show, the rest behind "Show N more"; not shown while
-// empty. The newest row flashes once: its `surface-3` fill fades out over about 1.5
-// seconds, or under reduced motion holds for two and goes without fading. Each save is
-// said once to screen readers by a visually hidden status region; the list is not live.
+// Recent entries (docs/design/components.md, Recent entries; ADR-0074): what a form
+// saved, latest first, read from the API so it survives a reload and shows where work
+// stopped. Three rows at first; "Show more" fetches the next ten. While the list loads,
+// its heading and three skeleton rows stand in, and three while more load; when it
+// cannot be read, an error box with "Try again". Not shown while empty. A row a save
+// adds flashes once: its `surface-3` fill fades out over about 1.5 seconds, or under
+// reduced motion holds for two and goes without fading. Each save is said once to
+// screen readers by a visually hidden status region; the list is not live.
 import { computed, ref, watch } from 'vue'
-import { shownEntries, type RecentEntry } from './recentEntries'
+import UiButton from './UiButton.vue'
+import UiErrorBox from './UiErrorBox.vue'
+import type { RecentEntry } from './recentEntries'
 
 const props = defineProps<{
   id: string
-  /** What the list holds, as its heading says it: "Recorded just now". */
+  /** What the list holds, as its heading says it: "Last recorded". */
   heading: string
   entries: readonly RecentEntry[]
+  /** The first page: loading, read, or not read. */
+  state: 'loading' | 'listed' | 'failed'
+  /** What follows the rows shown: nothing, more to fetch, fetching, or not fetched. */
+  more: 'none' | 'more' | 'loading' | 'failed'
+  /** What failed, in plain words, when the list or more of it could not be read. */
+  failure: string | null
+  /** The row a save just added, to flash once; rows read with the page never are. */
+  arrived: string | null
   /** The sentence a screen reader hears for the last save; nothing before the first. */
   announcement: string | null
 }>()
 
-const all = ref(false)
-const rows = computed(() => shownEntries(props.entries, all.value))
-const headingId = computed(() => `${props.id}-heading`)
+defineEmits<{ more: []; retry: [] }>()
 
-/** The newest row while it is marked: about two seconds after it arrives. */
+const headingId = computed(() => `${props.id}-heading`)
+const shown = computed(() => props.state === 'loading' || props.entries.length > 0)
+/** Skeleton rows: three while the list loads or more of it does. */
+const skeletons = computed(() => (props.state === 'loading' || props.more === 'loading' ? 3 : 0))
+
+/** The added row while it is marked: about two seconds after it arrives. */
 const marked = ref<string | null>(null)
 let unmark: ReturnType<typeof setTimeout> | undefined
 watch(
-  () => props.entries[0]?.id,
-  (newest, before) => {
-    if (newest === undefined || newest === before) return
+  () => props.arrived,
+  (arrived) => {
+    if (arrived === null) return
     clearTimeout(unmark)
-    marked.value = newest
+    marked.value = arrived
     unmark = setTimeout(() => (marked.value = null), 2000)
   },
 )
@@ -37,11 +52,17 @@ watch(
 
 <template>
   <p class="announcement" role="status">{{ announcement ?? '' }}</p>
-  <section v-if="entries.length > 0" class="recent" :aria-labelledby="headingId">
+  <UiErrorBox v-if="state === 'failed'">
+    {{ failure }}
+    <template #action>
+      <UiButton @click="$emit('retry')">Try again</UiButton>
+    </template>
+  </UiErrorBox>
+  <section v-else-if="shown" class="recent" :aria-labelledby="headingId">
     <h3 :id="headingId" class="heading">{{ heading }}</h3>
-    <ul class="list" :aria-labelledby="headingId">
+    <ul class="list" :aria-labelledby="headingId" :aria-busy="skeletons > 0 ? 'true' : undefined">
       <li
-        v-for="entry in rows.shown"
+        v-for="entry in entries"
         :key="entry.id"
         class="row"
         :class="{ marked: entry.id === marked }"
@@ -49,15 +70,29 @@ watch(
         <span class="what">
           <span class="title">{{ entry.title }}</span>
           <span class="detail">{{ entry.detail }}</span>
+          <span v-if="entry.note" class="note">{{ entry.note }}</span>
         </span>
         <span class="amount">
           {{ entry.amount }} <span class="unit">{{ entry.unit }}</span>
         </span>
       </li>
+      <li v-for="n in skeletons" :key="`skeleton-${n}`" class="row skeleton" aria-hidden="true">
+        <span class="what">
+          <span class="bar title-bar" />
+          <span class="bar detail-bar" />
+        </span>
+        <span class="bar amount-bar" />
+      </li>
     </ul>
-    <button v-if="rows.more > 0" type="button" class="more" @click="all = true">
-      Show {{ rows.more }} more
+    <button v-if="more === 'more'" type="button" class="more" @click="$emit('more')">
+      Show more
     </button>
+    <UiErrorBox v-else-if="more === 'failed'">
+      {{ failure }}
+      <template #action>
+        <UiButton @click="$emit('more')">Try again</UiButton>
+      </template>
+    </UiErrorBox>
   </section>
 </template>
 
@@ -141,11 +176,56 @@ watch(
   font-weight: var(--body-strong-weight);
 }
 
-.detail {
+.detail,
+.note {
   font-size: var(--label-size);
   line-height: var(--label-line);
   font-weight: var(--label-weight);
   color: var(--ink-2);
+}
+
+/* The note in full, wrapping (ADR-0074, decision 2). */
+.note {
+  overflow-wrap: anywhere;
+}
+
+/* A skeleton row in the shape of a row (components.md, States): blocks in surface-2,
+   pulsing, still under reduced motion. */
+.skeleton {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+.bar {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.title-bar {
+  inline-size: 60%;
+  block-size: calc(var(--body-size) * var(--body-line));
+}
+
+.detail-bar {
+  inline-size: 40%;
+  block-size: calc(var(--label-size) * var(--label-line));
+}
+
+.amount-bar {
+  inline-size: 4.5rem;
+  block-size: calc(var(--figure-row-size) * var(--figure-row-line));
 }
 
 .amount {
@@ -162,7 +242,7 @@ watch(
   color: var(--ink-3);
 }
 
-/* An action link (components.md, Button): "Show 7 more". */
+/* An action link (components.md, Button): "Show more". */
 .more {
   padding: 0;
   border: 0;

@@ -45,7 +45,12 @@ onMounted(load)
           :today="state.household.today"
           @accounts="accounts = $event"
         />
-        <FlowSection :client="client" :today="state.household.today" :accounts="accounts" />
+        <FlowSection
+          :client="client"
+          :today="state.household.today"
+          :accounts="accounts"
+          :member="state.member.id"
+        />
       </template>
       <template v-else>
         <p>Signed in as {{ state.email }}</p>
