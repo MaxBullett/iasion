@@ -525,9 +525,14 @@ Use:
 
 - Under the form, in a list of its own with a heading that says what it holds ("Last
   recorded"). One form, one list; never one list for several forms.
-- One row per entry, naming what identifies it: for a flow, from and to, the date and
-  the kind, the amount with its unit, and a fee in the second line. A note follows in
-  full as a third line, only when there is one.
+- One row per entry, naming what identifies it: for a flow, from and to, the date, the
+  amount with its unit, and a fee in the second line. A note follows in full as a third
+  line, only when there is one.
+- Which way the money went, by sign and direction, never by colour: the amount signed
+  for the household ("+" in, "−" out, no sign for a move between the household's
+  accounts), an icon in `ink-3` at the row's start (an arrow in, an arrow out, two
+  opposing arrows) named for screen readers ("Money in", "Money out", "Transfer"), and
+  "Transfer" in the second line for a move.
 - What the signed-in member saved, read from the API, so it survives a reload. Three
   rows at first; the action link "Show more" fetches the next ten and goes once there
   are no more. Not shown while empty.
