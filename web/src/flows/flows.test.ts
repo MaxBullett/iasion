@@ -1,5 +1,5 @@
-// Recording money in against a mocked API (S-005, ADR-0059, ADR-0060, ADR-0061). The
-// rules are the backend's; this only turns the form into a request, the answers into
+// Recording a flow against a mocked API (S-005 to S-007, ADR-0059, ADR-0060, ADR-0072).
+// The rules are the backend's; this only turns the form into movements, the answers into
 // what the form shows at its fields, and the recorded transaction into the status line.
 // The form resets to its defaults after a save: today, the account used last, the
 // rest empty (ADR-0059). The account used last is remembered in the browser, per
@@ -19,14 +19,22 @@ import {
   recordTransactionProblemHandler,
   recordTransactionUnreachableHandler,
 } from '../mocks/handlers'
+import type { CounterpartyRow } from '../counterparties/counterparties'
 import {
-  chargedBy,
+  chargedByOptions,
+  endpointOf,
+  endpointValue,
+  fromOptions,
   initialEntry,
+  kindHint,
+  prefilledChargedBy,
   recordFlow,
   recordMoneyIn,
   rememberAccount,
   rememberedAccount,
   statusText,
+  switchKind,
+  toOptions,
   trackedAccounts,
   type FlowEntry,
   type FlowKind,
@@ -68,16 +76,20 @@ const accountRows: AccountRow[] = [
   },
 ]
 
+/** The counterparties as the form lists them: ACME GmbH, Grocery merchants, Example Bank. */
+const counterpartyRows: CounterpartyRow[] = [...householdCounterparties, exampleBank].map(
+  ({ id, name, party_kind }) => ({ id, name, kind: party_kind }),
+)
+
 /** S-005's salary as entered: EUR 3,800.00 from ACME GmbH into the joint account. */
 const salary: FlowEntry = {
   account: joint,
-  counterparty: acme,
+  other: { counterparty: acme },
   date: '28.10',
   amount: '3,800.00',
   note: 'October salary, includes bonus',
-  to: null,
   fee: '',
-  feeCounterparty: null,
+  chargedBy: null,
 }
 
 async function sentFor(entry: FlowEntry): Promise<unknown[]> {
@@ -123,13 +135,12 @@ describe('initialEntry', () => {
   it('starts with today and the account used last, the rest empty', () => {
     expect(initialEntry(today, trackedAccounts(accountRows), joint)).toEqual({
       account: joint,
-      counterparty: null,
+      other: null,
       date: 'Sun 29 Nov 2026',
       amount: '',
       note: '',
-      to: null,
       fee: '',
-      feeCounterparty: null,
+      chargedBy: null,
     })
   })
 
@@ -175,25 +186,166 @@ describe('rememberAccount', () => {
   })
 })
 
+/** When a request is for: a date or an interval (ADR-0065). */
+type When = { date: string } | { interval: { first: string; last: string } }
+
+/** A request of money in from `counterparty` into the joint account. */
+function moneyIn(counterparty: string, amount: string, when: When) {
+  return {
+    ...when,
+    movements: [
+      {
+        from: { counterparty },
+        to: { account: joint },
+        amount: { amount, unit: 'EUR' as const },
+      },
+    ],
+    note: null,
+  }
+}
+
+/** A request of money out of the joint account to `to`, with a fee charged by `fee`. */
+function moneyOut(
+  to: { account: string } | { counterparty: string },
+  amount: string,
+  when: When,
+  fee?: { amount: string; chargedBy: string },
+) {
+  return {
+    ...when,
+    movements: [
+      { from: { account: joint }, to, amount: { amount, unit: 'EUR' as const } },
+      ...(fee
+        ? [
+            {
+              from: { account: joint },
+              to: { counterparty: fee.chargedBy },
+              amount: { amount: fee.amount, unit: 'EUR' as const },
+            },
+          ]
+        : []),
+    ],
+    note: null,
+  }
+}
+
+describe('kindHint', () => {
+  /**
+   * ADR-0072, decision 8: each option says what it means once chosen
+   * (components.md, Toggle group); nothing is said before a choice.
+   */
+  it('says what money in and money out mean, and nothing before a choice', () => {
+    expect(kindHint('money_in')).toBe('Arriving from a counterparty.')
+    expect(kindHint('money_out')).toBe(
+      'Leaving one of your accounts, to a counterparty or to another of your accounts.',
+    )
+    expect(kindHint(null)).toBeNull()
+  })
+})
+
+describe('the other side', () => {
+  /** ADR-0072, decision 9: money in comes from counterparties only. */
+  it('offers counterparties as money in’s From, in the order listed', () => {
+    expect(fromOptions(counterpartyRows)).toEqual(
+      counterpartyRows.map(({ id, name }) => ({
+        value: endpointValue({ counterparty: id }),
+        label: name,
+      })),
+    )
+  })
+
+  /**
+   * ADR-0072, decision 9: money out goes to counterparties, then to the tracked
+   * accounts, in two groups. The account it leaves is offered too: the backend says
+   * `same-account`, and an account missing from a list reads as a fault.
+   */
+  it('offers counterparties, then tracked accounts, as money out’s To', () => {
+    expect(toOptions(counterpartyRows, trackedAccounts(accountRows))).toEqual([
+      ...counterpartyRows.map(({ id, name }) => ({
+        value: endpointValue({ counterparty: id }),
+        label: name,
+        group: 'Counterparties',
+      })),
+      {
+        value: endpointValue({ account: joint }),
+        label: 'Joint current account',
+        group: 'Your accounts',
+      },
+    ])
+  })
+
+  /** An account and a counterparty never share a value, whatever their IDs. */
+  it('tells an account from a counterparty in the value it chooses', () => {
+    for (const endpoint of [{ account: joint }, { counterparty: acme }]) {
+      expect(endpointOf(endpointValue(endpoint))).toEqual(endpoint)
+    }
+    expect(endpointValue({ account: joint })).not.toBe(endpointValue({ counterparty: joint }))
+    expect(endpointOf(null)).toBeNull()
+    expect(endpointValue(null)).toBeNull()
+  })
+
+  /**
+   * ADR-0060, decision 2: fields both kinds share keep their values when the choice
+   * changes. An account in To cannot be money in's From, so it is cleared then.
+   */
+  it('keeps what both kinds share when the choice changes, but no account as From', () => {
+    const toAccount: FlowEntry = { ...salary, other: { account: wallet }, fee: '2.00' }
+    expect(switchKind(toAccount, 'money_in')).toEqual({ ...toAccount, other: null })
+    expect(switchKind(salary, 'money_out')).toEqual(salary)
+    expect(switchKind(toAccount, 'money_out')).toEqual(toAccount)
+  })
+})
+
+describe('Charged by', () => {
+  /** ADR-0072, decision 10: the form offers institutions only. */
+  it('offers institutions only', () => {
+    expect(chargedByOptions(counterpartyRows)).toEqual([
+      { value: exampleBank.id, label: 'Example Bank' },
+    ])
+  })
+
+  /** ADR-0072, decision 9: prefilled with the institution of the account it leaves. */
+  it('prefills the institution of the account', () => {
+    expect(prefilledChargedBy(joint, accountRows)).toBe(exampleBank.id)
+  })
+
+  it('prefills nobody for an account at no institution, or none chosen', () => {
+    expect(prefilledChargedBy(wallet, accountRows)).toBeNull()
+    expect(prefilledChargedBy(null, accountRows)).toBeNull()
+    expect(prefilledChargedBy('019acb3e-0000-7000-a000-0000000000ff', accountRows)).toBeNull()
+  })
+})
+
 describe('recordMoneyIn', () => {
   /**
    * S-005: "when I record income of EUR 3,800.00 from ACME GmbH into the account at
-   * 2026-10-28" (ADR-0061: tagged `money_in`, the amount without a sign as a decimal
-   * string, the date as YYYY-MM-DD, the note as typed).
+   * 2026-10-28" (ADR-0072, decision 1: one movement from the counterparty into the
+   * account, the amount without a sign as a decimal string, the date as YYYY-MM-DD, the
+   * note as typed).
    */
-  it('sends money in with its account, counterparty, date, amount and note', async () => {
+  it('sends money in as one movement from the counterparty into the account', async () => {
     expect(await sentFor(salary)).toEqual([
       {
-        recording: 'money_in',
-        account: joint,
-        counterparty: acme,
         date: '2026-10-28',
-        amount: { amount: '3800.00', unit: 'EUR' },
+        movements: [
+          {
+            from: { counterparty: acme },
+            to: { account: joint },
+            amount: { amount: '3800.00', unit: 'EUR' },
+          },
+        ],
         note: 'October salary, includes bonus',
       },
     ])
   })
 
+  /** ADR-0072, decision 9: money in has no fee; one typed before switching is not sent. */
+  it('sends no fee with money in', async () => {
+    const [sent] = (await sentFor({ ...salary, fee: '2.00', chargedBy: exampleBank.id })) as {
+      movements: unknown[]
+    }[]
+    expect(sent!.movements).toHaveLength(1)
+  })
   /** S-005: "A note is optional." An empty note is sent as none; trimming is the API's. */
   it('sends no note when none was typed, and a typed one as typed', async () => {
     const [none] = (await sentFor({ ...salary, note: '' })) as { note: unknown }[]
@@ -217,7 +369,10 @@ describe('recordMoneyIn', () => {
 
   it('removes thousands separators and spaces around the amount before sending it', async () => {
     const amount = async (typed: string) =>
-      ((await sentFor({ ...salary, amount: typed }))[0] as { amount: unknown } | undefined)?.amount
+      (
+        (await sentFor({ ...salary, amount: typed }))[0] as
+          { movements: { amount: unknown }[] } | undefined
+      )?.movements[0]?.amount
     expect(await amount('3800')).toEqual({ amount: '3800', unit: 'EUR' })
     expect(await amount(' 3,800.00 ')).toEqual({ amount: '3800.00', unit: 'EUR' })
     expect(await amount('1,234,567.89')).toEqual({ amount: '1234567.89', unit: 'EUR' })
@@ -262,9 +417,9 @@ describe('recordMoneyIn', () => {
       field: 'account',
       message: 'Choose an account.',
     })
-    expect(await recordMoneyIn(client, { ...salary, counterparty: null }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, other: null }, today)).toEqual({
       kind: 'invalid',
-      field: 'counterparty',
+      field: 'other',
       message: 'Choose who it is from.',
     })
     expect(await sentFor({ ...salary, account: null })).toEqual([])
@@ -294,11 +449,14 @@ describe('recordMoneyIn', () => {
     expect(result).toEqual({
       kind: 'recorded',
       transaction: moneyInAnswer({
-        recording: 'money_in',
-        account: joint,
-        counterparty: acme,
         date: '2026-10-28',
-        amount: { amount: '3800.00', unit: 'EUR' },
+        movements: [
+          {
+            from: { counterparty: acme },
+            to: { account: joint },
+            amount: { amount: '3800.00', unit: 'EUR' },
+          },
+        ],
         note: 'October salary, includes bonus',
       }),
     })
@@ -340,12 +498,18 @@ describe('recordMoneyIn', () => {
     })
   })
 
-  /** S-005: "Given an account without an opening balance … rejected" (ADR-0015). */
+  /**
+   * S-005: "Given an account without an opening balance … rejected" (ADR-0015). Said at
+   * the field the problem points at: money in's account is its movement's `to`
+   * (ADR-0072, decision 7).
+   */
   it('says at the account that it has no starting point', async () => {
     refusing({
       type: '/problems/not-tracked',
       title: 'The account has no opening balance',
       status: 422,
+      accounts: [wallet],
+      pointer: '/movements/0/to',
     })
 
     expect(await recordMoneyIn(client, { ...salary, account: wallet }, today)).toEqual({
@@ -357,7 +521,12 @@ describe('recordMoneyIn', () => {
 
   /** S-005: "when I record a flow of EUR 0.00, then it is rejected" (ADR-0030). */
   it('says at the amount that it is zero', async () => {
-    refusing({ type: '/problems/zero-amount', title: 'The amount is zero', status: 422 })
+    refusing({
+      type: '/problems/zero-amount',
+      title: 'The amount is zero',
+      status: 422,
+      pointer: '/movements/0/amount',
+    })
 
     expect(await recordMoneyIn(client, { ...salary, amount: '0.00' }, today)).toEqual({
       kind: 'invalid',
@@ -371,6 +540,7 @@ describe('recordMoneyIn', () => {
       type: '/problems/not-whole-minor-units',
       title: 'The amount is not in whole cents',
       status: 422,
+      pointer: '/movements/0/amount',
     })
     expect(await recordMoneyIn(client, { ...salary, amount: '0.001' }, today)).toEqual({
       kind: 'invalid',
@@ -382,6 +552,7 @@ describe('recordMoneyIn', () => {
       type: '/problems/amount-out-of-range',
       title: 'The amount is too large',
       status: 422,
+      pointer: '/movements/0/amount',
     })
     expect(await recordMoneyIn(client, salary, today)).toEqual({
       kind: 'invalid',
@@ -390,17 +561,19 @@ describe('recordMoneyIn', () => {
     })
   })
 
-  /** ADR-0061, decision 2: a member or a system party is not a counterparty. */
-  it('says at the counterparty that a member is not one', async () => {
+  /** ADR-0072, decision 2: a member or a system party is not a counterparty. */
+  it('says at From that a member is not a counterparty', async () => {
     refusing({
       type: '/problems/not-a-counterparty',
       title: 'The party is not a counterparty',
       status: 422,
+      parties: [householdMembers[1]!.id],
+      pointer: '/movements/0/from',
     })
 
     expect(await recordMoneyIn(client, salary, today)).toEqual({
       kind: 'invalid',
-      field: 'counterparty',
+      field: 'other',
       message: 'Choose a counterparty, not a member.',
     })
   })
@@ -411,7 +584,8 @@ describe('recordMoneyIn', () => {
       type: '/problems/unknown-account',
       title: 'No account has this ID',
       status: 422,
-      account: joint,
+      accounts: [joint],
+      pointer: '/movements/0/to',
     })
 
     expect(await recordMoneyIn(client, salary, today)).toEqual({
@@ -431,14 +605,7 @@ describe('recordMoneyIn', () => {
 describe('statusText', () => {
   /** ADR-0059, decision 3: the amount, the counterparty, the account and the date. */
   it('names what was saved: amount, counterparty, account and date', () => {
-    const transaction = moneyInAnswer({
-      recording: 'money_in',
-      account: joint,
-      counterparty: acme,
-      date: '2026-10-28',
-      amount: { amount: '3800.00', unit: 'EUR' },
-      note: null,
-    })
+    const transaction = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 3,800.00 from ACME GmbH into Joint current account, Wed 28 Oct 2026',
@@ -447,14 +614,9 @@ describe('statusText', () => {
 
   /** The amount as the account received it, never through a floating-point number. */
   it('shows the amount exactly, with grouped thousands', () => {
-    const transaction = moneyInAnswer({
-      recording: 'money_in',
-      account: joint,
-      counterparty: householdCounterparties[1]!.id,
-      date: '2026-11-29',
-      amount: { amount: '1234567.89', unit: 'EUR' },
-      note: null,
-    })
+    const transaction = moneyInAnswer(
+      moneyIn(householdCounterparties[1]!.id, '1234567.89', { date: '2026-11-29' }),
+    )
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 1,234,567.89 from Grocery merchants into Joint current account, Sun 29 Nov 2026',
@@ -469,13 +631,12 @@ const merchants = householdCounterparties[1]!.id
 /** S-006's aggregate flow as entered: EUR 640.00 to Grocery merchants for October. */
 const aMonthOfGroceries: FlowEntry = {
   account: joint,
-  counterparty: merchants,
+  other: { counterparty: merchants },
   date: 'oct',
   amount: '640.00',
   note: '',
-  to: null,
   fee: '',
-  feeCounterparty: null,
+  chargedBy: null,
 }
 
 async function sentForFlow(kind: FlowKind, entry: FlowEntry) {
@@ -488,19 +649,12 @@ async function sentForFlow(kind: FlowKind, entry: FlowEntry) {
 describe('recordFlow', () => {
   /**
    * S-006: "when I record spending of EUR 54.20 at Corner Grocer at 2026-10-14"
-   * (ADR-0065, decision 1: money out takes the fields of money in, tagged `money_out`).
+   * (ADR-0072, decision 9: one movement from the account to To).
    */
-  it('sends money out with the fields of money in', async () => {
+  it('sends money out as one movement from the account to To', async () => {
     const entry = { ...aMonthOfGroceries, date: '14.10', amount: '54.20' }
     expect(await sentForFlow('money_out', entry)).toEqual([
-      {
-        recording: 'money_out',
-        account: joint,
-        counterparty: merchants,
-        date: '2026-10-14',
-        amount: { amount: '54.20', unit: 'EUR' },
-        note: null,
-      },
+      moneyOut({ counterparty: merchants }, '54.20', { date: '2026-10-14' }),
     ])
   })
 
@@ -517,18 +671,12 @@ describe('recordFlow', () => {
   it('sends an interval as its first and last day', async () => {
     for (const typed of ['oct', '1.10 to 31.10', 'Thu 1 Oct – Sat 31 Oct 2026']) {
       expect(await sentForFlow('money_out', { ...aMonthOfGroceries, date: typed })).toEqual([
-        {
-          recording: 'money_out',
-          account: joint,
-          counterparty: merchants,
+        moneyOut({ counterparty: merchants }, '640.00', {
           interval: { first: '2026-10-01', last: '2026-10-31' },
-          amount: { amount: '640.00', unit: 'EUR' },
-          note: null,
-        },
+        }),
       ])
     }
   })
-
   /** S-006: "an aggregate flow of money in … for 2026-10-01 to 2026-10-31". */
   it('sends an interval for money in too', async () => {
     const [sent] = (await sentForFlow('money_in', { ...salary, date: 'oct' })) as {
@@ -617,25 +765,20 @@ describe('recordFlow', () => {
     })
   })
 
-  /** The counterparty of money out is who it went to (ADR-0060, decision 2). */
-  it('asks who money out went to', async () => {
+  /** Money out's To is where it goes, a counterparty or an account (ADR-0072, decision 9). */
+  it('asks where money out goes', async () => {
     expect(
-      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, counterparty: null }, today),
-    ).toEqual({ kind: 'invalid', field: 'counterparty', message: 'Choose who it is to.' })
+      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, other: null }, today),
+    ).toEqual({ kind: 'invalid', field: 'other', message: 'Choose where it goes.' })
   })
 })
 
 describe('statusText, money out and periods', () => {
   /** ADR-0059, decision 3: money out names where it went and where it came from. */
   it('names money out: amount, counterparty, account and date', () => {
-    const transaction = transactionAnswer({
-      recording: 'money_out',
-      account: joint,
-      counterparty: merchants,
-      date: '2026-10-14',
-      amount: { amount: '54.20', unit: 'EUR' },
-      note: null,
-    })
+    const transaction = transactionAnswer(
+      moneyOut({ counterparty: merchants }, '54.20', { date: '2026-10-14' }),
+    )
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 54.20 to Grocery merchants from Joint current account, Wed 14 Oct 2026',
@@ -644,14 +787,11 @@ describe('statusText, money out and periods', () => {
 
   /** An aggregate flow names its period as the date field shows it. */
   it('names the period of an aggregate flow', () => {
-    const transaction = transactionAnswer({
-      recording: 'money_out',
-      account: joint,
-      counterparty: merchants,
-      interval: { first: '2026-10-01', last: '2026-10-31' },
-      amount: { amount: '640.00', unit: 'EUR' },
-      note: null,
-    })
+    const transaction = transactionAnswer(
+      moneyOut({ counterparty: merchants }, '640.00', {
+        interval: { first: '2026-10-01', last: '2026-10-31' },
+      }),
+    )
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 640.00 to Grocery merchants from Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
@@ -660,14 +800,9 @@ describe('statusText, money out and periods', () => {
 
   /** Money in over a period. */
   it('names money in over a period', () => {
-    const transaction = transactionAnswer({
-      recording: 'money_in',
-      account: joint,
-      counterparty: merchants,
-      interval: { first: '2026-10-01', last: '2026-10-31' },
-      amount: { amount: '120.00', unit: 'EUR' },
-      note: null,
-    })
+    const transaction = transactionAnswer(
+      moneyIn(merchants, '120.00', { interval: { first: '2026-10-01', last: '2026-10-31' } }),
+    )
 
     expect(statusText(transaction)).toBe(
       'Recorded EUR 120.00 from Grocery merchants into Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
@@ -675,101 +810,101 @@ describe('statusText, money out and periods', () => {
   })
 })
 
-// --- S-007: transfers -----------------------------------------------------------------
+// --- S-007: money out to an account, and fees -----------------------------------------
 
 /**
- * S-007's cash withdrawal with its fee as entered: EUR 200.00 from the joint current
- * account to Alex's cash wallet at 2026-10-10, a fee of EUR 2.00 charged by Example Bank
- * (ADR-0071, decision 8: From is the account field, To replaces the counterparty).
+ * S-007's cash withdrawal with its fee as entered: money out of EUR 200.00 from the
+ * joint current account to Alex's cash wallet at 2026-10-10, a fee of EUR 2.00 charged
+ * by Example Bank (ADR-0072, decision 9).
  */
 const withdrawal: FlowEntry = {
   account: joint,
-  counterparty: null,
+  other: { account: wallet },
   date: '10.10',
   amount: '200.00',
   note: '',
-  to: wallet,
   fee: '2.00',
-  feeCounterparty: exampleBank.id,
+  chargedBy: exampleBank.id,
 }
 
-describe('recordFlow, transfers', () => {
+describe('recordFlow, to an account and with a fee', () => {
   /**
-   * S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it" (ADR-0071,
-   * decision 1): `from`, `to`, the date, the amount that arrives and the fee with who
-   * charges it.
+   * S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it" (ADR-0072,
+   * decisions 9 and 10): the movement to the wallet, then the fee's from the same
+   * account to who charged it.
    */
-  it('sends a transfer with its fee', async () => {
-    expect(await sentForFlow('transfer', withdrawal)).toEqual([
-      {
-        recording: 'transfer',
-        from: joint,
-        to: wallet,
-        date: '2026-10-10',
-        amount: { amount: '200.00', unit: 'EUR' },
-        fee: { amount: { amount: '2.00', unit: 'EUR' }, counterparty: exampleBank.id },
-        note: null,
-      },
+  it('sends the fee as a second movement from the same account', async () => {
+    expect(await sentForFlow('money_out', withdrawal)).toEqual([
+      moneyOut(
+        { account: wallet },
+        '200.00',
+        { date: '2026-10-10' },
+        {
+          amount: '2.00',
+          chargedBy: exampleBank.id,
+        },
+      ),
+    ])
+  })
+
+  /** A fee on money out to a counterparty, such as a payment abroad (ADR-0072). */
+  it('sends a fee with money out to a counterparty too', async () => {
+    expect(
+      await sentForFlow('money_out', { ...withdrawal, other: { counterparty: acme } }),
+    ).toEqual([
+      moneyOut(
+        { counterparty: acme },
+        '200.00',
+        { date: '2026-10-10' },
+        {
+          amount: '2.00',
+          chargedBy: exampleBank.id,
+        },
+      ),
     ])
   })
 
   /** S-007: a withdrawal without a fee. An empty fee is no fee, whoever is chosen. */
   it('sends no fee when none was entered', async () => {
-    for (const feeCounterparty of [null, exampleBank.id]) {
-      expect(await sentForFlow('transfer', { ...withdrawal, fee: '', feeCounterparty })).toEqual([
-        {
-          recording: 'transfer',
-          from: joint,
-          to: wallet,
-          date: '2026-10-10',
-          amount: { amount: '200.00', unit: 'EUR' },
-          note: null,
-        },
+    for (const chargedBy of [null, exampleBank.id]) {
+      expect(await sentForFlow('money_out', { ...withdrawal, fee: '', chargedBy })).toEqual([
+        moneyOut({ account: wallet }, '200.00', { date: '2026-10-10' }),
       ])
     }
   })
 
-  /** The fee is read as the amount is, and a counterparty is not sent with a transfer. */
-  it('reads the fee as an amount, and sends no counterparty', async () => {
-    const sent = await sentForFlow('transfer', {
-      ...withdrawal,
-      fee: ' 1,000.50 ',
-      counterparty: acme,
-    })
-    expect(sent).toEqual([
-      expect.objectContaining({
-        fee: { amount: { amount: '1000.50', unit: 'EUR' }, counterparty: exampleBank.id },
-      }),
-    ])
-    expect(sent[0]).not.toHaveProperty('counterparty')
-    expect(sent[0]).not.toHaveProperty('account')
+  /** The fee is read as the amount is. */
+  it('reads the fee as an amount', async () => {
+    const [sent] = (await sentForFlow('money_out', { ...withdrawal, fee: ' 1,000.50 ' })) as {
+      movements: { amount: unknown }[]
+    }[]
+    expect(sent!.movements[1]!.amount).toEqual({ amount: '1000.50', unit: 'EUR' })
   })
 
-  /** S-007: an aggregate transfer, with a fee, over October (ADR-0071, decision 4). */
-  it('sends an aggregate transfer as its interval', async () => {
+  /** S-007: an aggregate withdrawal, with a fee, over October (ADR-0072, decision 1). */
+  it('sends an aggregate withdrawal and its fee over the interval', async () => {
     expect(
-      await sentForFlow('transfer', { ...withdrawal, date: 'oct', amount: '400.00', fee: '6.00' }),
+      await sentForFlow('money_out', { ...withdrawal, date: 'oct', amount: '400.00', fee: '6.00' }),
     ).toEqual([
-      expect.objectContaining({
-        interval: { first: '2026-10-01', last: '2026-10-31' },
-        amount: { amount: '400.00', unit: 'EUR' },
-        fee: { amount: { amount: '6.00', unit: 'EUR' }, counterparty: exampleBank.id },
-      }),
+      moneyOut(
+        { account: wallet },
+        '400.00',
+        { interval: { first: '2026-10-01', last: '2026-10-31' } },
+        { amount: '6.00', chargedBy: exampleBank.id },
+      ),
     ])
   })
 
   /** What the form can tell before asking is said at the field, without a request. */
-  it('asks for both accounts, a readable fee and who charged it before sending', async () => {
+  it('asks for a readable fee and who charged it before sending', async () => {
     const cases: [Partial<FlowEntry>, string, string][] = [
-      [{ account: null }, 'account', 'Choose where it comes from.'],
-      [{ to: null }, 'to', 'Choose where it goes.'],
       [{ fee: '-2.00' }, 'fee', 'Enter the fee without a sign.'],
       [{ fee: '2,00' }, 'fee', 'Enter the fee as a number, like 2.00.'],
-      [{ feeCounterparty: null }, 'feeCounterparty', 'Choose who charged the fee.'],
+      [{ chargedBy: null }, 'chargedBy', 'Choose who charged the fee.'],
     ]
     for (const [change, field, message] of cases) {
-      expect(await sentForFlow('transfer', { ...withdrawal, ...change })).toEqual([])
-      expect(await recordFlow(client, 'transfer', { ...withdrawal, ...change }, today)).toEqual({
+      expect(await sentForFlow('money_out', { ...withdrawal, ...change })).toEqual([])
+      expect(await recordFlow(client, 'money_out', { ...withdrawal, ...change }, today)).toEqual({
         kind: 'invalid',
         field,
         message,
@@ -777,39 +912,44 @@ describe('recordFlow, transfers', () => {
     }
   })
 
-  /** S-007: "when I record a transfer from it to itself, then it is rejected" (ADR-0071, decision 6). */
-  it('says at To that it is the account it comes from', async () => {
+  /** S-007: "when I record a transfer from it to itself, then it is rejected" (ADR-0072, decision 4). */
+  it('says at To that it is the account it leaves', async () => {
     refusing({
       type: '/problems/same-account',
-      title: 'The transfer goes to the account it comes from',
+      title: 'The movement goes to where it comes from',
       status: 422,
+      pointer: '/movements/0/to',
     })
 
-    expect(await recordFlow(client, 'transfer', { ...withdrawal, to: joint }, today)).toEqual({
+    expect(
+      await recordFlow(client, 'money_out', { ...withdrawal, other: { account: joint } }, today),
+    ).toEqual({
       kind: 'invalid',
-      field: 'to',
-      message: 'Choose an account other than the one it comes from.',
+      field: 'other',
+      message: 'Choose an account other than the one it leaves.',
     })
   })
 
   /**
    * S-007: "Given a transfer into a household account without an opening balance …
-   * rejected" (ADR-0015). Said at the field holding the account the problem names
-   * (ADR-0071, decision 7).
+   * rejected" (ADR-0015). Said at the field the problem points at (ADR-0072,
+   * decision 7): To for the movement's `to`, the account for either movement's `from`.
    */
-  it('says at the account the problem names that it has no starting point', async () => {
-    for (const [account, field] of [
-      [wallet, 'to'],
-      [joint, 'account'],
+  it('says at the field the problem points at that the account has no starting point', async () => {
+    for (const [pointer, account, field] of [
+      ['/movements/0/to', wallet, 'other'],
+      ['/movements/0/from', joint, 'account'],
+      ['/movements/1/from', joint, 'account'],
     ] as const) {
       refusing({
         type: '/problems/not-tracked',
         title: 'The account has no opening balance',
         status: 422,
         accounts: [account],
+        pointer,
       })
 
-      expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+      expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
         kind: 'invalid',
         field,
         message: 'Record a starting point for this account first.',
@@ -817,25 +957,26 @@ describe('recordFlow, transfers', () => {
     }
   })
 
-  /** ADR-0071, decision 5: a date before either account's first day is said at the date. */
+  /** ADR-0072, decision 6: a date before either account's first day is said at the date. */
   it('says at the date which day tracking starts for the account named', async () => {
     refusing({
       type: '/problems/before-opening-balance',
       title: 'The date is not after the account’s opening balance',
       status: 422,
       accounts: [wallet],
+      pointer: '/movements/0/to',
       opening_balance_date: '2026-10-14',
       first_day: '2026-10-15',
     })
 
-    expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'Choose 15 Oct 2026 or later, when tracking starts.',
     })
   })
 
-  /** ADR-0071, decision 7: a problem pointing at the fee's amount is said at the fee. */
+  /** ADR-0072, decision 7: a problem pointing at the fee's amount is said at Fee. */
   it('says at the fee what is wrong with it', async () => {
     const cases: [Problem['type'], string, string][] = [
       ['/problems/zero-amount', 'The amount is zero', 'Enter a fee more than zero.'],
@@ -847,9 +988,9 @@ describe('recordFlow, transfers', () => {
       ['/problems/amount-out-of-range', 'The amount is too large', 'The fee is too large.'],
     ]
     for (const [type, title, message] of cases) {
-      refusing({ type, title, status: 422, pointer: '/fee/amount' })
+      refusing({ type, title, status: 422, pointer: '/movements/1/amount' })
 
-      expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+      expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
         kind: 'invalid',
         field: 'fee',
         message,
@@ -857,63 +998,46 @@ describe('recordFlow, transfers', () => {
     }
   })
 
-  /** A problem pointing at the amount is said at the amount, for a transfer too. */
+  /** A problem pointing at the first movement's amount is said at the amount. */
   it('says at the amount what is wrong with it', async () => {
     refusing({
       type: '/problems/zero-amount',
       title: 'The amount is zero',
       status: 422,
-      pointer: '/amount',
+      pointer: '/movements/0/amount',
     })
 
-    expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'Enter an amount more than zero.',
     })
   })
 
-  /** ADR-0071, decision 3: who charged the fee is a counterparty, not a member. */
+  /** ADR-0072, decision 2: who charged the fee is a counterparty, not a member. */
   it('says at Charged by that a member is not a counterparty', async () => {
     refusing({
       type: '/problems/not-a-counterparty',
       title: 'The party is not a counterparty',
       status: 422,
       parties: [householdMembers[1]!.id],
+      pointer: '/movements/1/to',
     })
 
-    expect(await recordFlow(client, 'transfer', withdrawal, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
       kind: 'invalid',
-      field: 'feeCounterparty',
+      field: 'chargedBy',
       message: 'Choose a counterparty, not a member.',
     })
   })
 })
 
-describe('chargedBy', () => {
-  /** ADR-0071, decision 8: Charged by is prefilled with From's institution, if any. */
-  it('prefills the institution of the account it comes from', () => {
-    expect(chargedBy(joint, accountRows)).toBe(exampleBank.id)
-  })
-
-  it('prefills nobody for an account at no institution, or none chosen', () => {
-    expect(chargedBy(wallet, accountRows)).toBeNull()
-    expect(chargedBy(null, accountRows)).toBeNull()
-    expect(chargedBy('019acb3e-0000-7000-a000-0000000000ff', accountRows)).toBeNull()
-  })
-})
-
-describe('statusText, transfers', () => {
-  /** ADR-0059, decision 3, for a transfer: the amount, both accounts and the date. */
-  it('names a transfer: amount, from, to and date', () => {
-    const transaction = transactionAnswer({
-      recording: 'transfer',
-      from: joint,
-      to: wallet,
-      date: '2026-10-10',
-      amount: { amount: '200.00', unit: 'EUR' },
-      note: null,
-    })
+describe('statusText, to an account and with a fee', () => {
+  /** ADR-0059, decision 3, between accounts: the amount, both accounts and the date. */
+  it('names money out to an account: amount, both accounts and date', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ account: wallet }, '200.00', { date: '2026-10-10' }),
+    )
 
     expect(statusText(transaction)).toBe(
       "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, Sat 10 Oct 2026",
@@ -922,18 +1046,36 @@ describe('statusText, transfers', () => {
 
   /** With a fee, the status line names it and who charged it. */
   it('names the fee and who charged it', () => {
-    const transaction = transactionAnswer({
-      recording: 'transfer',
-      from: joint,
-      to: wallet,
-      interval: { first: '2026-10-01', last: '2026-10-31' },
-      amount: { amount: '1400.00', unit: 'EUR' },
-      fee: { amount: { amount: '6.00', unit: 'EUR' }, counterparty: exampleBank.id },
-      note: null,
-    })
+    const transaction = transactionAnswer(
+      moneyOut(
+        { account: wallet },
+        '1400.00',
+        { interval: { first: '2026-10-01', last: '2026-10-31' } },
+        { amount: '6.00', chargedBy: exampleBank.id },
+      ),
+    )
 
     expect(statusText(transaction)).toBe(
       "Recorded EUR 1,400.00 from Joint current account to Alex's cash wallet, fee EUR 6.00 to Example Bank, Thu 1 Oct – Sat 31 Oct 2026",
+    )
+  })
+
+  /** A fee on money out to a counterparty is named the same way. */
+  it('names a fee on money out to a counterparty', () => {
+    const transaction = transactionAnswer(
+      moneyOut(
+        { counterparty: merchants },
+        '54.20',
+        { date: '2026-10-14' },
+        {
+          amount: '1.00',
+          chargedBy: exampleBank.id,
+        },
+      ),
+    )
+
+    expect(statusText(transaction)).toBe(
+      'Recorded EUR 54.20 to Grocery merchants from Joint current account, fee EUR 1.00 to Example Bank, Wed 14 Oct 2026',
     )
   })
 })

@@ -18,10 +18,10 @@ use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
     AccountId, AccountInstitution, AccountOwner, AddMember, AddMemberError, Application, BoxFuture,
-    CheckpointId, Counterparty, CounterpartyKind, FirstSetup, FirstSetupError, FlowId, Member,
-    MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, RecordOpeningBalance,
-    RecordOpeningBalanceError, RecordTransaction, RecordTransactionError, RecordedFlow,
-    RecordedTransaction, Recording, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    CheckpointId, Counterparty, CounterpartyKind, End, Endpoint, FirstSetup, FirstSetupError,
+    FlowId, Member, MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, Place,
+    RecordOpeningBalance, RecordOpeningBalanceError, RecordTransaction, RecordTransactionError,
+    RecordedFlow, RecordedTransaction, RegisterAccount, RegisterAccountError, RegisterCounterparty,
     RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
     SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Version,
 };
@@ -702,13 +702,11 @@ impl Application for FakeApp {
         Box::pin(async move { result })
     }
 
-    /// Knows only that the accounts and the counterparty must exist; the other rules are
-    /// scripted with `fail_record_transaction`. Money in is the amount on the account and
-    /// its opposite on the counterparty's implicit account, as the app builds it
-    /// (ADR-0013, ADR-0061, decision 4); money out the other way round (ADR-0065,
-    /// decision 1). A transfer is the amount and the fee off `from`, the amount on `to`
-    /// and the fee on its counterparty's implicit account (ADR-0071, decision 2). The
-    /// valid time is passed through as given.
+    /// Knows only that the accounts and counterparties named must exist; the other rules
+    /// are scripted with `fail_record_transaction`. Each movement is its amount negated on
+    /// `from` and the amount on `to`, a counterparty standing for its implicit account, as
+    /// the app builds it (ADR-0013; ADR-0072, decision 3). The valid time is passed
+    /// through as given.
     fn record_transaction(
         &self,
         acting: MemberId,
@@ -734,82 +732,41 @@ impl FakeState {
         command: RecordTransaction,
     ) -> Result<RecordedTransaction, RecordTransactionError> {
         let id = |text: String| uuid::Uuid::parse_str(&text).unwrap();
-        let registered = |account: AccountId| {
-            self.accounts
+        let place = |movement: usize, end: End| Place { movement, end };
+        let side = |endpoint: Endpoint, at: Place| match endpoint {
+            Endpoint::Account(account) => self
+                .accounts
                 .iter()
                 .find(|known| known.id == account)
                 .map(|known| TransactionAccount::Registered {
                     id: known.id,
                     name: known.name.clone(),
                 })
-                .ok_or(RecordTransactionError::UnknownAccount { account })
-        };
-        let implicit = |counterparty: PartyId| {
-            self.counterparties
+                .ok_or(RecordTransactionError::UnknownAccount { at, account }),
+            Endpoint::Counterparty(party) => self
+                .counterparties
                 .iter()
-                .position(|known| known.id == counterparty)
+                .position(|known| known.id == party)
                 .map(|position| TransactionAccount::Implicit {
                     id: AccountId::from_uuid(id(implicit_account_id(position))),
-                    party: counterparty,
+                    party,
                     name: Some(self.counterparties[position].name.clone()),
                 })
-                .ok_or(RecordTransactionError::UnknownParty)
+                .ok_or(RecordTransactionError::UnknownParty { at, party }),
         };
-        // The app tells whole cents from the range; the fake needs neither.
-        let eur =
-            |amount| Money::eur(amount).map_err(|_| RecordTransactionError::NotWholeMinorUnits);
-        let (valid_time, flows) = match command.recording {
-            Recording::MoneyIn {
-                account,
-                counterparty,
-                valid_time,
-                amount,
-            } => {
-                let (account, party, amount) =
-                    (registered(account)?, implicit(counterparty)?, eur(amount)?);
-                (
-                    valid_time,
-                    vec![(account, amount), (party, amount.negated())],
-                )
-            }
-            Recording::MoneyOut {
-                account,
-                counterparty,
-                valid_time,
-                amount,
-            } => {
-                let (account, party, amount) =
-                    (registered(account)?, implicit(counterparty)?, eur(amount)?);
-                (
-                    valid_time,
-                    vec![(account, amount.negated()), (party, amount)],
-                )
-            }
-            Recording::Transfer {
-                from,
-                to,
-                valid_time,
-                amount,
-                fee,
-            } => {
-                let (from, to, amount) = (registered(from)?, registered(to)?, eur(amount)?);
-                match fee {
-                    None => (valid_time, vec![(from, amount.negated()), (to, amount)]),
-                    Some(fee) => {
-                        let (party, fee) = (implicit(fee.counterparty)?, eur(fee.amount)?);
-                        let charged = Money::eur(-(amount.amount() + fee.amount())).unwrap();
-                        (
-                            valid_time,
-                            vec![(from, charged), (to, amount), (party, fee)],
-                        )
-                    }
-                }
-            }
-        };
+        let mut flows = Vec::new();
+        for (n, movement) in command.movements.into_iter().enumerate() {
+            // The app tells whole cents from the range; the fake needs neither.
+            let amount = Money::eur(movement.amount)
+                .map_err(|_| RecordTransactionError::NotWholeMinorUnits { movement: n })?;
+            flows.push((side(movement.from, place(n, End::From))?, amount.negated()));
+            flows.push((side(movement.to, place(n, End::To))?, amount));
+        }
+        let valid_time = command.valid_time;
         Ok(RecordedTransaction {
             id: TransactionId::from_uuid(id(transaction_id(index))),
             valid_time,
-            note: command.note.clone(),
+            note: command.note,
             flows: flows
                 .into_iter()
                 .enumerate()

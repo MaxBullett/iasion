@@ -1,22 +1,21 @@
-// S-005 to S-007: recording money in, money out and transfers (ADR-0059, ADR-0060,
-// ADR-0061, ADR-0064, ADR-0065, ADR-0071). One form, "Record a flow", in a section of
-// its own on the page until the app shell exists (OQ-049), with a toggle at its top,
-// "Recording": Money in, Money out or Transfer. Nothing is chosen at first nor after a
-// save. The fields of money in and out are there from the start, so nothing moves when
-// one of them is chosen; the counterparty is "From" for money in and "To" for money
-// out. A transfer relabels the account "From", puts an account "To" in the
-// counterparty's place, and adds a fee, with "Charged by" once a fee is entered
-// (ADR-0071, decision 8). The date field,
-// "When", takes a date or a period, picked in two steps, start then end. It offers the
-// accounts with a starting point and every counterparty, with a way to register a new
-// one. After a save the form stays: every field goes back to its default (nothing
-// chosen, today, the account used last, the rest empty), focus goes to the toggle, and
-// a status line in room reserved for it says what was saved until the next save. A
-// failed save clears nothing. The account used last is remembered in the browser. The
-// instance runs on the real clock, so the tests take today from the session. Each test
-// sets up its own household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner
-// Grocer, the joint current account and Alex's cash wallet, registered through the
-// API.
+// S-005 to S-007: recording money in and money out, to a counterparty or to another of
+// the household's accounts (ADR-0059, ADR-0060, ADR-0064, ADR-0065, ADR-0072). One form,
+// "Record a flow", in a section of its own on the page until the app shell exists
+// (OQ-049), with a toggle at its top, "Recording": Money in or Money out, each with
+// help text once chosen. Nothing is chosen at first nor after a save. The other side is
+// "Counterparty" before a choice, "From" for money in (counterparties only) and "To"
+// for money out (counterparties, then the tracked accounts, in two groups). Money out
+// asks for a fee, with "Charged by" once a fee is entered: institutions only, prefilled
+// with the account's institution. The request is a list of movements (ADR-0072). The
+// date field, "When", takes a date or a period, picked in two steps, start then end. It
+// offers the accounts with a starting point, with a way to register a new counterparty.
+// After a save the form stays: every field goes back to its default (nothing chosen,
+// today, the account used last, the rest empty), focus goes to the toggle, and a status
+// line in room reserved for it says what was saved until the next save. A failed save
+// clears nothing. The account used last is remembered in the browser. The instance runs
+// on the real clock, so the tests take today from the session. Each test sets up its
+// own household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner Grocer, the
+// joint current account and Alex's cash wallet, registered through the API.
 import type { APIRequestContext, Page } from '@playwright/test'
 import { addDays, dateLabel } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
@@ -197,14 +196,18 @@ test('records income and says what was saved', async ({ page, request }) => {
     flows: { account: { kind: string; name?: string }; amount: { amount: string } }[]
     note: string | null
   }
-  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['3800.00', '-3800.00'])
-  expect(transaction.flows[0]!.account).toMatchObject({ kind: 'registered', name: joint })
-  expect(transaction.flows[1]!.account).toMatchObject({ kind: 'implicit' })
+  // The movement's `from` first: ACME GmbH's, then the account's (ADR-0072, decision 3).
+  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-3800.00', '3800.00'])
+  expect(transaction.flows[0]!.account).toMatchObject({ kind: 'implicit' })
+  expect(transaction.flows[1]!.account).toMatchObject({ kind: 'registered', name: joint })
   expect(transaction.note).toBe('October salary, includes bonus')
   await expect(statusLine(page)).toHaveText(salaryStatus)
 })
 
-/** ADR-0061: money in, the amount without a sign or separators, the date read. */
+/**
+ * ADR-0072, decision 9: money in is one movement from the counterparty into the
+ * account, the amount without a sign or separators, the date read.
+ */
 test('sends money in as the API takes it', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
@@ -212,13 +215,19 @@ test('sends money in as the API takes it', async ({ page, request }) => {
   await enterSalary(page)
   const answer = await submit(page)
 
-  expect(answer.request().postDataJSON()).toMatchObject({
-    recording: 'money_in',
-    account: accountIds.joint,
+  const body = answer.request().postDataJSON() as {
+    movements: { from: { counterparty?: string }; to: unknown; amount: unknown }[]
+  }
+  expect(body).toMatchObject({
     date: '2026-10-28',
-    amount: { amount: '3800.00', unit: 'EUR' },
     note: 'October salary, includes bonus',
   })
+  expect(body.movements).toHaveLength(1)
+  expect(body.movements[0]).toMatchObject({
+    to: { account: accountIds.joint },
+    amount: { amount: '3800.00', unit: 'EUR' },
+  })
+  expect(body.movements[0]!.from.counterparty).toEqual(expect.any(String))
 })
 
 /** S-005: "A note is optional." */
@@ -518,28 +527,48 @@ const groceriesStatus =
   'Recorded EUR 54.20 to Corner Grocer from Joint current account, Wed 14 Oct 2026'
 
 /**
- * ADR-0060, decisions 1 and 4: the toggle offers Money in, Money out and Transfer,
- * nothing chosen at first. The fields of money in and out are there from the start, so
- * nothing moves when one of them is chosen.
+ * ADR-0060, decision 4; ADR-0072, decision 8: the toggle offers Money in and Money out,
+ * nothing chosen at first. The fields both share are there from the start.
  */
-test('offers money in, money out and transfer, nothing chosen at first', async ({
-  page,
-  request,
-}) => {
+test('offers money in and money out, nothing chosen at first', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
 
-  await expect(recording(page).getByRole('radio')).toHaveCount(3)
+  await expect(recording(page).getByRole('radio')).toHaveCount(2)
   await expect(moneyIn(page)).toBeVisible()
   await expect(moneyOut(page)).toBeVisible()
-  await expect(transfer(page)).toBeVisible()
   await expect(moneyIn(page)).not.toBeChecked()
   await expect(moneyOut(page)).not.toBeChecked()
-  await expect(transfer(page)).not.toBeChecked()
   await expect(account(page)).toBeVisible()
   await expect(counterparty(page)).toBeVisible()
   await expect(dateField(page)).toBeVisible()
   await expect(amount(page)).toBeVisible()
+})
+
+/**
+ * ADR-0072, decision 8: once chosen, each option says what it means, in the line kept
+ * under the toggle (components.md, Toggle group); before a choice, nothing.
+ */
+test('says what money in and money out mean once chosen', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  const moneyInHint = form(page).getByText('Arriving from a counterparty.')
+  const moneyOutHint = form(page).getByText(
+    'Leaving one of your accounts, to a counterparty or to another of your accounts.',
+  )
+  await expect(moneyInHint).toHaveCount(0)
+  await expect(moneyOutHint).toHaveCount(0)
+  const accountTop = (await account(page).boundingBox())!.y
+
+  await moneyIn(page).check()
+  await expect(moneyInHint).toBeVisible()
+  await expect(recording(page)).toHaveAccessibleDescription('Arriving from a counterparty.')
+
+  await moneyOut(page).check()
+  await expect(moneyOutHint).toBeVisible()
+  await expect(moneyInHint).toHaveCount(0)
+  // The help text sits in the line kept under the toggle: nothing below it moves.
+  expect((await account(page).boundingBox())!.y).toBe(accountTop)
 })
 
 /** ADR-0060, decision 4: nothing is recorded until a choice is made; said at the toggle. */
@@ -595,12 +624,18 @@ test('records spending and says what was saved', async ({ page, request }) => {
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  expect(answer.request().postDataJSON()).toMatchObject({
-    recording: 'money_out',
-    account: accountIds.joint,
-    date: '2026-10-14',
+  // ADR-0072, decision 9: one movement from the account to Corner Grocer.
+  const body = answer.request().postDataJSON() as {
+    date: string
+    movements: { from: unknown; to: { counterparty?: string }; amount: unknown }[]
+  }
+  expect(body.date).toBe('2026-10-14')
+  expect(body.movements).toHaveLength(1)
+  expect(body.movements[0]).toMatchObject({
+    from: { account: accountIds.joint },
     amount: { amount: '54.20', unit: 'EUR' },
   })
+  expect(body.movements[0]!.to.counterparty).toEqual(expect.any(String))
   const transaction = (await answer.json()) as { flows: { amount: { amount: string } }[] }
   expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-54.20', '54.20'])
   await expect(statusLine(page)).toHaveText(groceriesStatus)
@@ -686,8 +721,8 @@ test('records spending over a period typed as a month', async ({ page, request }
 
   expect(answer.status()).toBe(201)
   expect(answer.request().postDataJSON()).toMatchObject({
-    recording: 'money_out',
     interval: { first: '2026-10-01', last: '2026-10-31' },
+    movements: [{ from: { account: accountIds.joint } }],
   })
   expect(answer.request().postDataJSON()).not.toHaveProperty('date')
   expect(((await answer.json()) as { valid_time: unknown }).valid_time).toEqual({
@@ -713,8 +748,8 @@ test('records money in over a period', async ({ page, request }) => {
 
   expect(answer.status()).toBe(201)
   expect(answer.request().postDataJSON()).toMatchObject({
-    recording: 'money_in',
     interval: { first: '2026-10-01', last: '2026-10-31' },
+    movements: [{ to: { account: accountIds.joint } }],
   })
 })
 
@@ -932,11 +967,7 @@ test.describe('periods with a coarse pointer', () => {
   })
 })
 
-// --- S-007: transfers ---------------------------------------------------------------
-
-function transfer(page: Page) {
-  return recording(page).getByRole('radio', { name: 'Transfer' })
-}
+// --- S-007: money out to an account, and fees ------------------------------------------
 
 function fee(page: Page) {
   return form(page).getByRole('textbox', { name: 'Fee' })
@@ -944,6 +975,11 @@ function fee(page: Page) {
 
 function chargedBy(page: Page) {
   return form(page).getByRole('combobox', { name: 'Charged by' })
+}
+
+/** A group of options in the open list, by its heading (components.md, Combobox). */
+function group(page: Page, name: string) {
+  return page.getByRole('listbox').getByRole('group', { name })
 }
 
 /** Alex's cash wallet, tracked from 2026-10-01, starting at EUR 20.00. */
@@ -955,12 +991,12 @@ async function trackWallet(request: APIRequestContext) {
 }
 
 /**
- * S-007's cash withdrawal as entered: EUR 200.00 from the joint account to Alex's cash
- * wallet at 10 Oct, with a fee of EUR 2.00.
+ * S-007's cash withdrawal as entered: money out of EUR 200.00 from the joint account to
+ * Alex's cash wallet at 10 Oct, with a fee of EUR 2.00 (ADR-0072, decision 9).
  */
 async function enterWithdrawal(page: Page) {
-  await transfer(page).check()
-  await choose(page, from(page), joint)
+  await moneyOut(page).check()
+  await choose(page, account(page), joint)
   await choose(page, to(page), wallet)
   await dateField(page).fill('10.10.2026')
   await amount(page).fill('200.00')
@@ -970,25 +1006,41 @@ async function enterWithdrawal(page: Page) {
 const withdrawalStatus =
   "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, fee EUR 2.00 to Example Bank, Sat 10 Oct 2026"
 
+/** The request's movements, as the form sent them. */
+type SentMovement = {
+  from: { account?: string; counterparty?: string }
+  to: { account?: string; counterparty?: string }
+  amount: { amount: string; unit: string }
+}
+
 /**
- * ADR-0071, decision 8: with Transfer chosen, the account is From, To lists the tracked
- * accounts, and the fee is there; Charged by appears once a fee is entered.
+ * ADR-0072, decision 9: money out's To offers the counterparties, then the tracked
+ * accounts, in two groups; Fee is asked, and Charged by appears once a fee is entered.
+ * Money in asks for no fee.
  */
-test('asks a transfer for two accounts and a fee', async ({ page, request }) => {
+test('offers counterparties and accounts as To, and asks money out for a fee', async ({
+  page,
+  request,
+}) => {
   await trackJoint(request)
   await trackWallet(request)
   await page.goto('/')
 
-  await transfer(page).check()
+  await moneyIn(page).check()
+  await expect(fee(page)).toHaveCount(0)
 
-  await expect(from(page)).toBeVisible()
-  await expect(form(page).getByRole('combobox', { name: 'Account' })).toHaveCount(0)
+  await moneyOut(page).check()
   await expect(fee(page)).toBeVisible()
   await expect(fee(page)).toHaveValue('')
   await expect(chargedBy(page)).toHaveCount(0)
-  await to(page).fill('')
   await to(page).click()
-  await expect(options(page)).toHaveText([joint, wallet])
+  await expect(group(page, 'Counterparties').getByRole('option')).toHaveText([
+    'ACME GmbH',
+    'Example Bank',
+    'Corner Grocer',
+  ])
+  await expect(group(page, 'Your accounts').getByRole('option')).toHaveText([joint, wallet])
+  await page.keyboard.press('Escape')
 
   await fee(page).fill('2.00')
   await expect(chargedBy(page)).toBeVisible()
@@ -996,9 +1048,10 @@ test('asks a transfer for two accounts and a fee', async ({ page, request }) => 
 
 /**
  * S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it, then it is
- * one transaction with three flows: EUR -202.00 on the current account, EUR +200.00 on
- * the wallet and EUR +2.00 on Example Bank's implicit account." Charged by is
- * prefilled with From's institution (ADR-0071, decision 8).
+ * one transaction with four flows: EUR -200.00 and EUR -2.00 on the current account,
+ * EUR +200.00 on the wallet and EUR +2.00 on Example Bank's implicit account." Charged
+ * by is prefilled with the account's institution; the fee is a second movement
+ * (ADR-0072, decisions 3, 9 and 10).
  */
 test('records a withdrawal with a fee charged by the bank', async ({ page, request }) => {
   await trackJoint(request)
@@ -1010,27 +1063,36 @@ test('records a withdrawal with a fee charged by the bank', async ({ page, reque
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  expect(answer.request().postDataJSON()).toMatchObject({
-    recording: 'transfer',
-    from: accountIds.joint,
-    to: accountIds.wallet,
-    date: '2026-10-10',
+  const body = answer.request().postDataJSON() as { date: string; movements: SentMovement[] }
+  expect(body.date).toBe('2026-10-10')
+  expect(body.movements).toHaveLength(2)
+  expect(body.movements[0]).toEqual({
+    from: { account: accountIds.joint },
+    to: { account: accountIds.wallet },
     amount: { amount: '200.00', unit: 'EUR' },
-    fee: { amount: { amount: '2.00', unit: 'EUR' } },
+  })
+  expect(body.movements[1]).toMatchObject({
+    from: { account: accountIds.joint },
+    amount: { amount: '2.00', unit: 'EUR' },
   })
   const transaction = (await answer.json()) as {
     flows: { account: { kind: string; name?: string }; amount: { amount: string } }[]
   }
-  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-202.00', '200.00', '2.00'])
-  expect(transaction.flows[2]!.account).toMatchObject({
+  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual([
+    '-200.00',
+    '200.00',
+    '-2.00',
+    '2.00',
+  ])
+  expect(transaction.flows[3]!.account).toMatchObject({
     kind: 'implicit',
     party: { name: 'Example Bank' },
   })
   await expect(statusLine(page)).toHaveText(withdrawalStatus)
 })
 
-/** S-007: a withdrawal without a fee is two flows, and Charged by is not asked. */
-test('records a transfer without a fee', async ({ page, request }) => {
+/** S-007: a withdrawal without a fee is one movement, and Charged by is not asked. */
+test('records a withdrawal without a fee', async ({ page, request }) => {
   await trackJoint(request)
   await trackWallet(request)
   await page.goto('/')
@@ -1041,23 +1103,38 @@ test('records a transfer without a fee', async ({ page, request }) => {
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  expect(answer.request().postDataJSON()).not.toHaveProperty('fee')
+  const body = answer.request().postDataJSON() as { movements: SentMovement[] }
+  expect(body.movements).toHaveLength(1)
   await expect(statusLine(page)).toHaveText(
     "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, Sat 10 Oct 2026",
   )
 })
 
+/** ADR-0072: a fee on money out to a counterparty, such as a payment abroad. */
+test('records a fee on money out to a counterparty', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+
+  await enterGroceries(page)
+  await fee(page).fill('1.00')
+  await submit(page)
+
+  await expect(statusLine(page)).toHaveText(
+    'Recorded EUR 54.20 to Corner Grocer from Joint current account, fee EUR 1.00 to Example Bank, Wed 14 Oct 2026',
+  )
+})
+
 /**
- * ADR-0071, decision 8: From's institution is the prefill; an account at none, such as
- * a cash wallet, prefills nobody, and who charged the fee is asked.
+ * ADR-0072, decision 9: the account's institution is the prefill; an account at none,
+ * such as a cash wallet, prefills nobody, and who charged the fee is asked.
  */
 test('prefills nobody for a fee on an account at no institution', async ({ page, request }) => {
   await trackJoint(request)
   await trackWallet(request)
   await page.goto('/')
 
-  await transfer(page).check()
-  await choose(page, from(page), wallet)
+  await moneyOut(page).check()
+  await choose(page, account(page), wallet)
   await choose(page, to(page), joint)
   await dateField(page).fill('10.10.2026')
   await amount(page).fill('50.00')
@@ -1069,32 +1146,32 @@ test('prefills nobody for a fee on an account at no institution', async ({ page,
   await expect(form(page).getByText('Choose who charged the fee.')).toBeVisible()
 })
 
-/** ADR-0071, decision 3: any counterparty may charge the fee, not only the bank. */
-test('records a fee charged by another counterparty', async ({ page, request }) => {
+/**
+ * ADR-0072, decisions 9 and 10: Charged by offers institutions only, and creates an
+ * institution.
+ */
+test('offers only institutions as Charged by', async ({ page, request }) => {
   await trackJoint(request)
   await trackWallet(request)
   await page.goto('/')
 
   await enterWithdrawal(page)
-  await choose(page, chargedBy(page), 'Corner Grocer')
-  const answer = await submit(page)
+  await chargedBy(page).fill('')
+  await chargedBy(page).click()
 
-  const transaction = (await answer.json()) as {
-    flows: { account: { party?: { name: string } } }[]
-  }
-  expect(transaction.flows[2]!.account.party?.name).toBe('Corner Grocer')
+  await expect(options(page)).toHaveText(['Example Bank', 'New institution…'])
 })
 
 /**
  * S-007: "Given Alex's current account, when I record a transfer from it to itself,
- * then it is rejected with a typed error (ADR-0071)." Said at To.
+ * then it is rejected with a typed error (ADR-0072)." Said at To.
  */
-test('refuses a transfer to the account it comes from at To', async ({ page, request }) => {
+test('refuses money out to the account it leaves at To', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
 
-  await transfer(page).check()
-  await choose(page, from(page), joint)
+  await moneyOut(page).check()
+  await choose(page, account(page), joint)
   await choose(page, to(page), joint)
   await dateField(page).fill('10.10.2026')
   await amount(page).fill('200.00')
@@ -1102,7 +1179,7 @@ test('refuses a transfer to the account it comes from at To', async ({ page, req
 
   await expect(to(page)).toHaveAttribute('aria-invalid', 'true')
   await expect(
-    form(page).getByText('Choose an account other than the one it comes from.'),
+    form(page).getByText('Choose an account other than the one it leaves.'),
   ).toBeVisible()
 })
 
@@ -1111,22 +1188,22 @@ test('refuses a transfer to the account it comes from at To', async ({ page, req
  * record it, then it is rejected with a typed error (ADR-0015)." To lists only tracked
  * accounts, as the account field does; the API still refuses one that is not.
  */
-test('offers only tracked accounts to transfer to', async ({ page, request }) => {
+test('offers only tracked accounts as To', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
 
-  await transfer(page).check()
+  await moneyOut(page).check()
   await to(page).click()
 
-  await expect(options(page)).toHaveText([joint])
+  await expect(group(page, 'Your accounts').getByRole('option')).toHaveText([joint])
 })
 
 /**
  * S-007: "when I record them as one aggregate transfer of EUR 400.00 … for 2026-10-01 to
- * 2026-10-31, then it is accepted", here with the fees of the month (ADR-0071,
- * decision 4).
+ * 2026-10-31, then it is accepted", here with the fees of the month (ADR-0072,
+ * decision 1).
  */
-test('records an aggregate transfer with a fee', async ({ page, request }) => {
+test('records an aggregate withdrawal with a fee', async ({ page, request }) => {
   await trackJoint(request)
   await trackWallet(request)
   await page.goto('/')
@@ -1138,36 +1215,37 @@ test('records an aggregate transfer with a fee', async ({ page, request }) => {
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  expect(answer.request().postDataJSON()).toMatchObject({
-    interval: { first: '2026-10-01', last: '2026-10-31' },
-    fee: { amount: { amount: '6.00', unit: 'EUR' } },
-  })
+  const body = answer.request().postDataJSON() as {
+    interval: unknown
+    movements: SentMovement[]
+  }
+  expect(body.interval).toEqual({ first: '2026-10-01', last: '2026-10-31' })
+  expect(body.movements.map(({ amount }) => amount.amount)).toEqual(['400.00', '6.00'])
 })
 
 /**
- * ADR-0060, decision 2: the fields money out and a transfer share keep what was
- * entered when the choice changes: the account becomes From.
+ * ADR-0060, decision 2; ADR-0072, decision 9: an account in To cannot be money in's
+ * From, so switching to money in clears it; the rest is kept.
  */
-test('keeps the shared fields when switching to a transfer', async ({ page, request }) => {
+test('clears an account in To when switching to money in', async ({ page, request }) => {
   await trackJoint(request)
+  await trackWallet(request)
   await page.goto('/')
 
-  await moneyOut(page).check()
-  await choose(page, account(page), joint)
-  await dateField(page).fill('10.10.2026')
-  await amount(page).fill('200.00')
-  await transfer(page).check()
+  await enterWithdrawal(page)
+  await moneyIn(page).check()
 
-  await expect(from(page)).toHaveValue(joint)
+  await expect(from(page)).toHaveValue('')
+  await expect(account(page)).toHaveValue(joint)
   await expect(dateField(page)).toHaveValue('Sat 10 Oct 2026')
   await expect(amount(page)).toHaveValue('200.00')
 })
 
 /**
- * ADR-0059, ADR-0060, decision 4: after a transfer is saved, nothing is chosen, and the
- * fee and who charged it are empty again.
+ * ADR-0059, ADR-0060, decision 4: after money out is saved, nothing is chosen, and To,
+ * the fee and who charged it are empty again.
  */
-test('resets the transfer fields after a save', async ({ page, request }) => {
+test('resets To and the fee after a save', async ({ page, request }) => {
   await trackJoint(request)
   await trackWallet(request)
   await page.goto('/')
@@ -1176,8 +1254,8 @@ test('resets the transfer fields after a save', async ({ page, request }) => {
   await submit(page)
   await expect(statusLine(page)).toHaveText(withdrawalStatus)
 
-  await expect(transfer(page)).not.toBeChecked()
-  await transfer(page).check()
+  await expect(moneyOut(page)).not.toBeChecked()
+  await moneyOut(page).check()
   await expect(to(page)).toHaveValue('')
   await expect(fee(page)).toHaveValue('')
   await expect(chargedBy(page)).toHaveCount(0)

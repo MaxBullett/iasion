@@ -53,6 +53,29 @@ test('offers every kind but system, none of them chosen', async ({ page }) => {
   }
 })
 
+/**
+ * ADR-0072, decision 11: each kind says what it means once chosen (components.md, Toggle
+ * group), so a bank is not registered as a legal entity; before a choice, nothing.
+ */
+test('says what each kind means once chosen', async ({ page }) => {
+  await page.goto('/')
+  const kinds = form(page).getByRole('radiogroup', { name: 'Kind' })
+  const hints: [string, string][] = [
+    ['Natural person', 'A person, such as a friend or a landlord.'],
+    ['Legal entity', 'A company or association that is not a bank, such as a shop or an employer.'],
+    ['Institution', 'A bank or other provider that holds accounts or handles payments.'],
+    ['Public body', 'A government office or authority, such as the tax office.'],
+    ['Aggregate', 'Stands in for many small counterparties, such as grocery merchants.'],
+  ]
+  for (const [, hint] of hints) await expect(form(page).getByText(hint)).toHaveCount(0)
+
+  for (const [name, hint] of hints) {
+    await kinds.getByRole('radio', { name }).check()
+    await expect(form(page).getByText(hint)).toBeVisible()
+    await expect(kinds).toHaveAccessibleDescription(hint)
+  }
+})
+
 test('registers ACME GmbH as a legal entity, outside the household', async ({ page }) => {
   await page.goto('/')
 

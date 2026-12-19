@@ -279,54 +279,34 @@ export function recordOpeningBalanceUnreachableHandler(baseUrl: string) {
  * (ADR-0065, decision 1); the valid time is the date or the interval sent.
  */
 /**
- * The transaction the API answers for `body`: money in and out as two flows, a transfer
- * as the amount and the fee off `from`, the amount on `to` and the fee on its
- * counterparty's implicit account (ADR-0013, ADR-0065, ADR-0071, decision 2).
+ * The transaction the API answers for `body`: each movement as two flows, its amount
+ * negated on `from` and as entered on `to`, a counterparty standing for its implicit
+ * account, in the order of the movements (ADR-0013; ADR-0072, decision 3).
  */
 export function transactionAnswer(body: NewTransaction): Transaction {
-  const registered = (id: string) => {
-    const account = householdAccounts.find((known) => known.id === id) ?? householdAccounts[0]!
-    return { kind: 'registered' as const, id: account.id, name: account.name }
-  }
-  const implicit = (id: string, n: number) => {
-    const counterparty =
-      [...householdCounterparties, exampleBank].find((known) => known.id === id) ??
-      householdCounterparties[0]!
+  const counterparties = [...householdCounterparties, exampleBank]
+  const account = (side: NewTransaction['movements'][number]['from']) => {
+    if ('account' in side) {
+      const known = householdAccounts.find(({ id }) => id === side.account) ?? householdAccounts[0]!
+      return { kind: 'registered' as const, id: known.id, name: known.name }
+    }
+    const index = Math.max(
+      counterparties.findIndex(({ id }) => id === side.counterparty),
+      0,
+    )
+    const known = counterparties[index]!
     return {
       kind: 'implicit' as const,
-      id: `019acb3e-0000-7000-e000-00000000000${n}`,
-      party: { id: counterparty.id, name: counterparty.name },
+      id: `019acb3e-0000-7000-e000-00000000000${index + 1}`,
+      party: { id: known.id, name: known.name },
     }
   }
   const eur = (amount: string) => ({ amount, unit: 'EUR' as const })
   const negated = (amount: string) => (amount.startsWith('-') ? amount.slice(1) : `-${amount}`)
-  const entered = body.amount.amount
-  const flows =
-    body.recording === 'transfer'
-      ? [
-          {
-            account: registered(body.from),
-            amount: eur(
-              body.fee
-                ? `-${(Number(entered) + Number(body.fee.amount.amount)).toFixed(2)}`
-                : negated(entered),
-            ),
-          },
-          { account: registered(body.to), amount: eur(entered) },
-          ...(body.fee
-            ? [{ account: implicit(body.fee.counterparty, 2), amount: eur(body.fee.amount.amount) }]
-            : []),
-        ]
-      : [
-          {
-            account: registered(body.account),
-            amount: eur(body.recording === 'money_in' ? entered : negated(entered)),
-          },
-          {
-            account: implicit(body.counterparty, 1),
-            amount: eur(body.recording === 'money_in' ? negated(entered) : entered),
-          },
-        ]
+  const flows = body.movements.flatMap(({ from, to, amount }) => [
+    { account: account(from), amount: eur(negated(amount.amount)) },
+    { account: account(to), amount: eur(amount.amount) },
+  ])
   return {
     id: '019acb3e-0000-7000-f000-000000000001',
     version: {
@@ -346,7 +326,7 @@ export function transactionAnswer(body: NewTransaction): Transaction {
 /** S-005's name for `transactionAnswer`. */
 export const moneyInAnswer = transactionAnswer
 
-/** Recording succeeds with the money in sent; `received` sees each request body. */
+/** Recording succeeds with the movements sent; `received` sees each request body. */
 export function recordTransactionHandler(
   baseUrl: string,
   received?: (body: NewTransaction) => void,
