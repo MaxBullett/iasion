@@ -86,8 +86,11 @@ watch(
           stroke-linecap="round"
           stroke-linejoin="round"
         >
-          <path v-if="entry.direction === 'in'" d="M10.5 3.5l-7 7M3.5 5v5.5H9" />
-          <path v-else-if="entry.direction === 'out'" d="M3.5 10.5l7-7M5 3.5h5.5V9" />
+          <path v-if="entry.direction === 'in'" d="M8.5 2.5h4v9h-4M1.5 7H9M6.5 4.5L9 7 6.5 9.5" />
+          <path
+            v-else-if="entry.direction === 'out'"
+            d="M5.5 2.5h-4v9h4M5 7h7.5M10 4.5L12.5 7 10 9.5"
+          />
           <path v-else d="M2.5 5h9M9 2.5L11.5 5 9 7.5M11.5 9h-9M5 6.5L2.5 9 5 11.5" />
         </svg>
         <span class="what">
@@ -188,7 +191,9 @@ watch(
   }
 }
 
-/* Which way the money went, in ink-3: never told by colour (ADR-0074, decision 2). */
+/* Which way the money went, in ink-3: never told by colour (ADR-0074, decision 2).
+   Horizontal, as the title reads: the box is the household's account, on the side the
+   title names it; nothing points up or down, which would read as a gain or a loss. */
 .direction {
   flex: none;
   inline-size: 1em;

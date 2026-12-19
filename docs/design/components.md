@@ -530,9 +530,11 @@ Use:
   line, only when there is one.
 - Which way the money went, by sign and direction, never by colour: the amount signed
   for the household ("+" in, "−" out, no sign for a move between the household's
-  accounts), an icon in `ink-3` at the row's start (an arrow in, an arrow out, two
-  opposing arrows) named for screen readers ("Money in", "Money out", "Transfer"), and
-  "Transfer" in the second line for a move.
+  accounts), an icon in `ink-3` at the row's start, horizontal as the title reads (an
+  arrow into a box on the right for in, out of a box on the left for out, two opposing
+  arrows for a move; never up or down, which reads as a gain or a loss), named for
+  screen readers ("Money in", "Money out", "Transfer"), and "Transfer" in the second
+  line for a move.
 - What the signed-in member saved, read from the API, so it survives a reload. Three
   rows at first; the action link "Show more" fetches the next ten and goes once there
   are no more. Not shown while empty.

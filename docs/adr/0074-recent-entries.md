@@ -42,8 +42,11 @@ not only within a window after the save.
    colour (docs/design/README.md, Voice and copy): the amount of its first movement is
    signed for the household, "+" for money in, "−" for money out, and has no sign for
    a move between the household's accounts, which is neither (ADR-0012). An icon in `ink-3`
-   at the row's start shows the same, an arrow in, an arrow out or two opposing arrows,
-   and names it to screen readers ("Money in", "Money out", "Transfer"). The second
+   at the row's start shows the same, horizontally as the title reads: an arrow into a
+   box on the right for money in, out of a box on the left for money out (the box is
+   the household's account, on the side the title names it), two opposing arrows for a
+   move. Nothing points up or down, which would read as a gain or a loss. The icon
+   names the direction to screen readers ("Money in", "Money out", "Transfer"). The second
    line says "Transfer" for a move; money in and money out need no word there. The
    list is read from the ledger, not kept in the page: it holds what the
    signed-in member recorded, by when it was recorded, with no time limit, so it
