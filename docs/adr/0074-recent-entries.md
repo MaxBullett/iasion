@@ -35,11 +35,18 @@ not only within a window after the save.
    In both states it takes the secondary look, as nothing can be done with it then: the
    `signal` fill is for a button that can be pressed. It keeps one width throughout, so
    nothing moves when its label changes (ADR-0062).
-2. **What was saved appears as a recent entry under the form**, newest first, in a list
-   of its own ("Recorded just now" for flows): one row per save, naming what identifies
-   it, as the Status line did. The list holds everything saved since the page was
-   opened, five rows shown and the rest behind "Show N more", and starts empty after a
-   reload. It sits on `surface` and grows downwards, so nothing above it moves.
+2. **What was saved appears as a recent entry under the form**, latest first, in a list
+   of its own ("Last recorded" for flows): one row per transaction, naming what
+   identifies it, as the Status line did, and its note in full as a third line when it
+   has one. The list is read from the ledger, not kept in the page: it holds what the
+   signed-in member recorded, by when it was recorded, with no time limit, so it
+   survives a reload and shows where work stopped when it is picked up again weeks
+   later. Opening balances are not listed: they are recorded in the accounts section.
+   Three rows show at first; "Show more" fetches the next ten and goes once there are no
+   more. A save adds its row at the top from the answer to the save, without reading
+   the list again. The list sits on `surface` and grows downwards, so nothing above it
+   moves; it is not shown while empty or loading, and if it cannot be read an error box
+   with "Try again" stands in its place (docs/design/components.md, States).
 3. **The new row flashes once**: it arrives with a `surface-3` fill that fades out over
    about 1.5 seconds. Under `prefers-reduced-motion: reduce` the fill holds for two
    seconds and goes without fading. It never repeats.
@@ -54,7 +61,18 @@ not only within a window after the save.
    in a list next to it may use that list as its recent entries, flashing the new row
    the same way.
 7. **Undo comes with S-008**, as a button on each row that voids what the row saved.
-   Until then the rows have no action.
+   Until then the rows have no action. Once a transaction can be voided, a void one is
+   not listed.
+8. **The API lists transactions by who recorded them.** `GET /api/transactions` with
+   `recorded_by` (a member's ID) answers that member's transactions, each as recording
+   answers it (ADR-0061, decision 5), latest recorded first: `{"transactions": [...],
+   "next": "<cursor>"}`. `limit` takes 1 to 50 and defaults to 10; `next` is `null` when
+   there are no more, and passed back as `after` it answers the ones that follow. The
+   cursor is opaque to the frontend and stays right while more are recorded, as it
+   marks where the last page ended, not how many came before it. A request without
+   `recorded_by`, with a `limit` out of range or with an `after` that is no cursor is
+   refused with a new problem, `invalid-query`; other filters come when a view needs
+   them. A `recorded_by` that is no member answers an empty list.
 
 The Status line component goes; the Recent entries component takes its place in
 docs/design/components.md.
@@ -74,6 +92,16 @@ docs/design/components.md.
   may come later as a place to go to, not as the feedback for a save.
 - **Undo with a countdown**, as email clients do: the void of S-008 needs no time limit,
   and a countdown is a time limit WCAG 2.2.1 asks to be adjustable.
+- **Keep the list in the page, or in the browser's storage:** in the page it is gone
+  after a reload, which loses the place in a statement; in storage it copies facts into
+  the browser, which ADR-0028 keeps for preferences, and goes stale when a transaction
+  is recorded elsewhere or voided.
+- **Only what was recorded today:** survives a reload, but not the gap of a few weeks
+  after which knowing where work stopped matters most.
+- **Count the rest ("Show 7 more"):** a second query on every load, for a number that
+  says little once the list reaches back weeks.
+- **Page by offset:** a save between two pages shifts every row, so "Show more" would
+  repeat one; a cursor does not.
 
 ## Consequences
 
@@ -84,6 +112,10 @@ docs/design/components.md.
   changes now. The other forms take this on when a story touches them.
 - The flow form's tests that read the Status line change to the hidden status region,
   the button's states and the list's rows.
+- The Ledger gains a query for a member's transactions by when they were recorded, with
+  an index on who recorded a version and when, and the API a route for it; both specs
+  change with them. Which version of a corrected transaction orders it comes with
+  S-008.
 - The Motion section of docs/design/README.md gains the fade of a new row.
 - Where forms live in the app shell is still open (OQ-048, OQ-049). The recent entries
   go with their form wherever it ends up.

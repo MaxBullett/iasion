@@ -517,18 +517,21 @@ Don't:
 
 ## Recent entries
 
-Recent entries show what a form saved, newest first, so each entry can be checked
-against what it was entered from, while the form stays for the next one (ADR-0059,
-ADR-0074).
+Recent entries show what a form saved, latest first, so each entry can be checked
+against what it was entered from, while the form stays for the next one, and so work
+picked up again starts where it stopped (ADR-0059, ADR-0074).
 
 Use:
 
-- Under the form, in a list of its own with a heading that says what it holds
-  ("Recorded just now"). One form, one list; never one list for several forms.
-- One row per save, naming what identifies it: for a flow, from and to, the date and
-  the kind, the amount with its unit, and a fee in the second line.
-- Everything saved since the page was opened, five rows shown and the rest behind an
-  action link ("Show 7 more"). Empty after a reload, and not shown while empty.
+- Under the form, in a list of its own with a heading that says what it holds ("Last
+  recorded"). One form, one list; never one list for several forms.
+- One row per entry, naming what identifies it: for a flow, from and to, the date and
+  the kind, the amount with its unit, and a fee in the second line. A note follows in
+  full as a third line, only when there is one.
+- What the signed-in member saved, read from the API, so it survives a reload. Three
+  rows at first; the action link "Show more" fetches the next ten and goes once there
+  are no more. Not shown while empty or loading; if it cannot be read, an Error box
+  with "Try again" (States) in its place.
 - The new row arrives with a `surface-3` fill that fades out over about 1.5 seconds,
   once. Under reduced motion the fill holds for two seconds and goes without fading.
 - Where the form's result already shows in a list next to it, that list is its recent
