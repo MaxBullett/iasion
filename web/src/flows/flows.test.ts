@@ -1089,17 +1089,19 @@ describe('statusText, to an account and with a fee', () => {
 describe('recentEntry', () => {
   /**
    * ADR-0074, decision 2: one row per save, naming what identifies it: from and to, the
-   * date and the kind, and the amount with its unit (components.md, Recent entries).
+   * date, and the amount with its unit, signed for the household, with the direction
+   * its icon shows (components.md, Recent entries).
    */
-  it('names money in: from and to, date and kind, amount', () => {
+  it('names money in: from and to, date, a signed amount and its direction', () => {
     const transaction = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
 
     expect(recentEntry(transaction)).toEqual({
       id: transaction.id,
       title: 'ACME GmbH → Joint current account',
-      detail: 'Wed 28 Oct 2026 · Money in',
+      detail: 'Wed 28 Oct 2026',
       note: null,
-      amount: '3,800.00',
+      direction: 'in',
+      amount: '+3,800.00',
       unit: 'EUR',
     })
   })
@@ -1114,6 +1116,7 @@ describe('recentEntry', () => {
     expect(recentEntry(transaction).note).toBe('October salary, includes bonus')
   })
 
+  /** Money out is signed with a real minus. */
   it('names money out to a counterparty', () => {
     const transaction = transactionAnswer(
       moneyOut({ counterparty: merchants }, '54.20', { date: '2026-10-14' }),
@@ -1121,20 +1124,25 @@ describe('recentEntry', () => {
 
     expect(recentEntry(transaction)).toMatchObject({
       title: 'Joint current account → Grocery merchants',
-      detail: 'Wed 14 Oct 2026 · Money out',
-      amount: '54.20',
+      detail: 'Wed 14 Oct 2026',
+      direction: 'out',
+      amount: '−54.20',
     })
   })
 
-  /** A move between the household's accounts is money out (ADR-0072, decision 8). */
-  it('names money out to another account as money out', () => {
+  /**
+   * A move between the household's accounts is entered as money out (ADR-0072, decision
+   * 8), but for the household it is neither in nor out (ADR-0012): a transfer, unsigned.
+   */
+  it('names money out to another account as a transfer, without a sign', () => {
     const transaction = transactionAnswer(
       moneyOut({ account: wallet }, '200.00', { date: '2026-10-10' }),
     )
 
     expect(recentEntry(transaction)).toMatchObject({
       title: "Joint current account → Alex's cash wallet",
-      detail: 'Sat 10 Oct 2026 · Money out',
+      detail: 'Sat 10 Oct 2026 · Transfer',
+      direction: 'transfer',
       amount: '200.00',
     })
   })
@@ -1152,7 +1160,8 @@ describe('recentEntry', () => {
 
     expect(recentEntry(transaction)).toMatchObject({
       title: "Joint current account → Alex's cash wallet",
-      detail: 'Sat 10 Oct 2026 · Money out · fee 2.00 to Example Bank',
+      detail: 'Sat 10 Oct 2026 · Transfer · fee 2.00 to Example Bank',
+      direction: 'transfer',
       amount: '200.00',
       unit: 'EUR',
     })
@@ -1167,8 +1176,26 @@ describe('recentEntry', () => {
     )
 
     expect(recentEntry(transaction)).toMatchObject({
-      detail: 'Thu 1 Oct – Sat 31 Oct 2026 · Money out',
-      amount: '640.00',
+      detail: 'Thu 1 Oct – Sat 31 Oct 2026',
+      amount: '−640.00',
+    })
+  })
+
+  /** Money out with a fee: the amount is what went to the counterparty, signed. */
+  it('names a fee on money out to a counterparty', () => {
+    const transaction = transactionAnswer(
+      moneyOut(
+        { counterparty: merchants },
+        '54.20',
+        { date: '2026-10-14' },
+        { amount: '1.00', chargedBy: exampleBank.id },
+      ),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      detail: 'Wed 14 Oct 2026 · fee 1.00 to Example Bank',
+      direction: 'out',
+      amount: '−54.20',
     })
   })
 })

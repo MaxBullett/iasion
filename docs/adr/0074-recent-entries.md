@@ -39,9 +39,9 @@ not only within a window after the save.
    of its own ("Last recorded" for flows): one row per transaction, naming what
    identifies it, as the Status line did, and its note in full as a third line when it
    has one. A row shows which way the money went by sign and direction, never by
-   colour (docs/design/README.md, Voice and copy): the amount of its first movement is signed
-   for the household, "+" for money in, "−" for money out, and has no sign for a move
-   between the household's accounts, which is neither (ADR-0012). An icon in `ink-3`
+   colour (docs/design/README.md, Voice and copy): the amount of its first movement is
+   signed for the household, "+" for money in, "−" for money out, and has no sign for
+   a move between the household's accounts, which is neither (ADR-0012). An icon in `ink-3`
    at the row's start shows the same, an arrow in, an arrow out or two opposing arrows,
    and names it to screen readers ("Money in", "Money out", "Transfer"). The second
    line says "Transfer" for a move; money in and money out need no word there. The

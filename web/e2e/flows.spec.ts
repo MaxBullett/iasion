@@ -469,9 +469,11 @@ test('adds each save at the top of the recent entries', async ({ page, request }
 })
 
 /**
- * ADR-0074, decision 2: a row names from and to, the date and the kind, the note in full
- * when there is one, and the amount with its unit (components.md, Recent entries). No
- * action until S-008 brings undo (decision 7).
+ * ADR-0074, decision 2: a row names from and to, the date, the note in full when there is
+ * one, and the amount with its unit, signed for the household, with an icon for the
+ * direction named for screen readers (components.md, Recent entries). Direction is never
+ * told by colour: the amount is in the title's colour. No action until S-008 brings undo
+ * (decision 7).
  */
 test('names in a row what was saved', async ({ page, request }) => {
   await trackJoint(request)
@@ -481,10 +483,18 @@ test('names in a row what was saved', async ({ page, request }) => {
 
   const row = rows(page).first()
   await expect(row).toContainText('ACME GmbH → Joint current account')
-  await expect(row).toContainText('Wed 28 Oct 2026 · Money in')
+  await expect(row).toContainText('Wed 28 Oct 2026')
+  await expect(row).not.toContainText('Money in')
   await expect(row.getByText('October salary, includes bonus', { exact: true })).toBeVisible()
-  await expect(row).toContainText('3,800.00')
+  await expect(row.getByRole('img', { name: 'Money in' })).toBeVisible()
+  const signed = row.getByText('+3,800.00', { exact: true })
+  await expect(signed).toBeVisible()
   await expect(row).toContainText('EUR')
+  const colour = (locator: typeof signed) =>
+    locator.evaluate((element) => getComputedStyle(element).color)
+  expect(await colour(signed)).toBe(
+    await colour(row.getByText('ACME GmbH → Joint current account', { exact: true })),
+  )
   await expect(row.getByRole('button')).toHaveCount(0)
 })
 
@@ -497,6 +507,9 @@ test('leaves out the note line when there is none', async ({ page, request }) =>
   const row = rows(page).first()
   await expect(row).toContainText('Joint current account → Corner Grocer')
   await expect(row.locator('.note')).toHaveCount(0)
+  // Money out: a real minus, and its icon.
+  await expect(row.getByText('−54.20', { exact: true })).toBeVisible()
+  await expect(row.getByRole('img', { name: 'Money out' })).toBeVisible()
 })
 
 /**
@@ -1570,12 +1583,13 @@ test('records a withdrawal with a fee charged by the bank', async ({ page, reque
     party: { name: 'Example Bank' },
   })
   await expect(announced(page)).toHaveText(withdrawalStatus)
-  // ADR-0074, decision 2: the fee goes in the row's second line.
-  await expect(rows(page).first()).toContainText("Joint current account → Alex's cash wallet")
-  await expect(rows(page).first()).toContainText(
-    'Sat 10 Oct 2026 · Money out · fee 2.00 to Example Bank',
-  )
-  await expect(rows(page).first()).toContainText('200.00')
+  // ADR-0074, decision 2: the fee goes in the row's second line. A move between the
+  // household's accounts is a transfer, its amount without a sign (ADR-0012).
+  const row = rows(page).first()
+  await expect(row).toContainText("Joint current account → Alex's cash wallet")
+  await expect(row).toContainText('Sat 10 Oct 2026 · Transfer · fee 2.00 to Example Bank')
+  await expect(row.getByText('200.00', { exact: true })).toBeVisible()
+  await expect(row.getByRole('img', { name: 'Transfer' })).toBeVisible()
 })
 
 /** S-007: a withdrawal without a fee is one movement, and Charged by is not asked. */
