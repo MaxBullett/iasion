@@ -30,7 +30,8 @@ not only within a window after the save.
 
 1. **The button says what its request is doing.** While the request runs, the form's
    save button says so ("Recording…") and cannot be pressed again. For about two
-   seconds after a save it says it is done, with a check ("Recorded"), then turns back.
+   seconds after a save it says it is done, with a check ("Recorded"), then turns back,
+   at once if the next entry starts sooner.
    In both states it takes the secondary look, as nothing can be done with it then: the
    `signal` fill is for a button that can be pressed. It keeps one width throughout, so
    nothing moves when its label changes (ADR-0062).

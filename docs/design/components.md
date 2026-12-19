@@ -34,7 +34,8 @@ Use:
 - Icon-only: square, with an `aria-label` ("Previous day").
 - Large (`control-lg`): on phone, and for the save button of a form.
 - A form's save button says what its request is doing: while it runs ("Recording…"),
-  and for about two seconds after it succeeds, with a check ("Recorded"). In both it
+  and for about two seconds after it succeeds, with a check ("Recorded"), or until the
+  next entry starts. In both it
   takes the secondary look and cannot be pressed, and it keeps one width throughout
   (ADR-0074).
 - Action link: an action inside text or a list, underlined in `signal`, when a button
