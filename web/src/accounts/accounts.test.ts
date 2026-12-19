@@ -72,6 +72,7 @@ describe('loadAccounts', () => {
           id: householdAccounts[0]!.id,
           name: 'Joint current account',
           institution: 'Example Bank',
+          institutionId: exampleBank.id,
           owners: [
             { id: alex, name: 'Alex', share: { numerator: 1, denominator: 2 } },
             { id: sam, name: 'Sam', share: { numerator: 1, denominator: 2 } },
@@ -82,6 +83,7 @@ describe('loadAccounts', () => {
           id: householdAccounts[1]!.id,
           name: "Alex's cash wallet",
           institution: null,
+          institutionId: null,
           owners: [{ id: alex, name: 'Alex', share: { numerator: 1, denominator: 1 } }],
           openingBalance: null,
         },
@@ -213,6 +215,7 @@ describe('registerAccount', () => {
         id: householdAccounts[0]!.id,
         name: 'Joint current account',
         institution: 'Example Bank',
+        institutionId: exampleBank.id,
         owners: [
           { id: alex, name: 'Alex', share: { numerator: 1, denominator: 2 } },
           { id: sam, name: 'Sam', share: { numerator: 1, denominator: 2 } },
@@ -457,6 +460,7 @@ const walletRow: AccountRow = {
   id: wallet,
   name: "Alex's cash wallet",
   institution: null,
+  institutionId: null,
   owners: [{ id: alex, name: 'Alex', share: { numerator: 1, denominator: 1 } }],
   openingBalance: null,
 }

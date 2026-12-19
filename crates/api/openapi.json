@@ -561,7 +561,7 @@
         },
         "responses": {
           "201": {
-            "description": "The transaction recorded, with its flows",
+            "description": "The transaction recorded, with its flows, two per movement in the order of the movements",
             "content": {
               "application/json": {
                 "schema": {
@@ -571,7 +571,7 @@
             }
           },
           "400": {
-            "description": "Not something the form records, e.g. an amount with a sign, a date that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that is not one (`invalid-body`)",
+            "description": "Not a recording, e.g. no movements, a side that names both an account and a counterparty or neither, an amount with a sign, a date that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that is not one (`invalid-body`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -591,7 +591,7 @@
             }
           },
           "422": {
-            "description": "An unknown account (`unknown-account`, naming it in `accounts`) or party (`unknown-party`, in `parties`); an implicit account as the account (`implicit-account`); a member or system party as the counterparty (`not-a-counterparty`, in `parties`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before it (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "No flow on a household account (`no-household-account`); a movement to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a movement points at what it is about in `pointer`, such as `/movements/1/amount` or `/movements/0/to` (ADR-0072, decision 7)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -759,6 +759,33 @@
           "public_body",
           "aggregate"
         ]
+      },
+      "Endpoint": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "account"
+            ],
+            "properties": {
+              "account": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "counterparty"
+            ],
+            "properties": {
+              "counterparty": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One side of a movement: exactly one of `account`, a registered account, and\n`counterparty`, a current party outside the boundary that is not a system party,\nstanding for its implicit account (ADR-0072, decision 2)."
       },
       "FirstSetup": {
         "type": "object",
@@ -981,52 +1008,6 @@
           }
         }
       },
-      "NewFlow": {
-        "type": "object",
-        "description": "The fields of money in and money out (ADR-0061, decision 2; ADR-0065, decision 2).",
-        "required": [
-          "account",
-          "counterparty",
-          "amount"
-        ],
-        "properties": {
-          "account": {
-            "type": "string"
-          },
-          "amount": {
-            "$ref": "#/components/schemas/Money"
-          },
-          "counterparty": {
-            "type": "string"
-          },
-          "date": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "One day. A request has `date` or `interval`, never both and never neither."
-          },
-          "interval": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NewInterval",
-                "description": "For an aggregate flow: a period whose first and last day both count (ADR-0009)."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional; stored trimmed, and one that is empty after trimming is none\n(decision 7)."
-          }
-        }
-      },
       "NewInterval": {
         "type": "object",
         "description": "An interval of civil dates, `YYYY-MM-DD`, both ends counting (ADR-0065, decision 3).",
@@ -1059,6 +1040,27 @@
           "name": {
             "type": "string",
             "description": "As entered; stored trimmed, and rejected if empty."
+          }
+        }
+      },
+      "NewMovement": {
+        "type": "object",
+        "description": "Units going from one account or counterparty to another (glossary: Movement;\nADR-0072, decision 2): its amount off `from` and onto `to`, which differ (decision 4).",
+        "required": [
+          "from",
+          "to",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "No sign, more than zero."
+          },
+          "from": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Endpoint"
           }
         }
       },
@@ -1096,55 +1098,47 @@
         }
       },
       "NewTransaction": {
-        "oneOf": [
-          {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/NewFlow",
-                "description": "Money in from `counterparty`, a party outside the boundary that is not a system\nparty, into the registered `account` (decision 2). The amount has no sign and is\nmore than zero (decision 3)."
-              },
-              {
-                "type": "object",
-                "required": [
-                  "recording"
-                ],
-                "properties": {
-                  "recording": {
-                    "type": "string",
-                    "enum": [
-                      "money_in"
-                    ]
-                  }
-                }
-              }
-            ],
-            "description": "Money in from `counterparty`, a party outside the boundary that is not a system\nparty, into the registered `account` (decision 2). The amount has no sign and is\nmore than zero (decision 3)."
-          },
-          {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/NewFlow",
-                "description": "Money out of the registered `account` to `counterparty`: the fields of money in,\nits flows the other way round (ADR-0065, decision 1)."
-              },
-              {
-                "type": "object",
-                "required": [
-                  "recording"
-                ],
-                "properties": {
-                  "recording": {
-                    "type": "string",
-                    "enum": [
-                      "money_out"
-                    ]
-                  }
-                }
-              }
-            ],
-            "description": "Money out of the registered `account` to `counterparty`: the fields of money in,\nits flows the other way round (ADR-0065, decision 1)."
-          }
+        "type": "object",
+        "description": "A transaction as recorded (ADR-0072, decision 1). The client sends no flows: the\nbackend builds them, two per movement (decision 3), and reads from the movements\nwhether it is money in, money out or a transfer (ADR-0060, decision 5).",
+        "required": [
+          "movements"
         ],
-        "description": "What the flow form records (ADR-0061, decision 1). `transfer` comes with S-007. The\nclient sends no flows: the backend builds them (decision 4)."
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "One day. A request has `date` or `interval`, never both and never neither."
+          },
+          "interval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewInterval",
+                "description": "For an aggregate transaction: a period whose first and last day both count\n(ADR-0009, ADR-0065)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewMovement"
+            },
+            "description": "At least one, in the order their flows are built. A transaction has a flow on a\nhousehold account (decision 5).",
+            "minItems": 1
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional; stored trimmed, and one that is empty after trimming is none\n(ADR-0061, decision 7)."
+          }
+        }
       },
       "PartyKindName": {
         "type": "string",
@@ -1175,7 +1169,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`same-name` for an account: the accounts that have the name (ADR-0055)."
+            "description": "`same-name` for an account: the accounts that have the name (ADR-0055). The\nproblems about one account of a recording: that account (ADR-0072, decision 7)."
           },
           "first_day": {
             "type": [
@@ -1209,6 +1203,14 @@
               "type": "string"
             },
             "description": "`same-name` for a party: the parties that have the name (ADR-0048). The\nproblems about one party of an account: that party."
+          },
+          "pointer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The problems about a movement of a recording: a JSON Pointer (RFC 6901) to what\nin the request it is about, such as `/movements/1/amount` or `/movements/0/to`\n(ADR-0072, decision 7).",
+            "example": "/movements/1/amount"
           },
           "status": {
             "type": "integer",
@@ -1277,7 +1279,9 @@
           "/problems/not-tracked",
           "/problems/before-opening-balance",
           "/problems/zero-amount",
-          "/problems/ends-before-it-starts"
+          "/problems/ends-before-it-starts",
+          "/problems/same-account",
+          "/problems/no-household-account"
         ]
       },
       "Session": {

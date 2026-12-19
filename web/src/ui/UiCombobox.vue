@@ -5,14 +5,18 @@
 // value in the field, with a button to clear it. The last option can create a new
 // value, handed what was typed. The WAI-ARIA combobox pattern with a listbox popup:
 // focus stays in the field, arrow keys move the active option, Enter picks it, Escape
-// closes the list, Backspace in an empty field removes the last chip. Like a field, its
+// closes the list, Backspace in an empty field removes the last chip. Options of more
+// than one kind sit in groups under a heading each, in the order given; the create
+// option then ends the group of what it creates. The arrow keys follow the order shown.
+// Like a field, its
 // label sits above and at most one message below (docs/design/patterns.md, Validation),
 // in a line kept for it (ADR-0062).
 import { computed, ref, watch } from 'vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
 
-type Option = { value: string; label: string }
+/** `group` heads the options of one kind; options of a group are given together. */
+type Option = { value: string; label: string; group?: string }
 
 const props = defineProps<{
   id: string
@@ -23,6 +27,8 @@ const props = defineProps<{
   multiple?: boolean
   /** The label of a last option that creates a new value, such as "New member…". */
   createLabel?: string
+  /** With groups: the group the create option ends, kept when nothing in it matches. */
+  createGroup?: string
   message?: FieldMessage | null
 }>()
 
@@ -75,8 +81,36 @@ const shown = computed(() => {
   )
 })
 
-/** The shown options and the create option, if any. */
-const count = computed(() => shown.value.length + (props.createLabel ? 1 : 0))
+/** An entry of the open list: an option, or the option that creates a new value. */
+type Item = { option: Option; index: number } | { create: true; index: number }
+
+/**
+ * The open list in the order shown, which the arrow keys follow: the groups, each with
+ * its options and, for `createGroup`, the create option at its end; or, without groups,
+ * the options. A create option not in a group comes last.
+ */
+const layout = computed(() => {
+  let index = 0
+  const option = (each: Option): Item => ({ option: each, index: index++ })
+  const create = (): Item => ({ create: true, index: index++ })
+  const grouped = props.options.some((each) => each.group)
+  const names = grouped ? [...new Set(props.options.map((each) => each.group ?? ''))] : []
+  const inGroup = props.createLabel !== undefined && names.includes(props.createGroup ?? '')
+  const sections = names
+    .map((name) => {
+      const items = shown.value.filter((each) => (each.group ?? '') === name).map(option)
+      if (inGroup && props.createGroup === name) items.push(create())
+      return { name, items }
+    })
+    .filter((section) => section.items.length > 0)
+  const rest = grouped ? [] : shown.value.map(option)
+  if (props.createLabel !== undefined && !inGroup) rest.push(create())
+  return { sections, rest, items: [...sections.flatMap((section) => section.items), ...rest] }
+})
+const groupId = (index: number) => `${props.id}-group-${index}`
+
+/** Every item of the open list. */
+const count = computed(() => layout.value.items.length)
 
 // A single combobox shows its value's label unless the member is typing.
 watch(
@@ -103,8 +137,9 @@ function onInput() {
 }
 
 function pick(index: number) {
-  const option = shown.value[index]
-  if (!option) {
+  const item = layout.value.items[index]
+  if (!item) return
+  if (!('option' in item)) {
     const field = input.value
     const typedText = typed.value ? text.value.trim() : ''
     closeList()
@@ -112,6 +147,7 @@ function pick(index: number) {
     if (field) emit('create', typedText, field)
     return
   }
+  const option = item.option
   if (props.multiple) {
     value.value = [...chosen.value, option.value]
     text.value = ''
@@ -242,32 +278,43 @@ function onKeydown(event: KeyboardEvent) {
       <ul v-if="open" :id="listId" class="list" role="listbox" :aria-labelledby="labelId">
         <!-- Options take no focus: it stays in the field, which names the active option
              with aria-activedescendant and handles the keys (WAI-ARIA combobox pattern). -->
-        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -->
         <li
-          v-for="(option, index) in shown"
-          :id="optionId(index)"
-          :key="option.value"
-          class="option"
-          :class="{ active: index === active }"
-          role="option"
-          :aria-selected="index === active"
-          @mousedown.prevent
-          @click="pick(index)"
+          v-for="(section, at) in layout.sections"
+          :key="section.name"
+          class="group"
+          role="presentation"
         >
-          {{ option.label }}
+          <span :id="groupId(at)" class="group-label">{{ section.name }}</span>
+          <ul class="group-options" role="group" :aria-labelledby="groupId(at)">
+            <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -->
+            <li
+              v-for="item in section.items"
+              :id="optionId(item.index)"
+              :key="'option' in item ? item.option.value : 'create'"
+              class="option"
+              :class="{ active: item.index === active, create: !('option' in item) }"
+              role="option"
+              :aria-selected="item.index === active"
+              @mousedown.prevent
+              @click="pick(item.index)"
+            >
+              {{ 'option' in item ? item.option.label : createLabel }}
+            </li>
+          </ul>
         </li>
         <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -->
         <li
-          v-if="createLabel"
-          :id="optionId(shown.length)"
-          class="option create"
-          :class="{ active: shown.length === active }"
+          v-for="item in layout.rest"
+          :id="optionId(item.index)"
+          :key="'option' in item ? item.option.value : 'create'"
+          class="option"
+          :class="{ active: item.index === active, create: !('option' in item) }"
           role="option"
-          :aria-selected="shown.length === active"
+          :aria-selected="item.index === active"
           @mousedown.prevent
-          @click="pick(shown.length)"
+          @click="pick(item.index)"
         >
-          {{ createLabel }}
+          {{ 'option' in item ? item.option.label : createLabel }}
         </li>
       </ul>
     </div>
@@ -423,7 +470,29 @@ function onKeydown(event: KeyboardEvent) {
   font-weight: var(--body-strong-weight);
 }
 
-.option:not(.create) + .create {
+.group-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A heading in ink-2 at label size, as help text is (components.md, Combobox). */
+.group-label {
+  display: block;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
+}
+
+.group + .group {
+  margin-block-start: var(--space-1);
+  border-block-start: 1px solid var(--line);
+}
+
+.option:not(.create) + .create,
+.group + .create {
   margin-block-start: var(--space-1);
   border-block-start: 1px solid var(--line);
   border-start-start-radius: 0;

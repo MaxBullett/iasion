@@ -15,6 +15,7 @@ import {
 } from '../mocks/handlers'
 import {
   counterpartyKinds,
+  kindHint,
   kindLabel,
   loadCounterparties,
   registerCounterparty,
@@ -39,6 +40,27 @@ describe('counterpartyKinds', () => {
       ['public_body', 'Public body'],
       ['aggregate', 'Aggregate'],
     ])
+  })
+})
+
+describe('kindHint', () => {
+  /**
+   * ADR-0072, decision 11: each kind says what it means once chosen (components.md,
+   * Toggle group). A bank is also a legal entity, so Legal entity says where the line
+   * is; nothing is said before a choice.
+   */
+  it('says what each kind means, and nothing before a choice', () => {
+    expect(counterpartyKinds.map((kind) => [kind, kindHint(kind)])).toEqual([
+      ['natural_person', 'A person, such as a friend or a landlord.'],
+      [
+        'legal_entity',
+        'A company or association that is not a bank, such as a shop or an employer.',
+      ],
+      ['institution', 'A bank or other provider that holds accounts or handles payments.'],
+      ['public_body', 'A government office or authority, such as the tax office.'],
+      ['aggregate', 'Stands in for many small counterparties, such as grocery merchants.'],
+    ])
+    expect(kindHint(null)).toBeNull()
   })
 })
 

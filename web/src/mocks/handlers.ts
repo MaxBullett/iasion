@@ -278,15 +278,35 @@ export function recordOpeningBalanceUnreachableHandler(baseUrl: string) {
  * its opposite on the counterparty's implicit account, money out the other way round
  * (ADR-0065, decision 1); the valid time is the date or the interval sent.
  */
+/**
+ * The transaction the API answers for `body`: each movement as two flows, its amount
+ * negated on `from` and as entered on `to`, a counterparty standing for its implicit
+ * account, in the order of the movements (ADR-0013; ADR-0072, decision 3).
+ */
 export function transactionAnswer(body: NewTransaction): Transaction {
-  const account = householdAccounts.find(({ id }) => id === body.account) ?? householdAccounts[0]!
-  const counterparty =
-    householdCounterparties.find(({ id }) => id === body.counterparty) ??
-    householdCounterparties[0]!
-  const entered = body.amount.amount
-  const into = body.recording === 'money_in'
-  const amount = into ? entered : `-${entered}`
-  const opposite = into ? `-${entered}` : entered
+  const counterparties = [...householdCounterparties, exampleBank]
+  const account = (side: NewTransaction['movements'][number]['from']) => {
+    if ('account' in side) {
+      const known = householdAccounts.find(({ id }) => id === side.account) ?? householdAccounts[0]!
+      return { kind: 'registered' as const, id: known.id, name: known.name }
+    }
+    const index = Math.max(
+      counterparties.findIndex(({ id }) => id === side.counterparty),
+      0,
+    )
+    const known = counterparties[index]!
+    return {
+      kind: 'implicit' as const,
+      id: `019acb3e-0000-7000-e000-00000000000${index + 1}`,
+      party: { id: known.id, name: known.name },
+    }
+  }
+  const eur = (amount: string) => ({ amount, unit: 'EUR' as const })
+  const negated = (amount: string) => (amount.startsWith('-') ? amount.slice(1) : `-${amount}`)
+  const flows = body.movements.flatMap(({ from, to, amount }) => [
+    { account: account(from), amount: eur(negated(amount.amount)) },
+    { account: account(to), amount: eur(amount.amount) },
+  ])
   return {
     id: '019acb3e-0000-7000-f000-000000000001',
     version: {
@@ -299,29 +319,14 @@ export function transactionAnswer(body: NewTransaction): Transaction {
         ? { first: body.interval.first, last: body.interval.last }
         : { date: body.date ?? body.interval!.first },
     note: body.note?.trim() ? body.note.trim() : null,
-    flows: [
-      {
-        id: '019acb3e-0000-7000-f001-000000000001',
-        account: { kind: 'registered', id: account.id, name: account.name },
-        amount: { amount, unit: 'EUR' },
-      },
-      {
-        id: '019acb3e-0000-7000-f002-000000000001',
-        account: {
-          kind: 'implicit',
-          id: '019acb3e-0000-7000-e000-000000000001',
-          party: { id: counterparty.id, name: counterparty.name },
-        },
-        amount: { amount: opposite, unit: 'EUR' },
-      },
-    ],
+    flows: flows.map((flow, n) => ({ id: `019acb3e-0000-7000-f00${n + 1}-000000000001`, ...flow })),
   }
 }
 
 /** S-005's name for `transactionAnswer`. */
 export const moneyInAnswer = transactionAnswer
 
-/** Recording succeeds with the money in sent; `received` sees each request body. */
+/** Recording succeeds with the movements sent; `received` sees each request body. */
 export function recordTransactionHandler(
   baseUrl: string,
   received?: (body: NewTransaction) => void,

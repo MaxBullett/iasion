@@ -16,6 +16,8 @@ export type AccountRow = {
   name: string
   /** The institution's name, or `null` for an account at none, such as cash. */
   institution: string | null
+  /** The institution's party ID, or `null` (ADR-0027; ADR-0071, decision 8). */
+  institutionId: string | null
   owners: AccountOwnerRow[]
   /**
    * The balance at the end of `date` (`YYYY-MM-DD`), an exact decimal string in EUR, so
@@ -123,6 +125,7 @@ function row(account: Account): AccountRow {
     id: account.id,
     name: account.name,
     institution: account.institution?.name ?? null,
+    institutionId: account.institution?.party ?? null,
     owners: account.owners.map(({ party, name, share }) => ({ id: party, name, share })),
     openingBalance: account.opening_balance
       ? {

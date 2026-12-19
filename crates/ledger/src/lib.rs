@@ -276,25 +276,32 @@ pub fn opening_flows(
     [(account, balance), (opening_account, balance.negated())]
 }
 
-/// The flows of money in (S-005, ADR-0061, decision 4): the amount on the household
-/// account, its opposite on the counterparty's implicit account (ADR-0013).
-pub fn money_in_flows(
-    account: AccountId,
-    counterparty_account: AccountId,
-    amount: Money,
-) -> [(AccountId, Money); 2] {
-    [(account, amount), (counterparty_account, amount.negated())]
+/// Units going from one account to another, as a transaction is recorded (glossary:
+/// Movement; ADR-0072). A counterparty is named by its implicit account here: the
+/// application resolves it before the Ledger builds the flows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Movement {
+    pub from: AccountId,
+    pub to: AccountId,
+    /// Without a sign and more than zero, as checked by `check_amount`.
+    pub amount: Money,
 }
 
-/// The flows of money out (S-006, ADR-0065, decision 1): money in the other way round,
-/// the amount's negation on the household account and the amount on the counterparty's
-/// implicit account (ADR-0013).
-pub fn money_out_flows(
-    account: AccountId,
-    counterparty_account: AccountId,
-    amount: Money,
-) -> [(AccountId, Money); 2] {
-    [(account, amount.negated()), (counterparty_account, amount)]
+/// The flows of a transaction recorded as `movements` (ADR-0072, decision 3): each
+/// movement is exactly two flows, its amount negated on `from` and the amount on `to`,
+/// in the order of the movements. Nothing is merged, so two movements to one account
+/// stay two flows, each of which can carry its own purpose (S-010). The flows net to
+/// zero per unit by construction (ADR-0013).
+pub fn movement_flows(movements: &[Movement]) -> Vec<(AccountId, Money)> {
+    movements
+        .iter()
+        .flat_map(|movement| {
+            [
+                (movement.from, movement.amount.negated()),
+                (movement.to, movement.amount),
+            ]
+        })
+        .collect()
 }
 
 /// Why an amount entered is not one a flow is recorded with.
@@ -403,6 +410,307 @@ pub fn counts_in_in_and_out(flows: &[FlowAccount]) -> Vec<bool> {
         .iter()
         .map(|flow| touches_household && *flow == FlowAccount::Counterparty)
         .collect()
+}
+
+/// Whose account a flow is on, as attribution to members sees it (ADR-0018, ADR-0019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attribution<'a> {
+    /// A household account, with its owners and their shares.
+    Household(&'a [Owner]),
+    /// The implicit account of a party outside the boundary that is not a system party.
+    Counterparty,
+    /// The implicit account of a system party, such as the opening party.
+    SystemParty,
+}
+
+/// A flow of one transaction, as attribution to members takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttributedFlow<'a> {
+    /// The tie-break for minor units left over derives from it (ADR-0019, decision 4).
+    pub id: FlowId,
+    pub account: Attribution<'a>,
+    pub amount: Money,
+}
+
+/// What one transaction moves for one member, in one unit (ADR-0012, ADR-0018,
+/// ADR-0020): the change in the member's attributed positions, in, out, between members
+/// and opening balances. For each member, change = in - out + between members + opening
+/// balances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberMovement {
+    pub member: PartyId,
+    pub change: Money,
+    pub in_: Money,
+    pub out: Money,
+    pub between_members: Money,
+    pub opening_balances: Money,
+}
+
+/// The movements of one transaction's flows for each member who owns one of its
+/// household accounts, in the order of the members' IDs, per unit. In whole minor units,
+/// by largest remainder (ADR-0019):
+///
+/// - a flow on a household account is allocated by its account's ownership shares;
+/// - a flow on a counterparty's account is in (negative) or out (positive), weighted by
+///   the amounts allocated to each member from the household flows of the opposite sign,
+///   or of the same sign if there are none (ADR-0018, decisions 2 and 3);
+/// - a flow on a system party's account is weighted the same way and is on the opening
+///   balances line, seen from the household (ADR-0020);
+/// - between members is the remainder (ADR-0018, decision 4).
+///
+/// A transaction without a flow on a household account moves nothing for any member.
+pub fn member_movements(flows: &[AttributedFlow<'_>]) -> Vec<MemberMovement> {
+    let mut units: Vec<Unit> = Vec::new();
+    for flow in flows {
+        if !units.contains(&flow.amount.unit()) {
+            units.push(flow.amount.unit());
+        }
+    }
+    let mut movements: Vec<MemberMovement> = units
+        .into_iter()
+        .flat_map(|unit| {
+            let in_unit: Vec<&AttributedFlow<'_>> = flows
+                .iter()
+                .filter(|flow| flow.amount.unit() == unit)
+                .collect();
+            movements_in(unit, &in_unit)
+        })
+        .collect();
+    movements.sort_by_key(|movement| movement.member);
+    movements
+}
+
+/// `member_movements` for the flows of one unit.
+fn movements_in(unit: Unit, flows: &[&AttributedFlow<'_>]) -> Vec<MemberMovement> {
+    // Each household flow allocated to its owners, in signed minor units.
+    let mut household: Vec<(i128, Vec<(PartyId, i128)>)> = Vec::new();
+    for flow in flows {
+        if let Attribution::Household(owners) = flow.account {
+            let cents = minor_units(&flow.amount);
+            let weights: Vec<(PartyId, u128, u128)> = owners
+                .iter()
+                .map(|owner| {
+                    (
+                        owner.party,
+                        u128::from(owner.share.numerator()),
+                        u128::from(owner.share.denominator()),
+                    )
+                })
+                .collect();
+            household.push((cents, allocate(cents, &weights, flow.id)));
+        }
+    }
+    if household.is_empty() {
+        return Vec::new();
+    }
+    let mut members: Vec<PartyId> = Vec::new();
+    for (_, parts) in &household {
+        for (member, _) in parts {
+            if !members.contains(member) {
+                members.push(*member);
+            }
+        }
+    }
+    let piece = |cents: i128| {
+        let mut amount = Decimal::from_i128_with_scale(cents, unit.minor_unit_decimals());
+        amount.rescale(unit.minor_unit_decimals());
+        // A part of one flow, so within the bounds of a recorded amount.
+        Money::new(amount, unit).unwrap_or(Money::zero(unit))
+    };
+    let mut figures: Vec<(PartyId, [Vec<Money>; 4])> = members
+        .iter()
+        .map(|member| (*member, [Vec::new(), Vec::new(), Vec::new(), Vec::new()]))
+        .collect();
+    let mut add = |member: PartyId, line: usize, cents: i128| {
+        if let Some((_, lines)) = figures.iter_mut().find(|(known, _)| *known == member) {
+            lines[line].push(piece(cents));
+        }
+    };
+    const CHANGE: usize = 0;
+    const IN: usize = 1;
+    const OUT: usize = 2;
+    const OPENING: usize = 3;
+    for (_, parts) in &household {
+        for (member, cents) in parts {
+            add(*member, CHANGE, *cents);
+        }
+    }
+    for flow in flows {
+        let line = match flow.account {
+            Attribution::Household(_) => continue,
+            Attribution::Counterparty if flow.amount.amount().is_sign_negative() => IN,
+            Attribution::Counterparty => OUT,
+            Attribution::SystemParty => OPENING,
+        };
+        let cents = minor_units(&flow.amount);
+        if cents == 0 {
+            continue;
+        }
+        let weights = |opposite: bool| -> Vec<(PartyId, u128, u128)> {
+            members
+                .iter()
+                .map(|member| {
+                    let weight: u128 = household
+                        .iter()
+                        .filter(|(total, _)| {
+                            *total != 0 && ((*total < 0) == (cents > 0)) == opposite
+                        })
+                        .flat_map(|(_, parts)| parts)
+                        .filter(|(owner, _)| owner == member)
+                        .map(|(_, part)| part.unsigned_abs())
+                        .sum();
+                    (*member, weight, 1)
+                })
+                .collect()
+        };
+        let total =
+            |weights: &[(PartyId, u128, u128)]| weights.iter().map(|(_, w, _)| w).sum::<u128>();
+        let mut chosen = weights(true);
+        if total(&chosen) == 0 {
+            chosen = weights(false);
+        }
+        if total(&chosen) == 0 {
+            // Every household flow is zero: no member's money moved, so none is favoured.
+            chosen = members.iter().map(|member| (*member, 1, 1)).collect();
+        }
+        let sum = total(&chosen);
+        let shares: Vec<(PartyId, u128, u128)> = chosen
+            .into_iter()
+            .map(|(member, weight, _)| (member, weight, sum))
+            .collect();
+        for (member, part) in allocate(cents.abs(), &shares, flow.id) {
+            // In and out are amounts; the opening balances line is seen from the
+            // household, the opposite of the flow on the system party's account.
+            let signed = if line == OPENING {
+                -part * cents.signum()
+            } else {
+                part
+            };
+            add(member, line, signed);
+        }
+    }
+    figures
+        .into_iter()
+        .map(|(member, lines)| {
+            let [change, in_, out, opening] = lines.map(|pieces| Money::total(unit, &pieces));
+            let between_members =
+                Money::total(unit, &[change, in_.negated(), out, opening.negated()]);
+            MemberMovement {
+                member,
+                change,
+                in_,
+                out,
+                between_members,
+                opening_balances: opening,
+            }
+        })
+        .collect()
+}
+
+/// The amount in whole minor units, signed.
+fn minor_units(money: &Money) -> i128 {
+    let mut amount = money.amount();
+    amount.rescale(money.unit().minor_unit_decimals());
+    amount.mantissa()
+}
+
+/// `cents` split by `weights` (party, numerator, denominator, each fraction at most 1)
+/// in whole minor units by largest remainder, the sign applied afterwards (ADR-0019,
+/// decision 3). The leftover units go to the largest remainders; ties are broken by a
+/// key derived from `id` (decision 4). Weights summing to less than 1 leave units over
+/// that go the same way.
+fn allocate(cents: i128, weights: &[(PartyId, u128, u128)], id: FlowId) -> Vec<(PartyId, i128)> {
+    let magnitude = cents.unsigned_abs();
+    let mut parts: Vec<(PartyId, u128, u128, u128)> = weights
+        .iter()
+        .map(|&(party, numerator, denominator)| {
+            let (quotient, remainder) = mul_div(magnitude, numerator, denominator);
+            (party, quotient, remainder, denominator)
+        })
+        .collect();
+    let allocated: u128 = parts.iter().map(|(_, quotient, _, _)| quotient).sum();
+    let mut left = magnitude.saturating_sub(allocated);
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    // Largest remainder first: r_a / d_a > r_b / d_b, compared exactly.
+    order.sort_by(|&a, &b| {
+        let (_, _, ra, da) = parts[a];
+        let (_, _, rb, db) = parts[b];
+        wide_mul(rb, da)
+            .cmp(&wide_mul(ra, db))
+            .then_with(|| tie_break(id, parts[b].0).cmp(&tie_break(id, parts[a].0)))
+    });
+    while left > 0 && !order.is_empty() {
+        for &index in &order {
+            if left == 0 {
+                break;
+            }
+            parts[index].1 += 1;
+            left -= 1;
+        }
+    }
+    let sign = if cents < 0 { -1 } else { 1 };
+    parts
+        .into_iter()
+        .map(|(party, quotient, _, _)| {
+            // At most the flow's own amount, so it fits.
+            (party, sign * i128::try_from(quotient).unwrap_or(i128::MAX))
+        })
+        .collect()
+}
+
+/// A key for breaking ties between members over one flow: deterministic, but not a fixed
+/// order of members (ADR-0019, decision 4).
+fn tie_break(id: FlowId, member: PartyId) -> u64 {
+    let mix = |mut x: u64| {
+        // SplitMix64's finaliser.
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    };
+    let fold = |bits: u128| (bits as u64) ^ ((bits >> 64) as u64);
+    mix(mix(fold(id.as_uuid().as_u128())) ^ fold(member.as_uuid().as_u128()))
+}
+
+/// `a * b` as a 256-bit number, high and low halves.
+fn wide_mul(a: u128, b: u128) -> (u128, u128) {
+    let mask = u128::from(u64::MAX);
+    let (a_hi, a_lo) = (a >> 64, a & mask);
+    let (b_hi, b_lo) = (b >> 64, b & mask);
+    let lo_lo = a_lo * b_lo;
+    let hi_lo = a_hi * b_lo;
+    let lo_hi = a_lo * b_hi;
+    let hi_hi = a_hi * b_hi;
+    let middle = (lo_lo >> 64) + (hi_lo & mask) + (lo_hi & mask);
+    let low = (lo_lo & mask) | (middle << 64);
+    let high = hi_hi + (hi_lo >> 64) + (lo_hi >> 64) + (middle >> 64);
+    (high, low)
+}
+
+/// `a * b / c` and its remainder, exactly, for a quotient that fits 128 bits (`b <= c`).
+fn mul_div(a: u128, b: u128, c: u128) -> (u128, u128) {
+    if c == 0 {
+        return (0, 0);
+    }
+    let (high, low) = wide_mul(a, b);
+    // Long division of the 256-bit product, one bit at a time.
+    let mut remainder: u128 = 0;
+    let mut quotient: u128 = 0;
+    for bit in (0..256).rev() {
+        let next = if bit >= 128 {
+            (high >> (bit - 128)) & 1
+        } else {
+            (low >> bit) & 1
+        };
+        let carry = remainder >> 127;
+        remainder = (remainder << 1) | next;
+        if carry == 1 || remainder >= c {
+            remainder = remainder.wrapping_sub(c);
+            if bit < 128 {
+                quotient |= 1 << bit;
+            }
+        }
+    }
+    (quotient, remainder)
 }
 
 /// The derived position in `unit` as of the end of `as_of`: the sum of the flows dated
@@ -925,15 +1233,30 @@ mod money_in_tests {
         account(5)
     }
 
+    /// Money in: one movement from the counterparty's implicit account into the
+    /// household account (ADR-0072, decision 1).
+    fn money_in(
+        account: AccountId,
+        counterparty: AccountId,
+        amount: Money,
+    ) -> Vec<(AccountId, Money)> {
+        movement_flows(&[Movement {
+            from: counterparty,
+            to: account,
+            amount,
+        }])
+    }
+
     /// S-005: "when I record income of EUR 3,800.00 from ACME GmbH into the account at
     /// 2026-10-28, then one transaction is stored with two flows, EUR +3,800.00 on the
-    /// account and EUR -3,800.00 on ACME GmbH's implicit account" (ADR-0013).
+    /// account and EUR -3,800.00 on ACME GmbH's implicit account" (ADR-0013). The
+    /// movement's `from` comes first (ADR-0072, decision 3).
     #[test]
     fn money_in_is_the_amount_on_the_account_and_its_opposite_on_the_counterparty() {
-        let flows = money_in_flows(joint(), acme(), eur("3800.00"));
+        let flows = money_in(joint(), acme(), eur("3800.00"));
         assert_eq!(
             flows,
-            [(joint(), eur("3800.00")), (acme(), eur("-3800.00"))]
+            [(acme(), eur("-3800.00")), (joint(), eur("3800.00"))]
         );
         assert_eq!(check_flows(&flows), Ok(()));
     }
@@ -946,9 +1269,10 @@ mod money_in_tests {
             counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::Counterparty]),
             vec![false, true]
         );
-        let flows = money_in_flows(joint(), acme(), eur("3800.00"));
+        let flows = money_in(joint(), acme(), eur("3800.00"));
         // Negative on the counterparty's account is in (glossary: In, out).
-        assert!(flows[1].1.amount().is_sign_negative());
+        assert_eq!(flows[0].0, acme());
+        assert!(flows[0].1.amount().is_sign_negative());
     }
 
     /// ADR-0061, decision 3: the amount entered has no sign and is more than zero.
@@ -1099,10 +1423,10 @@ mod money_in_tests {
             /// counterparty's.
             #[test]
             fn money_in_always_nets_to_zero(amount in any_amount()) {
-                let flows = money_in_flows(joint(), acme(), amount);
+                let flows = money_in(joint(), acme(), amount);
                 prop_assert_eq!(check_flows(&flows), Ok(()));
-                prop_assert_eq!(flows[0], (joint(), amount));
-                prop_assert_eq!(flows[1], (acme(), amount.negated()));
+                prop_assert_eq!(flows[0], (acme(), amount.negated()));
+                prop_assert_eq!(flows[1], (joint(), amount));
             }
 
             /// ADR-0061, decision 3: every amount more than zero is accepted, and its
@@ -1167,6 +1491,20 @@ mod money_out_tests {
         account(6)
     }
 
+    /// Money out: one movement from the household account to the counterparty's implicit
+    /// account (ADR-0072, decision 1).
+    fn money_out(
+        account: AccountId,
+        counterparty: AccountId,
+        amount: Money,
+    ) -> Vec<(AccountId, Money)> {
+        movement_flows(&[Movement {
+            from: account,
+            to: counterparty,
+            amount,
+        }])
+    }
+
     fn october(day: i8) -> Date {
         date(2026, 10, day)
     }
@@ -1186,7 +1524,7 @@ mod money_out_tests {
     /// +54.20 on Corner Grocer's implicit account" (ADR-0013; ADR-0065, decision 1).
     #[test]
     fn money_out_is_the_amounts_negation_on_the_account_and_the_amount_on_the_counterparty() {
-        let flows = money_out_flows(joint(), grocer(), eur("54.20"));
+        let flows = money_out(joint(), grocer(), eur("54.20"));
         assert_eq!(flows, [(joint(), eur("-54.20")), (grocer(), eur("54.20"))]);
         assert_eq!(check_flows(&flows), Ok(()));
     }
@@ -1199,7 +1537,7 @@ mod money_out_tests {
             counts_in_in_and_out(&[FlowAccount::Household, FlowAccount::Counterparty]),
             vec![false, true]
         );
-        let flows = money_out_flows(joint(), grocer(), eur("54.20"));
+        let flows = money_out(joint(), grocer(), eur("54.20"));
         assert!(flows[1].1.amount().is_sign_positive());
     }
 
@@ -1500,19 +1838,20 @@ mod money_out_tests {
             /// account, the amount on the counterparty's (ADR-0013).
             #[test]
             fn money_out_always_nets_to_zero(amount in any_amount()) {
-                let flows = money_out_flows(joint(), grocer(), amount);
+                let flows = money_out(joint(), grocer(), amount);
                 prop_assert_eq!(check_flows(&flows), Ok(()));
                 prop_assert_eq!(flows[0], (joint(), amount.negated()));
                 prop_assert_eq!(flows[1], (grocer(), amount));
             }
 
-            /// Money out is money in the other way round.
+            /// Money out is money in the other way round: the same movement with its
+            /// sides swapped negates every flow.
             #[test]
             fn money_out_mirrors_money_in(amount in any_amount()) {
-                let out = money_out_flows(joint(), grocer(), amount);
-                let into = money_in_flows(joint(), grocer(), amount);
-                prop_assert_eq!(out[0].1, into[0].1.negated());
-                prop_assert_eq!(out[1].1, into[1].1.negated());
+                let out = money_out(joint(), grocer(), amount);
+                let into = movement_flows(&[Movement { from: grocer(), to: joint(), amount }]);
+                prop_assert_eq!(out[0], (into[1].0, into[1].1.negated()));
+                prop_assert_eq!(out[1], (into[0].0, into[0].1.negated()));
             }
 
             /// ADR-0014, ADR-0015, ADR-0030, ADR-0065: a valid time is accepted exactly
@@ -1569,6 +1908,560 @@ mod money_out_tests {
                     valid_time.first() <= as_of && as_of < valid_time.last()
                 });
                 prop_assert_eq!(figure.approximate, inside);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod movement_tests {
+    //! ADR-0072: a transaction is recorded as movements, each making two flows. S-007's
+    //! transfer and its fee are two movements.
+    use super::*;
+    use iasion_shared_kernel::Money;
+    use uuid::Uuid;
+
+    fn eur(text: &str) -> Money {
+        Money::eur(text.parse().unwrap()).unwrap()
+    }
+
+    fn account(n: u128) -> AccountId {
+        AccountId::from_uuid(Uuid::from_u128(n))
+    }
+
+    /// Alex's current account, Alex's cash wallet and Example Bank's implicit account
+    /// (`fixtures/README.md`).
+    fn current() -> AccountId {
+        account(1)
+    }
+
+    fn wallet() -> AccountId {
+        account(2)
+    }
+
+    fn bank() -> AccountId {
+        account(3)
+    }
+
+    fn movement(from: AccountId, to: AccountId, amount: Money) -> Movement {
+        Movement { from, to, amount }
+    }
+
+    /// S-007: "when I record a cash withdrawal of EUR 200.00 at 2026-10-10, then it is
+    /// one transaction with two flows: EUR -200.00 on the current account and EUR
+    /// +200.00 on the wallet."
+    #[test]
+    fn a_movement_is_its_amount_off_from_and_onto_to() {
+        assert_eq!(
+            movement_flows(&[movement(current(), wallet(), eur("200.00"))]),
+            vec![(current(), eur("-200.00")), (wallet(), eur("200.00"))]
+        );
+    }
+
+    /// S-007: "Given the same withdrawal with a EUR 2.00 fee, ... four flows: EUR -200.00
+    /// and EUR -2.00 on the current account, EUR +200.00 on the wallet and EUR +2.00 on
+    /// Example Bank's implicit account." The fee is a second movement; nothing is
+    /// merged, and the flows follow the movements (ADR-0072, decision 3).
+    #[test]
+    fn a_fee_is_a_movement_of_its_own_and_nothing_is_merged() {
+        let flows = movement_flows(&[
+            movement(current(), wallet(), eur("200.00")),
+            movement(current(), bank(), eur("2.00")),
+        ]);
+        assert_eq!(
+            flows,
+            vec![
+                (current(), eur("-200.00")),
+                (wallet(), eur("200.00")),
+                (current(), eur("-2.00")),
+                (bank(), eur("2.00")),
+            ]
+        );
+        assert_eq!(check_flows(&flows), Ok(()));
+    }
+
+    /// S-010: two flows on one counterparty's account in one transaction stay two, so
+    /// each can carry its own purpose (ADR-0072, decision 3).
+    #[test]
+    fn two_movements_to_one_counterparty_stay_two_flows() {
+        let flows = movement_flows(&[
+            movement(current(), bank(), eur("50.00")),
+            movement(current(), bank(), eur("30.00")),
+        ]);
+        assert_eq!(flows.len(), 4);
+        assert_eq!(flows[1], (bank(), eur("50.00")));
+        assert_eq!(flows[3], (bank(), eur("30.00")));
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn any_cents() -> impl Strategy<Value = Money> {
+            (1i64..=1_000_000_000_000i64)
+                .prop_map(|cents| Money::eur(Decimal::new(cents, 2)).unwrap())
+        }
+
+        fn any_account() -> impl Strategy<Value = AccountId> {
+            (1u128..=4).prop_map(account)
+        }
+
+        proptest! {
+            /// ADR-0013, ADR-0072: any list of movements nets to zero, makes exactly two
+            /// flows per movement, in order, the amount off `from` and onto `to`.
+            #[test]
+            fn movements_make_two_flows_each_and_net_to_zero(
+                movements in proptest::collection::vec(
+                    (any_account(), any_account(), any_cents()),
+                    1..6,
+                ),
+            ) {
+                let movements: Vec<Movement> = movements
+                    .into_iter()
+                    .map(|(from, to, amount)| movement(from, to, amount))
+                    .collect();
+                let flows = movement_flows(&movements);
+                prop_assert_eq!(check_flows(&flows), Ok(()));
+                prop_assert_eq!(flows.len(), 2 * movements.len());
+                for (i, m) in movements.iter().enumerate() {
+                    prop_assert_eq!(flows[2 * i], (m.from, m.amount.negated()));
+                    prop_assert_eq!(flows[2 * i + 1], (m.to, m.amount));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod member_movement_tests {
+    //! The allocation of a transaction's flows to members (ADR-0012, ADR-0018, ADR-0019,
+    //! ADR-0020), verified here for S-007's per-member criterion until S-013 shows it
+    //! (S-007).
+    use super::*;
+    use iasion_shared_kernel::{Money, Unit};
+    use uuid::Uuid;
+
+    fn eur(text: &str) -> Money {
+        Money::eur(text.parse().unwrap()).unwrap()
+    }
+
+    fn zero() -> Money {
+        Money::zero(Unit::Eur)
+    }
+
+    fn party(n: u128) -> PartyId {
+        PartyId::from_uuid(Uuid::from_u128(n))
+    }
+
+    fn flow_id(n: u128) -> FlowId {
+        FlowId::from_uuid(Uuid::from_u128(n))
+    }
+
+    /// The reference household's members (`fixtures/README.md`).
+    fn alex() -> PartyId {
+        party(1)
+    }
+
+    fn sam() -> PartyId {
+        party(2)
+    }
+
+    fn owner(party: PartyId, numerator: u64, denominator: u64) -> Owner {
+        Owner {
+            party,
+            share: OwnershipShare::new(numerator, denominator).unwrap(),
+        }
+    }
+
+    fn alex_alone() -> Vec<Owner> {
+        vec![owner(alex(), 1, 1)]
+    }
+
+    /// The joint current account, half each.
+    fn joint() -> Vec<Owner> {
+        vec![owner(alex(), 1, 2), owner(sam(), 1, 2)]
+    }
+
+    fn household<'a>(id: u128, owners: &'a [Owner], amount: &str) -> AttributedFlow<'a> {
+        AttributedFlow {
+            id: flow_id(id),
+            account: Attribution::Household(owners),
+            amount: eur(amount),
+        }
+    }
+
+    fn counterparty(id: u128, amount: &str) -> AttributedFlow<'static> {
+        AttributedFlow {
+            id: flow_id(id),
+            account: Attribution::Counterparty,
+            amount: eur(amount),
+        }
+    }
+
+    fn system_party(id: u128, amount: &str) -> AttributedFlow<'static> {
+        AttributedFlow {
+            id: flow_id(id),
+            account: Attribution::SystemParty,
+            amount: eur(amount),
+        }
+    }
+
+    /// A member's figures for one transaction, in EUR.
+    fn movement(
+        member: PartyId,
+        change: &str,
+        in_: &str,
+        out: &str,
+        between_members: &str,
+        opening_balances: &str,
+    ) -> MemberMovement {
+        MemberMovement {
+            member,
+            change: eur(change),
+            in_: eur(in_),
+            out: eur(out),
+            between_members: eur(between_members),
+            opening_balances: eur(opening_balances),
+        }
+    }
+
+    fn of(movements: &[MemberMovement], member: PartyId) -> MemberMovement {
+        *movements
+            .iter()
+            .find(|movement| movement.member == member)
+            .unwrap_or_else(|| panic!("no movement for {member:?}"))
+    }
+
+    /// S-007: "Given a transfer of EUR 1,000.00 from Alex's account to the joint 50/50
+    /// account, when I view per member, then Alex shows EUR -500.00 and Sam EUR +500.00
+    /// under 'between members', and neither shows it as in or out (ADR-0012)."
+    #[test]
+    fn a_transfer_into_the_joint_account_is_between_members() {
+        let alex_alone = alex_alone();
+        let joint = joint();
+        let movements = member_movements(&[
+            household(1, &alex_alone, "-1000.00"),
+            household(2, &joint, "1000.00"),
+        ]);
+
+        assert_eq!(
+            movements,
+            vec![
+                movement(alex(), "-500.00", "0.00", "0.00", "-500.00", "0.00"),
+                movement(sam(), "500.00", "0.00", "0.00", "500.00", "0.00"),
+            ]
+        );
+    }
+
+    /// ADR-0018, second example: joint -202.00, Alex's cash wallet +200.00, Example Bank
+    /// +2.00. Out Alex 1.00, Sam 1.00; between members Alex +100.00, Sam -100.00.
+    #[test]
+    fn a_withdrawal_from_the_joint_account_with_a_fee() {
+        let joint = joint();
+        let alex_alone = alex_alone();
+        let movements = member_movements(&[
+            household(1, &joint, "-202.00"),
+            household(2, &alex_alone, "200.00"),
+            counterparty(3, "2.00"),
+        ]);
+
+        assert_eq!(
+            movements,
+            vec![
+                movement(alex(), "99.00", "0.00", "1.00", "100.00", "0.00"),
+                movement(sam(), "-101.00", "0.00", "1.00", "-100.00", "0.00"),
+            ]
+        );
+    }
+
+    /// S-007: the withdrawal with a fee from Alex's current account to Alex's wallet:
+    /// the fee is Alex's out, and nothing is between members (ADR-0012, decision 5).
+    #[test]
+    fn a_withdrawal_between_accounts_of_one_owner_is_out_by_its_fee_only() {
+        let alex_alone = alex_alone();
+        let movements = member_movements(&[
+            household(1, &alex_alone, "-202.00"),
+            household(2, &alex_alone, "200.00"),
+            counterparty(3, "2.00"),
+        ]);
+
+        assert_eq!(
+            movements,
+            vec![movement(alex(), "-2.00", "0.00", "2.00", "0.00", "0.00")]
+        );
+    }
+
+    /// ADR-0018, first example: ACME GmbH -3,800.00, Alex's current account +3,000.00,
+    /// joint +800.00. In Alex 3,400.00, Sam 400.00; nothing between members.
+    #[test]
+    fn in_follows_the_accounts_that_received_it() {
+        let alex_alone = alex_alone();
+        let joint = joint();
+        let movements = member_movements(&[
+            counterparty(1, "-3800.00"),
+            household(2, &alex_alone, "3000.00"),
+            household(3, &joint, "800.00"),
+        ]);
+
+        assert_eq!(
+            movements,
+            vec![
+                movement(alex(), "3400.00", "3400.00", "0.00", "0.00", "0.00"),
+                movement(sam(), "400.00", "400.00", "0.00", "0.00", "0.00"),
+            ]
+        );
+    }
+
+    /// ADR-0018, third example and decision 3: a fee withheld from an incoming payment
+    /// has no household flow of the opposite sign, so it follows those of the same sign.
+    #[test]
+    fn without_a_household_flow_of_the_opposite_sign_the_same_sign_is_used() {
+        let alex_alone = alex_alone();
+        let movements = member_movements(&[
+            counterparty(1, "-3800.00"),
+            counterparty(2, "5.00"),
+            household(3, &alex_alone, "3795.00"),
+        ]);
+
+        assert_eq!(
+            movements,
+            vec![movement(
+                alex(),
+                "3795.00",
+                "3800.00",
+                "5.00",
+                "0.00",
+                "0.00"
+            )]
+        );
+    }
+
+    /// ADR-0019's example: EUR 54.21 from the joint account is -27.11 and -27.10, and
+    /// the out follows the same split, so nothing is between members.
+    #[test]
+    fn out_is_weighted_by_the_cents_allocated() {
+        let joint = joint();
+        let movements =
+            member_movements(&[household(1, &joint, "-54.21"), counterparty(2, "54.21")]);
+
+        assert_eq!(movements.len(), 2);
+        let mut changes: Vec<Money> = movements.iter().map(|movement| movement.change).collect();
+        changes.sort_by_key(|money| money.amount());
+        assert_eq!(changes, vec![eur("-27.11"), eur("-27.10")]);
+        for movement in &movements {
+            assert_eq!(movement.out, movement.change.negated(), "{movement:?}");
+            assert_eq!(movement.between_members, zero(), "{movement:?}");
+        }
+    }
+
+    /// ADR-0019, decision 4: the cent left over goes to a member derived from the flow's
+    /// ID, the same for the same ID, and not always the same member.
+    #[test]
+    fn the_cent_left_over_follows_the_flows_id() {
+        let joint = joint();
+        let extra_cent = |id: u128| {
+            let movements = member_movements(&[
+                household(id, &joint, "-0.01"),
+                counterparty(id + 1_000, "0.01"),
+            ]);
+            if of(&movements, alex()).change == eur("-0.01") {
+                alex()
+            } else {
+                assert_eq!(of(&movements, sam()).change, eur("-0.01"));
+                sam()
+            }
+        };
+
+        let receivers: Vec<PartyId> = (1..=32).map(extra_cent).collect();
+        assert_eq!(receivers, (1..=32).map(extra_cent).collect::<Vec<_>>());
+        assert!(receivers.contains(&alex()), "{receivers:?}");
+        assert!(receivers.contains(&sam()), "{receivers:?}");
+    }
+
+    /// ADR-0020: an opening balance is on a line of its own, neither in, out nor between
+    /// members.
+    #[test]
+    fn an_opening_balance_is_on_its_own_line() {
+        let joint = joint();
+        let movements =
+            member_movements(&[household(1, &joint, "2450.00"), system_party(2, "-2450.00")]);
+
+        assert_eq!(
+            movements,
+            vec![
+                movement(alex(), "1225.00", "0.00", "0.00", "0.00", "1225.00"),
+                movement(sam(), "1225.00", "0.00", "0.00", "0.00", "1225.00"),
+            ]
+        );
+    }
+
+    /// A transaction without a flow on a household account is nobody's (glossary: In,
+    /// out).
+    #[test]
+    fn a_transaction_without_a_household_flow_moves_nothing_for_any_member() {
+        assert_eq!(
+            member_movements(&[counterparty(1, "-5.00"), counterparty(2, "5.00")]),
+            vec![]
+        );
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn carol() -> PartyId {
+            party(3)
+        }
+
+        /// The ownerships an account of the reference household can have, with a third
+        /// member for shares that do not split evenly.
+        fn ownerships() -> Vec<Vec<Owner>> {
+            vec![
+                vec![owner(alex(), 1, 1)],
+                vec![owner(sam(), 1, 1)],
+                vec![owner(alex(), 1, 2), owner(sam(), 1, 2)],
+                vec![
+                    owner(alex(), 1, 3),
+                    owner(sam(), 1, 3),
+                    owner(carol(), 1, 3),
+                ],
+                vec![owner(alex(), 2, 3), owner(carol(), 1, 3)],
+            ]
+        }
+
+        /// Which account a generated flow is on: a household account with one of the
+        /// ownerships, a counterparty's or a system party's.
+        #[derive(Debug, Clone, Copy)]
+        enum On {
+            Household(usize),
+            Counterparty,
+            SystemParty,
+        }
+
+        fn any_on() -> impl Strategy<Value = On> {
+            prop_oneof![
+                3 => (0..5usize).prop_map(On::Household),
+                2 => Just(On::Counterparty),
+                1 => Just(On::SystemParty),
+            ]
+        }
+
+        fn any_cents() -> impl Strategy<Value = i64> {
+            prop_oneof![
+                -10_000i64..=10_000,
+                -1_000_000_000_000i64..=1_000_000_000_000
+            ]
+        }
+
+        /// Up to five flows and one more that balances them, with distinct IDs.
+        fn any_transaction() -> impl Strategy<Value = Vec<(u128, On, i64)>> {
+            (
+                proptest::collection::vec((any_on(), any_cents()), 1..=5),
+                any_on(),
+                any::<u64>(),
+            )
+                .prop_map(|(mut flows, balancing, seed)| {
+                    let total: i64 = flows.iter().map(|(_, cents)| cents).sum();
+                    flows.push((balancing, -total));
+                    flows
+                        .into_iter()
+                        .enumerate()
+                        .map(|(n, (on, cents))| (u128::from(seed) * 8 + n as u128, on, cents))
+                        .collect()
+                })
+                .prop_filter(
+                    "no flow of zero (ADR-0030)",
+                    |flows: &Vec<(u128, On, i64)>| flows.iter().all(|(_, _, cents)| *cents != 0),
+                )
+        }
+
+        fn flows<'a>(
+            generated: &[(u128, On, i64)],
+            ownerships: &'a [Vec<Owner>],
+        ) -> Vec<AttributedFlow<'a>> {
+            generated
+                .iter()
+                .map(|(id, on, cents)| AttributedFlow {
+                    id: flow_id(*id),
+                    account: match on {
+                        On::Household(n) => Attribution::Household(&ownerships[*n]),
+                        On::Counterparty => Attribution::Counterparty,
+                        On::SystemParty => Attribution::SystemParty,
+                    },
+                    amount: Money::eur(Decimal::new(*cents, 2)).unwrap(),
+                })
+                .collect()
+        }
+
+        fn total(amounts: impl Iterator<Item = Decimal>) -> Decimal {
+            amounts.fold(Decimal::ZERO, |sum, amount| sum + amount)
+        }
+
+        proptest! {
+            /// ADR-0012, decision 3, with ADR-0020's line: for each member, the change
+            /// in attributed positions is in - out + between members + opening balances.
+            #[test]
+            fn each_member_reconciles(generated in any_transaction()) {
+                let ownerships = ownerships();
+                for movement in member_movements(&flows(&generated, &ownerships)) {
+                    prop_assert_eq!(
+                        movement.change.amount(),
+                        movement.in_.amount() - movement.out.amount()
+                            + movement.between_members.amount()
+                            + movement.opening_balances.amount(),
+                        "{:?}", movement
+                    );
+                }
+            }
+
+            /// ADR-0012, decision 4: between members sums to zero across the household,
+            /// and members' in and out sum to the household's (glossary: In, out).
+            #[test]
+            fn members_sum_to_the_household(generated in any_transaction()) {
+                let ownerships = ownerships();
+                let flows = flows(&generated, &ownerships);
+                let movements = member_movements(&flows);
+                let counts = counts_in_in_and_out(
+                    &flows
+                        .iter()
+                        .map(|flow| match flow.account {
+                            Attribution::Household(_) => FlowAccount::Household,
+                            Attribution::Counterparty => FlowAccount::Counterparty,
+                            Attribution::SystemParty => FlowAccount::SystemParty,
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                let counted = || flows.iter().zip(&counts).filter(|(_, counts)| **counts).map(|(flow, _)| flow.amount.amount());
+                let household_in = -total(counted().filter(|amount| amount.is_sign_negative()));
+                let household_out = total(counted().filter(|amount| amount.is_sign_positive()));
+                let household_change = total(
+                    flows
+                        .iter()
+                        .filter(|flow| matches!(flow.account, Attribution::Household(_)))
+                        .map(|flow| flow.amount.amount()),
+                );
+
+                prop_assert_eq!(total(movements.iter().map(|m| m.between_members.amount())), Decimal::ZERO);
+                prop_assert_eq!(total(movements.iter().map(|m| m.in_.amount())), household_in);
+                prop_assert_eq!(total(movements.iter().map(|m| m.out.amount())), household_out);
+                prop_assert_eq!(total(movements.iter().map(|m| m.change.amount())), household_change);
+            }
+
+            /// ADR-0019, decision 2: every figure is in whole cents; in and out are never
+            /// negative; the same flows give the same figures (decision 4).
+            #[test]
+            fn figures_are_whole_cents_and_deterministic(generated in any_transaction()) {
+                let ownerships = ownerships();
+                let flows = flows(&generated, &ownerships);
+                let movements = member_movements(&flows);
+                prop_assert_eq!(&movements, &member_movements(&flows));
+                for movement in &movements {
+                    for figure in [movement.change, movement.in_, movement.out, movement.between_members, movement.opening_balances] {
+                        prop_assert_eq!(figure.amount().round_dp(2), figure.amount());
+                    }
+                    prop_assert!(!movement.in_.amount().is_sign_negative() || movement.in_.amount().is_zero());
+                    prop_assert!(!movement.out.amount().is_sign_negative() || movement.out.amount().is_zero());
+                }
             }
         }
     }

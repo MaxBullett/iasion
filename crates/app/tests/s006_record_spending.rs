@@ -2,8 +2,8 @@
 //! (ADR-0034, decision 13), on a fresh database as the application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
-//! Money out takes the same fields as money in, and the Ledger builds its flows the
-//! other way round (ADR-0065, decision 1). Money in and money out take a date or an
+//! Money out is one movement from the account to the counterparty, money in one the
+//! other way round, and the Ledger builds each movement's two flows (ADR-0072). Money in and money out take a date or an
 //! interval (ADR-0009, ADR-0065). The rules money out shares with money in (the amount,
 //! the account, the counterparty) are S-005's, tested in `s005_record_income.rs`; here
 //! one test checks that money out runs them too.
@@ -20,10 +20,10 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, CounterpartyKind, FirstSetup, MemberId, Money, Owner, OwnershipShare,
-    PartyId, PgApp, Position, RecordOpeningBalance, RecordTransaction, RecordTransactionError,
-    RecordedTransaction, Recording, RegisterAccount, RegisterCounterparty, StartingPoint,
-    TransactionAccount, ValidTime,
+    AccountId, AddMember, CounterpartyKind, End, Endpoint, FirstSetup, MemberId, Money, Movement,
+    Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
+    RecordTransaction, RecordTransactionError, RecordedTransaction, RegisterAccount,
+    RegisterCounterparty, StartingPoint, TransactionAccount, ValidTime,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -160,15 +160,27 @@ fn money_out(
     amount: &str,
 ) -> RecordTransaction {
     RecordTransaction {
-        recording: Recording::MoneyOut {
-            account,
-            counterparty,
-            valid_time,
+        valid_time,
+        movements: vec![Movement {
+            from: Endpoint::Account(account),
+            to: Endpoint::Counterparty(counterparty),
             amount: amount.parse().unwrap(),
-        },
+        }],
         note: None,
     }
 }
+
+/// Where money out names its account: its one movement's `from` (ADR-0072, decision 7).
+const ACCOUNT: Place = Place {
+    movement: 0,
+    end: End::From,
+};
+
+/// Where money out names its counterparty: its one movement's `to`.
+const COUNTERPARTY: Place = Place {
+    movement: 0,
+    end: End::To,
+};
 
 /// Money in of EUR `amount` from `counterparty` into `account` over `valid_time`.
 fn money_in(
@@ -178,12 +190,12 @@ fn money_in(
     amount: &str,
 ) -> RecordTransaction {
     RecordTransaction {
-        recording: Recording::MoneyIn {
-            account,
-            counterparty,
-            valid_time,
+        valid_time,
+        movements: vec![Movement {
+            from: Endpoint::Counterparty(counterparty),
+            to: Endpoint::Account(account),
             amount: amount.parse().unwrap(),
-        },
+        }],
         note: None,
     }
 }
@@ -387,11 +399,14 @@ async fn money_out_runs_the_checks_of_money_in(pool: PgPoolOptions, connect: PgC
     for (command, error) in [
         (
             money_out(household.joint, household.grocer, on(october(14)), "0.00"),
-            RecordTransactionError::ZeroAmount,
+            RecordTransactionError::ZeroAmount { movement: 0 },
         ),
         (
             money_out(grocers, household.grocer, on(october(14)), "54.20"),
-            RecordTransactionError::ImplicitAccount,
+            RecordTransactionError::ImplicitAccount {
+                at: ACCOUNT,
+                account: grocers,
+            },
         ),
         (
             money_out(
@@ -400,11 +415,17 @@ async fn money_out_runs_the_checks_of_money_in(pool: PgPoolOptions, connect: PgC
                 on(october(14)),
                 "54.20",
             ),
-            RecordTransactionError::NotACounterparty,
+            RecordTransactionError::NotACounterparty {
+                at: COUNTERPARTY,
+                party: household.alex.party(),
+            },
         ),
         (
             money_out(untracked, household.grocer, on(october(14)), "54.20"),
-            RecordTransactionError::NotTracked,
+            RecordTransactionError::NotTracked {
+                at: ACCOUNT,
+                account: untracked,
+            },
         ),
     ] {
         assert_eq!(
@@ -570,8 +591,8 @@ async fn money_in_takes_an_interval_too(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(
         stored_flows(&app, &recorded).await,
         vec![
-            (household.joint, eur("120.00")),
-            (tips_account, eur("-120.00"))
+            (tips_account, eur("-120.00")),
+            (household.joint, eur("120.00"))
         ]
     );
     assert_eq!(
@@ -736,6 +757,8 @@ async fn an_interval_starting_on_or_before_the_opening_balance_is_rejected(
             )
             .await,
             Err(RecordTransactionError::BeforeOpeningBalance {
+                at: ACCOUNT,
+                account: household.joint,
                 opening_balance: september_30()
             }),
             "starting {first}"
@@ -757,7 +780,7 @@ async fn the_interval_is_checked_with_the_dates(pool: PgPoolOptions, connect: Pg
             money_out(household.joint, household.merchants, reversed, "0.00"),
         )
         .await,
-        Err(RecordTransactionError::ZeroAmount)
+        Err(RecordTransactionError::ZeroAmount { movement: 0 })
     );
     assert_eq!(
         app.record_transaction(

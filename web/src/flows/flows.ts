@@ -1,33 +1,139 @@
-// Recording what the flow form records (S-005, S-006, ADR-0059, ADR-0060, ADR-0061,
-// ADR-0064, ADR-0065): money in and money out, on a date or over a period; transfers
-// come with S-007. The rules are the backend's. This turns what was entered into the request, the refusals into messages
-// at the fields they are about, and the recorded transaction into the status line. The
-// account used last is a preference of this browser, not a fact, so it is kept in the
-// browser's storage, never in the database (ADR-0028).
+// Recording what the flow form records (S-005 to S-007, ADR-0059, ADR-0060, ADR-0061,
+// ADR-0064, ADR-0065, ADR-0072): money in from a counterparty, money out to a
+// counterparty or to another of the household's accounts, with a fee, on a date or over
+// a period. The rules are the backend's. This turns what was entered into movements,
+// the refusals into messages at the fields they point at, and the recorded transaction
+// into the status line. The account used last is a preference of this browser, not a
+// fact, so it is kept in the browser's storage, never in the database (ADR-0028).
 import { amountText, dateText, type AccountRow } from '../accounts/accounts'
 import type { ApiClient, NewTransaction, Transaction } from '../api/client'
+import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
 
-/** What the form records, as the toggle chooses it (ADR-0060, decision 1). */
+/** What the form records, as the toggle chooses it (ADR-0072, decision 8). */
 export type FlowKind = 'money_in' | 'money_out'
 
-/** A flow as entered: the chosen IDs, the date or period and the amount as typed. */
-export type MoneyInEntry = {
+/** A side of a movement: an account or a counterparty (ADR-0072, decision 2). */
+export type Endpoint = { account: string } | { counterparty: string }
+
+/**
+ * A flow as entered: the chosen IDs, the date or period and the amounts as typed.
+ * `other` is money in's From or money out's To; the fee and who charged it are money
+ * out's (ADR-0072, decision 9).
+ */
+export type FlowEntry = {
   account: string | null
-  counterparty: string | null
+  other: Endpoint | null
   date: string
   amount: string
   note: string
+  fee: string
+  chargedBy: string | null
 }
 
 /** The fields a message can be about; `kind` is the toggle (ADR-0060). */
-export type FlowField = 'kind' | 'account' | 'counterparty' | 'date' | 'amount'
+export type FlowField = 'kind' | 'account' | 'other' | 'date' | 'amount' | 'fee' | 'chargedBy'
 
 export type RecordMoneyInResult =
   | { kind: 'recorded'; transaction: Transaction }
   | { kind: 'invalid'; field: FlowField; message: string }
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
+
+const kindHints: Record<FlowKind, string> = {
+  money_in: 'Arriving from a counterparty.',
+  money_out: 'Leaving one of your accounts, to a counterparty or to another of your accounts.',
+}
+
+/** What the chosen option means, under the toggle (ADR-0072, decision 8). */
+export function kindHint(kind: FlowKind | null): string | null {
+  return kind === null ? null : kindHints[kind]
+}
+
+/** An option of a combobox; `group` heads the options of one kind (components.md). */
+export type EndpointOption = { value: string; label: string; group?: string }
+
+/**
+ * The combobox value of a side. An account and a counterparty never share one, whatever
+ * their IDs.
+ */
+export function endpointValue(endpoint: Endpoint | null): string | null {
+  if (endpoint === null) return null
+  return 'account' in endpoint
+    ? `account:${endpoint.account}`
+    : `counterparty:${endpoint.counterparty}`
+}
+
+/** The side a combobox value stands for, or `null`. */
+export function endpointOf(value: string | null): Endpoint | null {
+  if (value === null) return null
+  const [kind, id] = [value.slice(0, value.indexOf(':')), value.slice(value.indexOf(':') + 1)]
+  if (kind === 'account') return { account: id }
+  if (kind === 'counterparty') return { counterparty: id }
+  return null
+}
+
+/** Money in's From: counterparties only, in the order listed (ADR-0072, decision 9). */
+export function fromOptions(counterparties: readonly CounterpartyRow[]): EndpointOption[] {
+  return counterparties.map(({ id, name }) => ({
+    value: endpointValue({ counterparty: id })!,
+    label: name,
+  }))
+}
+
+/**
+ * Money out's To: the counterparties, then the tracked accounts, in two groups
+ * (ADR-0072, decision 9). The account it leaves is offered too: the backend says
+ * `same-account`.
+ */
+export function toOptions(
+  counterparties: readonly CounterpartyRow[],
+  tracked: readonly AccountRow[],
+): EndpointOption[] {
+  return [
+    ...counterparties.map(({ id, name }) => ({
+      value: endpointValue({ counterparty: id })!,
+      label: name,
+      group: 'Counterparties',
+    })),
+    ...tracked.map(({ id, name }) => ({
+      value: endpointValue({ account: id })!,
+      label: name,
+      group: 'Your accounts',
+    })),
+  ]
+}
+
+/**
+ * The entry once the toggle changes (ADR-0060, decision 2): what both kinds share is
+ * kept, but an account in To cannot be money in's From, so it is cleared then.
+ */
+export function switchKind(entry: FlowEntry, kind: FlowKind): FlowEntry {
+  if (kind === 'money_in' && entry.other !== null && 'account' in entry.other) {
+    return { ...entry, other: null }
+  }
+  return entry
+}
+
+/** Charged by: institutions only (ADR-0072, decision 10). */
+export function chargedByOptions(
+  counterparties: readonly CounterpartyRow[],
+): { value: string; label: string }[] {
+  return counterparties
+    .filter(({ kind }) => kind === 'institution')
+    .map(({ id, name }) => ({ value: id, label: name }))
+}
+
+/**
+ * Who Charged by starts with: the institution of the account the money leaves, or
+ * nobody for an account at none, such as a cash wallet (ADR-0072, decision 9).
+ */
+export function prefilledChargedBy(
+  account: string | null,
+  rows: readonly AccountRow[],
+): string | null {
+  return rows.find(({ id }) => id === account)?.institutionId ?? null
+}
 
 /** The accounts a flow can be recorded on: those with a starting point (ADR-0015). */
 export function trackedAccounts(rows: readonly AccountRow[]): AccountRow[] {
@@ -42,13 +148,15 @@ export function initialEntry(
   today: string,
   tracked: readonly AccountRow[],
   lastAccount: string | null,
-): MoneyInEntry {
+): FlowEntry {
   return {
     account: tracked.some(({ id }) => id === lastAccount) ? lastAccount : null,
-    counterparty: null,
+    other: null,
     date: dateLabel(today),
     amount: '',
     note: '',
+    fee: '',
+    chargedBy: null,
   }
 }
 
@@ -80,19 +188,65 @@ export function rememberedAccount(storage: Pick<Storage, 'getItem'>): string | n
 function readAmount(typed: string): string | { message: string } {
   const text = typed.trim()
   if (/^[-+−]/.test(text)) return { message: 'Enter the amount without a sign.' }
-  if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(text)) {
-    return { message: 'Enter the amount as a number, like 3800.00.' }
-  }
+  if (!isAmount(text)) return { message: 'Enter the amount as a number, like 3800.00.' }
   return text.replaceAll(',', '')
 }
 
-/** A refusal pointed at the field it is about, or `null` for one about no field. */
+/** The fee, read as the amount is (ADR-0072, decision 9). */
+function readFee(typed: string): string | { message: string } {
+  const text = typed.trim()
+  if (/^[-+−]/.test(text)) return { message: 'Enter the fee without a sign.' }
+  if (!isAmount(text)) return { message: 'Enter the fee as a number, like 2.00.' }
+  return text.replaceAll(',', '')
+}
+
+function isAmount(text: string): boolean {
+  return /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(text)
+}
+
+/** What a refusal names, as far as the form needs it (ADR-0069, ADR-0072, decision 7). */
+type Refusal = {
+  type?: string
+  opening_balance_date?: string | null
+  first_day?: string | null
+  pointer?: string | null
+}
+
+/**
+ * The field a pointer into the request is about (ADR-0072, decision 7). Money in is one
+ * movement from From into the account; money out is one from the account to To, and
+ * its fee one from the account to who charged it (decision 9).
+ */
+function pointedField(pointer: string | null | undefined, kind: FlowKind): FlowField | null {
+  switch (pointer) {
+    case '/movements/0/amount':
+      return 'amount'
+    case '/movements/1/amount':
+      return 'fee'
+    case '/movements/0/from':
+      return kind === 'money_in' ? 'other' : 'account'
+    case '/movements/0/to':
+      return kind === 'money_in' ? 'account' : 'other'
+    case '/movements/1/from':
+      return 'account'
+    case '/movements/1/to':
+      return 'chargedBy'
+  }
+  return null
+}
+
+/**
+ * A refusal at the field it points at, or `null` for one about no field the form can
+ * say it at.
+ */
 function fieldRefusal(
-  error:
-    { type?: string; opening_balance_date?: string | null; first_day?: string | null } | undefined,
+  error: Refusal | undefined,
   period: boolean,
+  kind: FlowKind,
 ): { kind: 'invalid'; field: FlowField; message: string } | null {
   const at = (field: FlowField, message: string) => ({ kind: 'invalid' as const, field, message })
+  const field = pointedField(error?.pointer, kind)
+  const fee = field === 'fee'
   switch (error?.type) {
     case '/problems/before-opening-balance':
       // Said as the first day tracked, which the API names (ADR-0069, decision 6).
@@ -111,15 +265,21 @@ function fieldRefusal(
     case '/problems/ends-before-it-starts':
       return at('date', 'It ends before it starts.')
     case '/problems/not-tracked':
-      return at('account', 'Record a starting point for this account first.')
+      return at(field ?? 'account', 'Record a starting point for this account first.')
+    case '/problems/same-account':
+      return at(field ?? 'other', 'Choose an account other than the one it leaves.')
     case '/problems/zero-amount':
-      return at('amount', 'Enter an amount more than zero.')
+      return fee
+        ? at('fee', 'Enter a fee more than zero.')
+        : at('amount', 'Enter an amount more than zero.')
     case '/problems/not-whole-minor-units':
-      return at('amount', 'Enter the amount in whole cents, like 3800.00.')
+      return fee
+        ? at('fee', 'Enter the fee in whole cents, like 2.00.')
+        : at('amount', 'Enter the amount in whole cents, like 3800.00.')
     case '/problems/amount-out-of-range':
-      return at('amount', 'The amount is too large.')
+      return fee ? at('fee', 'The fee is too large.') : at('amount', 'The amount is too large.')
     case '/problems/not-a-counterparty':
-      return at('counterparty', 'Choose a counterparty, not a member.')
+      return at(field ?? 'other', 'Choose a counterparty, not a member.')
   }
   return null
 }
@@ -145,41 +305,58 @@ function readWhen(
 }
 
 /**
- * Records money in or money out (ADR-0061, ADR-0065). What the form can tell before
- * asking (a choice missing, a date, period or amount it cannot read) is said at the
- * field without a request.
+ * Records money in or money out as movements (ADR-0061, ADR-0065, ADR-0072). What the
+ * form can tell before asking (a choice missing, a date, period, amount or fee it
+ * cannot read) is said at the field without a request.
  */
 export async function recordFlow(
   client: ApiClient,
   kind: FlowKind,
-  entry: MoneyInEntry,
+  entry: FlowEntry,
   today: string,
 ): Promise<RecordMoneyInResult> {
-  if (entry.account === null) {
-    return { kind: 'invalid', field: 'account', message: 'Choose an account.' }
-  }
-  if (entry.counterparty === null) {
-    const message = kind === 'money_in' ? 'Choose who it is from.' : 'Choose who it is to.'
-    return { kind: 'invalid', field: 'counterparty', message }
+  const invalid = (field: FlowField, message: string) => ({
+    kind: 'invalid' as const,
+    field,
+    message,
+  })
+  if (entry.account === null) return invalid('account', 'Choose an account.')
+  if (entry.other === null) {
+    return invalid(
+      'other',
+      kind === 'money_in' ? 'Choose who it is from.' : 'Choose where it goes.',
+    )
   }
   const when = readWhen(entry.date, today)
-  if ('message' in when) return { kind: 'invalid', field: 'date', message: when.message }
+  if ('message' in when) return invalid('date', when.message)
   const amount = readAmount(entry.amount)
-  if (typeof amount !== 'string') {
-    return { kind: 'invalid', field: 'amount', message: amount.message }
+  if (typeof amount !== 'string') return invalid('amount', amount.message)
+  const account = { account: entry.account }
+  const movements: NewTransaction['movements'] =
+    kind === 'money_in'
+      ? [{ from: entry.other, to: account, amount: { amount, unit: 'EUR' } }]
+      : [{ from: account, to: entry.other, amount: { amount, unit: 'EUR' } }]
+  // Money out's fee is a movement of its own from the same account (ADR-0072,
+  // decision 9). An empty fee is no fee, whoever is chosen to have charged it.
+  if (kind === 'money_out' && entry.fee.trim() !== '') {
+    const fee = readFee(entry.fee)
+    if (typeof fee !== 'string') return invalid('fee', fee.message)
+    if (entry.chargedBy === null) return invalid('chargedBy', 'Choose who charged the fee.')
+    movements.push({
+      from: account,
+      to: { counterparty: entry.chargedBy },
+      amount: { amount: fee, unit: 'EUR' },
+    })
   }
   const body: NewTransaction = {
-    recording: kind,
-    account: entry.account,
-    counterparty: entry.counterparty,
     ...when,
-    amount: { amount, unit: 'EUR' },
+    movements,
     note: entry.note === '' ? null : entry.note,
   }
   try {
     const { data, error, response } = await client.POST('/api/transactions', { body })
     if (data) return { kind: 'recorded', transaction: data }
-    const refusal = fieldRefusal(error, 'interval' in when)
+    const refusal = fieldRefusal(error, 'interval' in when, kind)
     if (refusal) return refusal
     return {
       kind: 'refused',
@@ -194,29 +371,41 @@ export async function recordFlow(
 /** Records money in (S-005): `recordFlow` for money in. */
 export function recordMoneyIn(
   client: ApiClient,
-  entry: MoneyInEntry,
+  entry: FlowEntry,
   today: string,
 ): Promise<RecordMoneyInResult> {
   return recordFlow(client, 'money_in', entry, today)
 }
 
 /**
- * The status line after a save (ADR-0059, decision 3): "Recorded EUR 3,800.00 from
- * ACME GmbH into Joint current account, Wed 28 Oct 2026", or for money out "Recorded
- * EUR 54.20 to Corner Grocer from Joint current account, Wed 14 Oct 2026". A period is
- * named as the date field shows it.
+ * The status line after a save (ADR-0059, decision 3), read from the flows, two per
+ * movement (ADR-0072, decision 3): "Recorded EUR 3,800.00 from ACME GmbH into Joint
+ * current account, Wed 28 Oct 2026"; for money out "Recorded EUR 54.20 to Corner Grocer
+ * from Joint current account, Wed 14 Oct 2026"; to another account "Recorded EUR 200.00
+ * from Joint current account to Alex's cash wallet, Sat 10 Oct 2026". A fee adds ", fee
+ * EUR 2.00 to Example Bank" before the date. A period is named as the date field shows
+ * it.
  */
 export function statusText(transaction: Transaction): string {
-  const [own, theirs] = transaction.flows
-  const account = own?.account.kind === 'registered' ? own.account.name : ''
-  const party = theirs?.account.kind === 'implicit' ? (theirs.account.party.name ?? '') : ''
-  const signed = own?.amount.amount ?? '0'
-  const out = signed.startsWith('-')
-  const amount = amountText(out ? signed.slice(1) : signed)
   const validTime = transaction.valid_time
   const when =
     'date' in validTime ? dateLabel(validTime.date) : intervalLabel(validTime.first, validTime.last)
-  return out
-    ? `Recorded EUR ${amount} to ${party} from ${account}, ${when}`
-    : `Recorded EUR ${amount} from ${party} into ${account}, ${when}`
+  type Flow = Transaction['flows'][number]
+  const name = (flow: Flow | undefined) =>
+    flow?.account.kind === 'registered'
+      ? flow.account.name
+      : flow?.account.kind === 'implicit'
+        ? (flow.account.party.name ?? '')
+        : ''
+  const registered = (flow: Flow | undefined) => flow?.account.kind === 'registered'
+  const [from, to, , charged] = transaction.flows
+  const amount = amountText(to?.amount.amount ?? '0')
+  const fee = charged ? `, fee EUR ${amountText(charged.amount.amount)} to ${name(charged)}` : ''
+  if (!registered(from)) {
+    return `Recorded EUR ${amount} from ${name(from)} into ${name(to)}${fee}, ${when}`
+  }
+  if (registered(to)) {
+    return `Recorded EUR ${amount} from ${name(from)} to ${name(to)}${fee}, ${when}`
+  }
+  return `Recorded EUR ${amount} to ${name(to)} from ${name(from)}${fee}, ${when}`
 }

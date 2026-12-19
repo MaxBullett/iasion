@@ -2,9 +2,9 @@
 //! (ADR-0034, decision 13), on a fresh database as the application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
-//! The form records money in (ADR-0060); the command names an account, a counterparty,
-//! a date, an amount without a sign and an optional note, and the Ledger builds the
-//! flows (ADR-0061). That no request can carry flows that do not net to zero is the
+//! The form records money in (ADR-0060) as one movement from the counterparty into the
+//! account, with a date, an amount without a sign and an optional note, and the Ledger
+//! builds the movement's two flows (ADR-0072). That no request can carry flows that do not net to zero is the
 //! point of that design: the invariant itself is the Ledger's `check_flows`, tested in
 //! `crates/ledger`, and here every recorded transaction is checked to net to zero.
 //!
@@ -17,10 +17,10 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, CounterpartyKind, FirstSetup, MemberId, Money, Owner, OwnershipShare,
-    PartyId, PgApp, RecordOpeningBalance, RecordTransaction, RecordTransactionError,
-    RecordedTransaction, Recording, RegisterAccount, RegisterCounterparty, StartingPoint,
-    TransactionAccount, ValidTime,
+    AccountId, AddMember, CounterpartyKind, End, Endpoint, FirstSetup, MemberId, Money, Movement,
+    Owner, OwnershipShare, PartyId, PgApp, Place, RecordOpeningBalance, RecordTransaction,
+    RecordTransactionError, RecordedTransaction, RegisterAccount, RegisterCounterparty,
+    StartingPoint, TransactionAccount, ValidTime,
 };
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
@@ -173,17 +173,29 @@ fn money_in(
     amount: &str,
 ) -> RecordTransaction {
     RecordTransaction {
-        recording: Recording::MoneyIn {
-            account,
-            counterparty,
-            valid_time: ValidTime::Date(date),
+        valid_time: ValidTime::Date(date),
+        movements: vec![Movement {
+            from: Endpoint::Counterparty(counterparty),
+            to: Endpoint::Account(account),
             // A decimal (ADR-0033, decision 11), inferred from the command's field type:
             // iasion-app does not depend on rust_decimal directly.
             amount: amount.parse().unwrap(),
-        },
+        }],
         note: None,
     }
 }
+
+/// Where money in names its account: its one movement's `to` (ADR-0072, decision 7).
+const ACCOUNT: Place = Place {
+    movement: 0,
+    end: End::To,
+};
+
+/// Where money in names its counterparty: its one movement's `from`.
+const COUNTERPARTY: Place = Place {
+    movement: 0,
+    end: End::From,
+};
 
 /// S-005's salary: EUR 3,800.00 from ACME GmbH into the joint current account at
 /// 2026-10-28.
@@ -271,9 +283,11 @@ async fn money_in_is_one_transaction_of_two_flows_that_raises_the_position(
         .iter()
         .map(|flow| (flow.account, flow.amount))
         .collect();
+    // The movement's `from` first: the counterparty's flow, then the account's
+    // (ADR-0072, decision 3).
     assert_eq!(
         flows,
-        vec![(household.joint, eur("3800.00")), (acmes, eur("-3800.00"))]
+        vec![(acmes, eur("-3800.00")), (household.joint, eur("3800.00"))]
     );
     assert_eq!(
         app.derived_position(household.joint, date(2026, 10, 27))
@@ -314,22 +328,22 @@ async fn the_counterpartys_flow_is_visible_and_counts_as_in(
     assert_nets_to_zero(&recorded);
     assert_eq!(recorded.flows.len(), 2);
     assert_eq!(
-        recorded.flows[0].account,
+        recorded.flows[1].account,
         TransactionAccount::Registered {
             id: household.joint,
             name: "Joint current account".into(),
         }
     );
-    assert_eq!(recorded.flows[0].amount, eur("3800.00"));
+    assert_eq!(recorded.flows[1].amount, eur("3800.00"));
     assert_eq!(
-        recorded.flows[1].account,
+        recorded.flows[0].account,
         TransactionAccount::Implicit {
             id: acmes,
             party: household.acme,
             name: Some("ACME GmbH".into()),
         }
     );
-    assert_eq!(recorded.flows[1].amount, eur("-3800.00"));
+    assert_eq!(recorded.flows[0].amount, eur("-3800.00"));
     // The answer is the transaction as stored: the same flows, with the same IDs.
     let stored = app.transaction(recorded.id).await.unwrap().unwrap();
     let ids: Vec<_> = stored.flows.iter().map(|flow| flow.id).collect();
@@ -343,7 +357,7 @@ async fn the_counterpartys_flow_is_visible_and_counts_as_in(
     );
     assert_eq!(
         app.in_and_out_flows(recorded.id).await.unwrap(),
-        vec![recorded.flows[1].id]
+        vec![recorded.flows[0].id]
     );
 }
 
@@ -563,6 +577,8 @@ async fn a_flow_on_or_before_the_opening_balance_is_rejected(
         assert_eq!(
             rejected,
             Err(RecordTransactionError::BeforeOpeningBalance {
+                at: ACCOUNT,
+                account: household.joint,
                 opening_balance: september_30()
             }),
             "dated {day}"
@@ -617,7 +633,13 @@ async fn a_flow_on_an_account_without_an_opening_balance_is_rejected(
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::NotTracked));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::NotTracked {
+            at: ACCOUNT,
+            account: household.wallet
+        })
+    );
     assert_eq!(
         app.derived_position(household.wallet, today())
             .await
@@ -723,7 +745,7 @@ async fn a_zero_amount_is_rejected(pool: PgPoolOptions, connect: PgConnectOption
             .await;
         assert_eq!(
             rejected,
-            Err(RecordTransactionError::ZeroAmount),
+            Err(RecordTransactionError::ZeroAmount { movement: 0 }),
             "{amount}"
         );
     }
@@ -745,7 +767,10 @@ async fn a_negative_amount_is_rejected(pool: PgPoolOptions, connect: PgConnectOp
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::NegativeAmount));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::NegativeAmount { movement: 0 })
+    );
     assert_positions(&app, &household, "2450.00", "0.00").await;
 }
 
@@ -765,7 +790,10 @@ async fn an_amount_in_fractions_of_a_cent_is_rejected(
             money_in(household.joint, household.acme, october_28(), "3800.001"),
         )
         .await;
-    assert_eq!(rejected, Err(RecordTransactionError::NotWholeMinorUnits));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::NotWholeMinorUnits { movement: 0 })
+    );
 
     let recorded = app
         .record_transaction(
@@ -774,7 +802,7 @@ async fn an_amount_in_fractions_of_a_cent_is_rejected(
         )
         .await
         .unwrap();
-    assert_eq!(recorded.flows[0].amount.amount().to_string(), "3800.00");
+    assert_eq!(recorded.flows[1].amount.amount().to_string(), "3800.00");
 }
 
 /// `docs/conventions.md`: a recorded amount is below 10^18 in magnitude.
@@ -797,7 +825,10 @@ async fn an_amount_of_ten_to_the_eighteen_or_more_is_out_of_range(
             ),
         )
         .await;
-    assert_eq!(rejected, Err(RecordTransactionError::AmountOutOfRange));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::AmountOutOfRange { movement: 0 })
+    );
 
     app.record_transaction(
         household.alex,
@@ -830,7 +861,13 @@ async fn an_unknown_account_is_rejected(pool: PgPoolOptions, connect: PgConnectO
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::UnknownAccount));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::UnknownAccount {
+            at: ACCOUNT,
+            account: unknown
+        })
+    );
 }
 
 /// ADR-0061, decision 2: the account is a registered account. A counterparty's
@@ -854,7 +891,13 @@ async fn an_implicit_account_as_the_account_is_rejected(
                 money_in(account, household.acme, october_28(), "3800.00"),
             )
             .await;
-        assert_eq!(rejected, Err(RecordTransactionError::ImplicitAccount));
+        assert_eq!(
+            rejected,
+            Err(RecordTransactionError::ImplicitAccount {
+                at: ACCOUNT,
+                account
+            })
+        );
     }
     assert_positions(&app, &household, "2450.00", "0.00").await;
 }
@@ -875,7 +918,13 @@ async fn an_unknown_counterparty_is_rejected(pool: PgPoolOptions, connect: PgCon
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::UnknownParty));
+    assert_eq!(
+        rejected,
+        Err(RecordTransactionError::UnknownParty {
+            at: COUNTERPARTY,
+            party: unknown,
+        })
+    );
 }
 
 /// ADR-0061, decision 2: the counterparty is a party outside the boundary that is not a
@@ -897,7 +946,13 @@ async fn a_member_or_a_system_party_is_not_a_counterparty(
                 money_in(household.joint, party, october_28(), "3800.00"),
             )
             .await;
-        assert_eq!(rejected, Err(RecordTransactionError::NotACounterparty));
+        assert_eq!(
+            rejected,
+            Err(RecordTransactionError::NotACounterparty {
+                at: COUNTERPARTY,
+                party,
+            })
+        );
     }
     assert_positions(&app, &household, "2450.00", "0.00").await;
 }
@@ -926,10 +981,11 @@ async fn before_first_setup_the_command_is_unavailable(
     assert_eq!(rejected, Err(RecordTransactionError::Unavailable));
 }
 
-/// The checks run in order: the amount (whole cents, the range, zero, the sign), the
-/// account, the counterparty, then the dates (tracked, after the opening balance, not
-/// after today), so that a member fixes what they typed before what they chose. Each
-/// case but the last breaks two rules and expects the earlier one.
+/// The checks run in order (ADR-0072; `crates/ledger/SPEC.md`): the amount (whole
+/// cents, the range, zero, the sign), then what the movement names, `from` before `to`
+/// (for money in, the counterparty before the account), then the dates (tracked, after
+/// the opening balance, not after today), so that a member fixes what they typed before
+/// what they chose. Each case but the last breaks two rules and expects the earlier one.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
@@ -948,7 +1004,7 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
     let cases = [
         (
             money_in(unknown_account, unknown_party, tomorrow, "0.001"),
-            RecordTransactionError::NotWholeMinorUnits,
+            RecordTransactionError::NotWholeMinorUnits { movement: 0 },
         ),
         (
             money_in(
@@ -957,39 +1013,56 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
                 tomorrow,
                 "1000000000000000000",
             ),
-            RecordTransactionError::AmountOutOfRange,
+            RecordTransactionError::AmountOutOfRange { movement: 0 },
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "0.00"),
-            RecordTransactionError::ZeroAmount,
+            RecordTransactionError::ZeroAmount { movement: 0 },
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "-1.00"),
-            RecordTransactionError::NegativeAmount,
+            RecordTransactionError::NegativeAmount { movement: 0 },
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "3800.00"),
-            RecordTransactionError::UnknownAccount,
+            RecordTransactionError::UnknownParty {
+                at: COUNTERPARTY,
+                party: unknown_party,
+            },
         ),
         (
-            money_in(banks, unknown_party, tomorrow, "3800.00"),
-            RecordTransactionError::ImplicitAccount,
+            money_in(unknown_account, sam, tomorrow, "3800.00"),
+            RecordTransactionError::NotACounterparty {
+                at: COUNTERPARTY,
+                party: sam,
+            },
         ),
         (
-            money_in(joint, unknown_party, tomorrow, "3800.00"),
-            RecordTransactionError::UnknownParty,
+            money_in(unknown_account, acme, tomorrow, "3800.00"),
+            RecordTransactionError::UnknownAccount {
+                at: ACCOUNT,
+                account: unknown_account,
+            },
         ),
         (
-            money_in(joint, sam, tomorrow, "3800.00"),
-            RecordTransactionError::NotACounterparty,
+            money_in(banks, acme, tomorrow, "3800.00"),
+            RecordTransactionError::ImplicitAccount {
+                at: ACCOUNT,
+                account: banks,
+            },
         ),
         (
             money_in(wallet, acme, tomorrow, "3800.00"),
-            RecordTransactionError::NotTracked,
+            RecordTransactionError::NotTracked {
+                at: ACCOUNT,
+                account: wallet,
+            },
         ),
         (
             money_in(joint, acme, september_30(), "3800.00"),
             RecordTransactionError::BeforeOpeningBalance {
+                at: ACCOUNT,
+                account: joint,
                 opening_balance: september_30(),
             },
         ),
