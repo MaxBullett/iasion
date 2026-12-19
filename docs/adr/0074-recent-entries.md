@@ -45,8 +45,13 @@ not only within a window after the save.
    Three rows show at first; "Show more" fetches the next ten and goes once there are no
    more. A save adds its row at the top from the answer to the save, without reading
    the list again. The list sits on `surface` and grows downwards, so nothing above it
-   moves; it is not shown while empty or loading, and if it cannot be read an error box
-   with "Try again" stands in its place (docs/design/components.md, States).
+   moves. While it loads, its heading and three skeleton rows in the shape of a row
+   stand in (docs/design/patterns.md, Empty, loading and error): a list with rows is
+   the norm, an empty one only comes before the first save, after which the skeleton
+   goes and nothing is shown. While "Show more" fetches, three skeleton rows take its
+   place under the rows. If the list cannot be read, an error box with "Try again"
+   stands in its place; if more cannot be read, the rows shown stay and the error box
+   goes under them (docs/design/components.md, States).
 3. **The new row flashes once**: it arrives with a `surface-3` fill that fades out over
    about 1.5 seconds. Under `prefers-reduced-motion: reduce` the fill holds for two
    seconds and goes without fading. It never repeats.
@@ -98,6 +103,9 @@ docs/design/components.md.
   is recorded elsewhere or voided.
 - **Only what was recorded today:** survives a reload, but not the gap of a few weeks
   after which knowing where work stopped matters most.
+- **Nothing while loading:** the list is the last thing in the section, so its
+  arriving moves nothing; but a member who has recorded before, the usual case, would
+  see the section end at Record and then grow, with no sign that more is coming.
 - **Count the rest ("Show 7 more"):** a second query on every load, for a number that
   says little once the list reaches back weeks.
 - **Page by offset:** a save between two pages shifts every row, so "Show more" would

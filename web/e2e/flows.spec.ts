@@ -181,6 +181,29 @@ function listsRecorded(url: string, method: string) {
   return new URL(url).pathname === '/api/transactions' && method === 'GET'
 }
 
+/** The skeleton rows standing in while the list or more of it loads (ADR-0074, decision 2). */
+function skeletons(page: Page) {
+  return section(page).locator('.skeleton')
+}
+
+/**
+ * Holds the requests for the list for which `held` is true until the returned function
+ * is called; the others go through.
+ */
+async function holdListing(page: Page, held: (url: URL) => boolean) {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    (url) => url.pathname === '/api/transactions',
+    async (route) => {
+      const request = route.request()
+      if (request.method() === 'GET' && held(new URL(request.url()))) await released
+      await route.fallback()
+    },
+  )
+  return release
+}
+
 function rows(page: Page) {
   return recent(page).getByRole('listitem')
 }
@@ -527,6 +550,89 @@ test('shows what was recorded after a reload', async ({ page, request }) => {
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first()).toContainText('ACME GmbH → Joint current account')
   await expect(announced(page)).toHaveText('')
+})
+
+/**
+ * Decision 2: while the list loads, its heading and three skeleton rows stand in, the
+ * list busy; they pulse (components.md, States).
+ */
+test('stands in skeleton rows while the list loads', async ({ page, request }) => {
+  await trackJoint(request)
+  await recordThroughApi(request, '54.20')
+  const release = await holdListing(page, () => true)
+  await page.goto('/')
+
+  await expect(recent(page)).toHaveAttribute('aria-busy', 'true')
+  await expect(skeletons(page)).toHaveCount(3)
+  await expect(rows(page)).toHaveCount(0)
+  const pulsing = await skeletons(page)
+    .first()
+    .evaluate((element) => element.getAnimations().length)
+  expect(pulsing).toBeGreaterThan(0)
+  release()
+
+  await expect(rows(page)).toHaveCount(1)
+  await expect(skeletons(page)).toHaveCount(0)
+  await expect(recent(page)).not.toHaveAttribute('aria-busy', 'true')
+})
+
+/** The skeleton stops pulsing under reduced motion (patterns.md, Empty, loading and error). */
+test('keeps the skeleton still under reduced motion', async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await trackJoint(request)
+  await holdListing(page, () => true)
+  await page.goto('/')
+
+  await expect(skeletons(page)).toHaveCount(3)
+  const pulsing = await skeletons(page)
+    .first()
+    .evaluate((element) => element.getAnimations().length)
+  expect(pulsing).toBe(0)
+})
+
+/** Decision 2: while "Show more" fetches, three skeleton rows take its place. */
+test('stands in skeleton rows while more load', async ({ page, request }) => {
+  await trackJoint(request)
+  for (const each of ['1.01', '1.02', '1.03', '1.04', '1.05']) await recordThroughApi(request, each)
+  const release = await holdListing(page, (url) => url.searchParams.has('after'))
+  await page.goto('/')
+  await expect(rows(page)).toHaveCount(3)
+
+  await showMore(page).click()
+
+  await expect(skeletons(page)).toHaveCount(3)
+  await expect(showMore(page)).toHaveCount(0)
+  await expect(rows(page)).toHaveCount(3)
+  release()
+  await expect(rows(page)).toHaveCount(5)
+  await expect(skeletons(page)).toHaveCount(0)
+})
+
+/** Decision 2: if more cannot be read, the rows shown stay and the error box goes under them. */
+test('keeps the rows when more cannot be read, and tries again', async ({ page, request }) => {
+  await trackJoint(request)
+  for (const each of ['1.01', '1.02', '1.03', '1.04', '1.05']) await recordThroughApi(request, each)
+  let refuse = true
+  await page.route(
+    (url) => url.pathname === '/api/transactions' && url.searchParams.has('after'),
+    (route) => (refuse ? route.abort() : route.fallback()),
+  )
+  await page.goto('/')
+  await expect(rows(page)).toHaveCount(3)
+
+  await showMore(page).click()
+
+  const failed = section(page).getByText('The server cannot be reached.')
+  await expect(failed).toBeVisible()
+  await expect(rows(page)).toHaveCount(3)
+  const lastRow = await rows(page).last().boundingBox()
+  const box = await failed.boundingBox()
+  expect(box!.y).toBeGreaterThan(lastRow!.y)
+  refuse = false
+  await section(page).getByRole('button', { name: 'Try again', exact: true }).click()
+
+  await expect(rows(page)).toHaveCount(5)
+  await expect(failed).toHaveCount(0)
 })
 
 /** Decision 2: if the list cannot be read, an error box with "Try again" stands in. */

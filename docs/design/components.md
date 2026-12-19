@@ -530,8 +530,11 @@ Use:
   full as a third line, only when there is one.
 - What the signed-in member saved, read from the API, so it survives a reload. Three
   rows at first; the action link "Show more" fetches the next ten and goes once there
-  are no more. Not shown while empty or loading; if it cannot be read, an Error box
-  with "Try again" (States) in its place.
+  are no more. Not shown while empty.
+- While loading: the heading and three skeleton rows (States, Loading), the list
+  `aria-busy="true"`; while "Show more" fetches, three skeleton rows in its place. If
+  the list cannot be read, an Error box with "Try again" (States) in its place; if
+  more cannot be read, the rows stay and the Error box goes under them.
 - The new row arrives with a `surface-3` fill that fades out over about 1.5 seconds,
   once. Under reduced motion the fill holds for two seconds and goes without fading.
 - Where the form's result already shows in a list next to it, that list is its recent
