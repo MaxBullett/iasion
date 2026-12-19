@@ -32,6 +32,7 @@ import {
   recordMoneyIn,
   rememberAccount,
   rememberedAccount,
+  recentEntry,
   statusText,
   switchKind,
   toOptions,
@@ -1077,5 +1078,83 @@ describe('statusText, to an account and with a fee', () => {
     expect(statusText(transaction)).toBe(
       'Recorded EUR 54.20 to Grocery merchants from Joint current account, fee EUR 1.00 to Example Bank, Wed 14 Oct 2026',
     )
+  })
+})
+
+// --- ADR-0074: recent entries ----------------------------------------------------------
+
+describe('recentEntry', () => {
+  /**
+   * ADR-0074, decision 2: one row per save, naming what identifies it: from and to, the
+   * date and the kind, and the amount with its unit (components.md, Recent entries).
+   */
+  it('names money in: from and to, date and kind, amount', () => {
+    const transaction = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
+
+    expect(recentEntry(transaction)).toEqual({
+      id: transaction.id,
+      title: 'ACME GmbH → Joint current account',
+      detail: 'Wed 28 Oct 2026 · Money in',
+      amount: '3,800.00',
+      unit: 'EUR',
+    })
+  })
+
+  it('names money out to a counterparty', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ counterparty: merchants }, '54.20', { date: '2026-10-14' }),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      title: 'Joint current account → Grocery merchants',
+      detail: 'Wed 14 Oct 2026 · Money out',
+      amount: '54.20',
+    })
+  })
+
+  /** A move between the household's accounts is money out (ADR-0072, decision 8). */
+  it('names money out to another account as money out', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ account: wallet }, '200.00', { date: '2026-10-10' }),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      title: "Joint current account → Alex's cash wallet",
+      detail: 'Sat 10 Oct 2026 · Money out',
+      amount: '200.00',
+    })
+  })
+
+  /** A fee goes in the second line, with who charged it; the amount is what moved. */
+  it('names a fee and who charged it in the second line', () => {
+    const transaction = transactionAnswer(
+      moneyOut(
+        { account: wallet },
+        '200.00',
+        { date: '2026-10-10' },
+        { amount: '2.00', chargedBy: exampleBank.id },
+      ),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      title: "Joint current account → Alex's cash wallet",
+      detail: 'Sat 10 Oct 2026 · Money out · fee 2.00 to Example Bank',
+      amount: '200.00',
+      unit: 'EUR',
+    })
+  })
+
+  /** An aggregate flow names its period as the date field shows it. */
+  it('names the period of an aggregate flow', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ counterparty: merchants }, '640.00', {
+        interval: { first: '2026-10-01', last: '2026-10-31' },
+      }),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      detail: 'Thu 1 Oct – Sat 31 Oct 2026 · Money out',
+      amount: '640.00',
+    })
   })
 })

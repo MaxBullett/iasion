@@ -1,22 +1,24 @@
 // S-005 to S-007: recording money in and money out, to a counterparty or to another of
-// the household's accounts (ADR-0059, ADR-0060, ADR-0064, ADR-0065, ADR-0072, ADR-0073).
-// One form, "Record a flow", in a section of its own on the page until the app shell
-// exists (OQ-049), with a toggle at its top, "Recording": Money in or Money out, each
-// with help text once chosen. Nothing is chosen at first nor after a save, and before a
-// choice the form has only the toggle and Record; choosing shows that kind's fields
-// (ADR-0073). The other side is "From" for money in (counterparties only) and "To" for
-// money out (counterparties, then the tracked accounts, in two groups). Money out asks
-// for a fee, with "Charged by" once a fee is entered: institutions only, prefilled with
-// the account's institution. The request is a list of movements (ADR-0072). The date
-// field, "When", takes a date or a period, picked in two steps, start then end. It
-// offers the accounts with a starting point, with a way to register a new counterparty.
-// After a save the form stays: every field goes back to its default (today, the account
-// used last, the rest empty), it folds back to the toggle with focus on it, and a status
-// line in room reserved for it says what was saved until the next save. A failed save
-// clears nothing. The account used last is remembered in the browser. The instance runs
-// on the real clock, so the tests take today from the session. Each test sets up its own
-// household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner Grocer, the joint
-// current account and Alex's cash wallet, registered through the API.
+// the household's accounts (ADR-0059, ADR-0060, ADR-0064, ADR-0065, ADR-0072, ADR-0073,
+// ADR-0074). One form, "Record a flow", in a section of its own on the page until the
+// app shell exists (OQ-049), with a toggle at its top, "Recording": Money in or Money
+// out, each with help text once chosen. Nothing is chosen at first nor after a save, and
+// before a choice the form has only the toggle and Record; choosing shows that kind's
+// fields (ADR-0073). The other side is "From" for money in (counterparties only) and
+// "To" for money out (counterparties, then the tracked accounts, in two groups). Money
+// out asks for a fee, with "Charged by" once a fee is entered: institutions only,
+// prefilled with the account's institution. The request is a list of movements
+// (ADR-0072). The date field, "When", takes a date or a period, picked in two steps,
+// start then end. It offers the accounts with a starting point, with a way to register a
+// new counterparty. After a save the form stays: every field goes back to its default
+// (today, the account used last, the rest empty), it folds back to the toggle with focus
+// on it. Record says what its request is doing, and what was saved shows as a row in
+// "Recorded just now" under the form, newest first, and is said to screen readers
+// (ADR-0074). A failed save clears nothing. The account used last is remembered in the
+// browser. The instance runs on the real clock, so the tests take today from the
+// session. Each test sets up its own household (ADR-0047): Alex and Sam, ACME GmbH,
+// Example Bank, Corner Grocer, the joint current account and Alex's cash wallet,
+// registered through the API.
 import type { APIRequestContext, Page } from '@playwright/test'
 import { addDays, dateLabel } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
@@ -137,9 +139,30 @@ function recordButton(page: Page) {
   return form(page).getByRole('button', { name: 'Record', exact: true })
 }
 
-/** The status line: always there, empty until something is saved (ADR-0059). */
-function statusLine(page: Page) {
+/**
+ * What a save says to screen readers: a status region, visually hidden, empty until
+ * something is saved (ADR-0074, decision 4).
+ */
+function announced(page: Page) {
   return section(page).getByRole('status')
+}
+
+/** The form's recent entries, "Recorded just now", newest first (ADR-0074, decision 2). */
+function recent(page: Page) {
+  return section(page).getByRole('list', { name: 'Recorded just now' })
+}
+
+function rows(page: Page) {
+  return recent(page).getByRole('listitem')
+}
+
+/** Record while its request runs, and just after it succeeded (ADR-0074, decision 1). */
+function recordingButton(page: Page) {
+  return form(page).getByRole('button', { name: 'Recording…', exact: true })
+}
+
+function recordedButton(page: Page) {
+  return form(page).getByRole('button', { name: 'Recorded', exact: true })
 }
 
 /** The options a combobox shows. */
@@ -182,8 +205,8 @@ const salaryStatus =
 /**
  * S-005: "Given an account with an opening balance at 2026-09-30 and employer party
  * "ACME GmbH", when I record income of EUR 3,800.00 from ACME GmbH into the account at
- * 2026-10-28, then one transaction is stored with two flows …". The status line names
- * what was saved (ADR-0059, decision 3).
+ * 2026-10-28, then one transaction is stored with two flows …". What was saved is said
+ * to screen readers, and shows as a recent entry (ADR-0074, decisions 2 and 4).
  */
 test('records income and says what was saved', async ({ page, request }) => {
   await trackJoint(request)
@@ -202,7 +225,9 @@ test('records income and says what was saved', async ({ page, request }) => {
   expect(transaction.flows[0]!.account).toMatchObject({ kind: 'implicit' })
   expect(transaction.flows[1]!.account).toMatchObject({ kind: 'registered', name: joint })
   expect(transaction.note).toBe('October salary, includes bonus')
-  await expect(statusLine(page)).toHaveText(salaryStatus)
+  await expect(announced(page)).toHaveText(salaryStatus)
+  await expect(rows(page)).toHaveCount(1)
+  await expect(rows(page).first()).toContainText('ACME GmbH → Joint current account')
 })
 
 /**
@@ -242,7 +267,7 @@ test('records without a note', async ({ page, request }) => {
 
   expect(answer.status()).toBe(201)
   expect(((await answer.json()) as { note: unknown }).note).toBeNull()
-  await expect(statusLine(page)).toHaveText(salaryStatus)
+  await expect(announced(page)).toHaveText(salaryStatus)
 })
 
 /** S-005 criterion 1 entered by keyboard alone: Enter saves (patterns.md, Entering data). */
@@ -253,7 +278,7 @@ test('records with Enter', async ({ page, request }) => {
   await enterSalary(page)
   await amount(page).press('Enter')
 
-  await expect(statusLine(page)).toHaveText(salaryStatus)
+  await expect(announced(page)).toHaveText(salaryStatus)
 })
 
 // --- After a save (ADR-0059) --------------------------------------------------------
@@ -272,7 +297,7 @@ test('resets to its defaults after a save, ready for the next entry', async ({ p
   await enterSalary(page)
   await submit(page)
 
-  await expect(statusLine(page)).toHaveText(salaryStatus)
+  await expect(announced(page)).toHaveText(salaryStatus)
   await expect(form(page)).toBeVisible()
   await expect(moneyIn(page)).not.toBeChecked()
   await expect(moneyOut(page)).not.toBeChecked()
@@ -288,39 +313,33 @@ test('resets to its defaults after a save, ready for the next entry', async ({ p
   await expect(note(page)).toHaveValue('')
 })
 
-/** ADR-0059, decision 3: the status line stays until the next save replaces it. */
-test('keeps the status line until the next save replaces it', async ({ page, request }) => {
-  await trackJoint(request)
-  await page.goto('/')
-  await enterSalary(page)
-  await submit(page)
-
-  await moneyIn(page).check()
-  await choose(page, from(page), 'Example Bank')
-  await amount(page).fill('1.20')
-  await expect(statusLine(page)).toHaveText(salaryStatus)
-  await dateField(page).fill('31.10.2026')
-  await submit(page)
-
-  await expect(statusLine(page)).toHaveText(
-    'Recorded EUR 1.20 from Example Bank into Joint current account, Sat 31 Oct 2026',
-  )
-})
-
 /** Where `button` sits in the page, not the window: clicking it may scroll the page. */
 async function placeInPage(button: ReturnType<typeof recordButton>) {
   return button.evaluate((element) => {
     const box = element.getBoundingClientRect()
-    return { x: box.left + window.scrollX, y: box.top + window.scrollY }
+    return { x: box.left + window.scrollX, y: box.top + window.scrollY, width: box.width }
   })
 }
 
+/** Holds the next request to record a flow until the returned function lets it go. */
+async function holdRecording(page: Page) {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let sent = 0
+  await page.route('**/api/transactions', async (route) => {
+    sent += 1
+    await released
+    await route.continue()
+  })
+  return { release, sent: () => sent }
+}
+
 /**
- * docs/design/patterns.md, Entering data: the status line's room is reserved, so the
- * save button does not move when it appears. After a save the form folds back to the
- * toggle (ADR-0073, decision 3): the button sits where it does before a choice.
+ * ADR-0074, decision 1: while the request runs Record says so and cannot be pressed
+ * again; once saved it says Recorded, then turns back. It keeps its place and its width
+ * throughout, and after a save it sits where it does before a choice (ADR-0073).
  */
-test('keeps the save button still as the status line appears', async ({ page, request }) => {
+test('says on Record what its request is doing, without moving', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
   // The lists above the form push it down as they arrive: measure once they have.
@@ -329,26 +348,185 @@ test('keeps the save button still as the status line appears', async ({ page, re
   await expect(lists.getByText(wallet).first()).toBeVisible()
   const before = await placeInPage(recordButton(page))
   await enterSalary(page)
+  const held = await holdRecording(page)
 
-  await submit(page)
-  await expect(statusLine(page)).toHaveText(salaryStatus)
+  await recordButton(page).click()
+  await expect(recordingButton(page)).toBeDisabled()
+  const busy = await placeInPage(recordingButton(page))
+  await recordingButton(page).click({ force: true })
+  await page.keyboard.press('Enter')
+  held.release()
+
+  await expect(recordedButton(page)).toBeVisible()
+  await expect(announced(page)).toHaveText(salaryStatus)
+  expect(held.sent()).toBe(1)
+  const done = await placeInPage(recordedButton(page))
+  await expect(recordButton(page)).toBeVisible({ timeout: 4000 })
+  const after = await placeInPage(recordButton(page))
 
   // Within a tenth of a pixel: Firefox places fractional positions with float noise.
-  const after = await placeInPage(recordButton(page))
-  expect(after.x).toBeCloseTo(before.x, 1)
-  expect(after.y).toBeCloseTo(before.y, 1)
+  for (const state of [done, after]) {
+    expect(state.x).toBeCloseTo(before.x, 1)
+    expect(state.y).toBeCloseTo(before.y, 1)
+  }
+  for (const state of [busy, done, after]) expect(state.width).toBeCloseTo(before.width, 1)
 })
 
-/** Before any save, the status line is there and says nothing. */
-test('says nothing in the status line before the first save', async ({ page, request }) => {
+/** Recorded turns back to Record as soon as the next entry starts. */
+test('turns Recorded back to Record once the next entry starts', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await submit(page)
+  await expect(recordedButton(page)).toBeVisible()
+
+  await moneyOut(page).check()
+
+  await expect(recordButton(page)).toBeVisible()
+  await expect(recordButton(page)).toBeEnabled()
+})
+
+/**
+ * ADR-0074, decision 2: each save adds a row at the top; the status region says the
+ * latest.
+ */
+test('adds each save at the top of the recent entries', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await submit(page)
+
+  await moneyIn(page).check()
+  await choose(page, from(page), 'Example Bank')
+  await amount(page).fill('1.20')
+  await dateField(page).fill('31.10.2026')
+  await submit(page)
+
+  await expect(announced(page)).toHaveText(
+    'Recorded EUR 1.20 from Example Bank into Joint current account, Sat 31 Oct 2026',
+  )
+  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page).nth(0)).toContainText('Example Bank → Joint current account')
+  await expect(rows(page).nth(1)).toContainText('ACME GmbH → Joint current account')
+})
+
+/**
+ * ADR-0074, decision 2: a row names from and to, the date and the kind, and the amount
+ * with its unit (components.md, Recent entries). No action until S-008 brings undo
+ * (decision 7).
+ */
+test('names in a row what was saved', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await submit(page)
+
+  const row = rows(page).first()
+  await expect(row).toContainText('ACME GmbH → Joint current account')
+  await expect(row).toContainText('Wed 28 Oct 2026 · Money in')
+  await expect(row).toContainText('3,800.00')
+  await expect(row).toContainText('EUR')
+  await expect(row.getByRole('button')).toHaveCount(0)
+})
+
+/** ADR-0074, decision 2: five rows shown, the rest behind "Show N more". */
+test('shows five recent entries and the rest on request', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  for (const cents of ['1.01', '1.02', '1.03', '1.04', '1.05', '1.06']) {
+    await moneyIn(page).check()
+    await choose(page, from(page), 'ACME GmbH')
+    await amount(page).fill(cents)
+    await submit(page)
+    await expect(rows(page).first()).toContainText(cents)
+  }
+
+  await expect(rows(page)).toHaveCount(5)
+  await expect(rows(page).first()).toContainText('1.06')
+  await section(page).getByRole('button', { name: 'Show 1 more' }).click()
+
+  await expect(rows(page)).toHaveCount(6)
+  await expect(rows(page).last()).toContainText('1.01')
+  await expect(section(page).getByRole('button', { name: /^Show \d+ more$/ })).toHaveCount(0)
+})
+
+/** The background of the newest row, and how many animations run on it. */
+async function newestRow(page: Page) {
+  return rows(page)
+    .first()
+    .evaluate((element) => ({
+      background: getComputedStyle(element).backgroundColor,
+      animations: element.getAnimations().length,
+    }))
+}
+
+const noFill = 'rgba(0, 0, 0, 0)'
+
+/** ADR-0074, decision 3: the new row arrives marked, and the mark fades out, once. */
+test('flashes the new row once', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await submit(page)
+
+  const arriving = await newestRow(page)
+  expect(arriving.animations).toBeGreaterThan(0)
+  await expect
+    .poll(() => newestRow(page), { timeout: 4000 })
+    .toEqual({
+      background: noFill,
+      animations: 0,
+    })
+})
+
+/** ADR-0074, decision 3: under reduced motion the mark holds, then goes without fading. */
+test('marks the new row without fading under reduced motion', async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await submit(page)
+
+  const arriving = await newestRow(page)
+  expect(arriving.animations).toBe(0)
+  expect(arriving.background).not.toBe(noFill)
+  await expect
+    .poll(() => newestRow(page), { timeout: 4000 })
+    .toEqual({
+      background: noFill,
+      animations: 0,
+    })
+})
+
+/**
+ * ADR-0074, decision 4: the status region is there for screen readers only; the list is
+ * not live.
+ */
+test('says each save to screen readers only, from one place', async ({ page, request }) => {
+  await trackJoint(request)
+  await page.goto('/')
+  await enterSalary(page)
+  await submit(page)
+
+  await expect(announced(page)).toHaveCount(1)
+  const box = await announced(page).boundingBox()
+  expect(box!.width).toBeLessThanOrEqual(1)
+  expect(box!.height).toBeLessThanOrEqual(1)
+  await expect(recent(page)).not.toHaveAttribute('aria-live')
+})
+
+/** Before any save: the status region is there and says nothing; there is no list. */
+test('shows no recent entries before the first save', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
 
-  await expect(statusLine(page)).toHaveCount(1)
-  await expect(statusLine(page)).toHaveText('')
+  await expect(announced(page)).toHaveCount(1)
+  await expect(announced(page)).toHaveText('')
+  await expect(recent(page)).toHaveCount(0)
+  await expect(section(page).getByText('Recorded just now')).toHaveCount(0)
 })
 
-/** ADR-0059, decision 5: a failed save clears nothing and shows no status line. */
+/** ADR-0059, decision 5; ADR-0074, decision 5: a failed save clears nothing, adds nothing. */
 test('keeps everything entered when a save is refused', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
@@ -362,7 +540,9 @@ test('keeps everything entered when a save is refused', async ({ page, request }
   await expect(from(page)).toHaveValue('ACME GmbH')
   await expect(dateField(page)).toHaveValue('Wed 28 Oct 2026')
   await expect(note(page)).toHaveValue('October salary, includes bonus')
-  await expect(statusLine(page)).toHaveText('')
+  await expect(announced(page)).toHaveText('')
+  await expect(recent(page)).toHaveCount(0)
+  await expect(recordButton(page)).toBeEnabled()
 })
 
 // --- The account used last ----------------------------------------------------------
@@ -388,7 +568,9 @@ test('remembers the account used last across a reload', async ({ page, request }
   await moneyIn(page).check()
 
   await expect(account(page)).toHaveValue(joint)
-  await expect(statusLine(page)).toHaveText('')
+  await expect(announced(page)).toHaveText('')
+  // ADR-0074, decision 2: the recent entries start empty after a reload.
+  await expect(recent(page)).toHaveCount(0)
 })
 
 // --- What it offers -----------------------------------------------------------------
@@ -509,7 +691,7 @@ test('asks for the amount without a sign, without sending it', async ({ page, re
 // --- Phone ----------------------------------------------------------------------------
 
 /** ADR-0008, docs/design/README.md: layouts work from 360px wide up. */
-test('fits the form and its status line in the window at phone width', async ({
+test('fits the form and its recent entries in the window at phone width', async ({
   page,
   request,
 }) => {
@@ -518,7 +700,7 @@ test('fits the form and its status line in the window at phone width', async ({
   await page.goto('/')
   await enterSalary(page)
   await submit(page)
-  await expect(statusLine(page)).toHaveText(salaryStatus)
+  await expect(announced(page)).toHaveText(salaryStatus)
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -649,8 +831,8 @@ test('names the counterparty after the choice, keeping what was entered', async 
 /**
  * S-006: "Given an account and party "Corner Grocer", when I record spending of EUR
  * 54.20 at Corner Grocer at 2026-10-14, then one transaction is stored with two flows,
- * EUR -54.20 on the account and EUR +54.20 on Corner Grocer's implicit account". The
- * status line names where it went (ADR-0059, decision 3).
+ * EUR -54.20 on the account and EUR +54.20 on Corner Grocer's implicit account". What
+ * was saved names where it went (ADR-0074, decision 4).
  */
 test('records spending and says what was saved', async ({ page, request }) => {
   await trackJoint(request)
@@ -674,7 +856,7 @@ test('records spending and says what was saved', async ({ page, request }) => {
   expect(body.movements[0]!.to.counterparty).toEqual(expect.any(String))
   const transaction = (await answer.json()) as { flows: { amount: { amount: string } }[] }
   expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-54.20', '54.20'])
-  await expect(statusLine(page)).toHaveText(groceriesStatus)
+  await expect(announced(page)).toHaveText(groceriesStatus)
 })
 
 /** ADR-0060, decision 4: after a save of money out too, nothing is chosen. */
@@ -685,7 +867,7 @@ test('chooses nothing after recording spending', async ({ page, request }) => {
 
   await submit(page)
 
-  await expect(statusLine(page)).toHaveText(groceriesStatus)
+  await expect(announced(page)).toHaveText(groceriesStatus)
   await expect(moneyOut(page)).not.toBeChecked()
   await expect(moneyIn(page)).toBeFocused()
 })
@@ -765,7 +947,7 @@ test('records spending over a period typed as a month', async ({ page, request }
     first: '2026-10-01',
     last: '2026-10-31',
   })
-  await expect(statusLine(page)).toHaveText(
+  await expect(announced(page)).toHaveText(
     'Recorded EUR 640.00 to Grocery merchants from Joint current account, Thu 1 Oct – Sat 31 Oct 2026',
   )
 })
@@ -1167,7 +1349,13 @@ test('records a withdrawal with a fee charged by the bank', async ({ page, reque
     kind: 'implicit',
     party: { name: 'Example Bank' },
   })
-  await expect(statusLine(page)).toHaveText(withdrawalStatus)
+  await expect(announced(page)).toHaveText(withdrawalStatus)
+  // ADR-0074, decision 2: the fee goes in the row's second line.
+  await expect(rows(page).first()).toContainText("Joint current account → Alex's cash wallet")
+  await expect(rows(page).first()).toContainText(
+    'Sat 10 Oct 2026 · Money out · fee 2.00 to Example Bank',
+  )
+  await expect(rows(page).first()).toContainText('200.00')
 })
 
 /** S-007: a withdrawal without a fee is one movement, and Charged by is not asked. */
@@ -1184,7 +1372,7 @@ test('records a withdrawal without a fee', async ({ page, request }) => {
   expect(answer.status()).toBe(201)
   const body = answer.request().postDataJSON() as { movements: SentMovement[] }
   expect(body.movements).toHaveLength(1)
-  await expect(statusLine(page)).toHaveText(
+  await expect(announced(page)).toHaveText(
     "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, Sat 10 Oct 2026",
   )
 })
@@ -1198,7 +1386,7 @@ test('records a fee on money out to a counterparty', async ({ page, request }) =
   await fee(page).fill('1.00')
   await submit(page)
 
-  await expect(statusLine(page)).toHaveText(
+  await expect(announced(page)).toHaveText(
     'Recorded EUR 54.20 to Corner Grocer from Joint current account, fee EUR 1.00 to Example Bank, Wed 14 Oct 2026',
   )
 })
@@ -1331,7 +1519,7 @@ test('resets To and the fee after a save', async ({ page, request }) => {
 
   await enterWithdrawal(page)
   await submit(page)
-  await expect(statusLine(page)).toHaveText(withdrawalStatus)
+  await expect(announced(page)).toHaveText(withdrawalStatus)
 
   await expect(moneyOut(page)).not.toBeChecked()
   await moneyOut(page).check()
