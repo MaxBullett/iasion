@@ -81,3 +81,4 @@ supersedes the old one and update the old one's status.
 | [0071](0071-recording-a-transfer.md) | A transfer names two accounts and an optional fee, charged on the account it comes from | Superseded by ADR-0072 |
 | [0072](0072-recording-movements.md) | A transaction is recorded as movements, each from an account or a counterparty to another, making two flows | Accepted |
 | [0073](0073-recording-choice-first.md) | The flow form shows what is recorded first, and its fields once chosen | Accepted |
+| [0074](0074-recent-entries.md) | A form shows what it saved as a recent entry, and its button the request | Proposed |
