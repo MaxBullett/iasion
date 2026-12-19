@@ -44,6 +44,11 @@ async function open(page: Page) {
   await expect(flowForm(page)).toBeVisible()
 }
 
+/** Shows money in's fields: before a choice there are none (ADR-0073). */
+async function chooseMoneyIn(page: Page) {
+  await flowForm(page).getByRole('radio', { name: 'Money in' }).check()
+}
+
 /** Where each control's label sits in the page, measured at one moment. */
 async function labelTops(form: Locator, labels: string[]): Promise<number[]> {
   return form.evaluate((element, wanted) => {
@@ -71,12 +76,14 @@ async function steps(form: Locator, labels: string[]): Promise<number[]> {
 /**
  * ADR-0062, decisions 1 and 4: the date field is spaced like every other control. From
  * Account on: the toggle above it stacks its options at phone width, so the step from
- * it is taller by its control, not its spacing.
+ * it is taller by its control, not its spacing. The fields show once a kind is chosen
+ * (ADR-0073).
  */
 test('spaces the controls of the flow form evenly', async ({ page }) => {
   await open(page)
+  await chooseMoneyIn(page)
 
-  const between = await steps(flowForm(page), ['Account', 'Counterparty', 'When', 'Amount', 'Note'])
+  const between = await steps(flowForm(page), ['Account', 'From', 'When', 'Amount', 'Note'])
 
   expect(new Set(between).size, `steps ${between.join(', ')}`).toBe(1)
 })
@@ -98,9 +105,10 @@ test('spaces the controls of the account form evenly', async ({ page }) => {
 /** ADR-0062, decision 4: the same spacing in a dialog as on the page. */
 test('spaces the controls of a dialog as on the page', async ({ page }) => {
   await open(page)
-  const [onPage] = await steps(flowForm(page), ['Account', 'Counterparty'])
+  await chooseMoneyIn(page)
+  const [onPage] = await steps(flowForm(page), ['Account', 'From'])
 
-  await flowForm(page).getByRole('combobox', { name: 'Counterparty' }).click()
+  await flowForm(page).getByRole('combobox', { name: 'From' }).click()
   await page.getByRole('option', { name: 'New counterparty…' }).click()
   const dialog = page.getByRole('dialog', { name: 'New counterparty' })
   const [inDialog] = await steps(dialog, ['Name', 'Kind'])
@@ -112,10 +120,10 @@ test('spaces the controls of a dialog as on the page', async ({ page }) => {
 test('moves nothing below a field when a refusal appears at it', async ({ page }) => {
   await open(page)
   const form = flowForm(page)
+  // Money in, and nothing else chosen: refused at Account.
+  await chooseMoneyIn(page)
   const before = await labelTop(form, 'Note')
 
-  // Money in, and nothing else chosen: refused at Account.
-  await form.getByRole('radio', { name: 'Money in' }).check()
   await form.getByRole('button', { name: 'Record', exact: true }).click()
 
   await expect(form.getByText('Choose an account.')).toBeVisible()
@@ -136,6 +144,7 @@ async function spaceBelow(control: Locator, next: Locator): Promise<number> {
  */
 test('keeps the line under a control that says nothing', async ({ page }) => {
   await open(page)
+  await chooseMoneyIn(page)
   const form = flowForm(page)
 
   const underDate = await spaceBelow(

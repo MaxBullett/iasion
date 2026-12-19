@@ -260,7 +260,8 @@ test('records with Enter', async ({ page, request }) => {
 /**
  * ADR-0059, decisions 1, 2 and 4: the form stays, every field goes back to its
  * default (today, the account used last, the rest empty). ADR-0060, decision 4: nothing
- * is chosen after a save, and focus goes to the toggle.
+ * is chosen after a save, and focus goes to the toggle. ADR-0073, decision 3: the form
+ * folds back to the toggle, and the defaults show once a kind is chosen.
  */
 test('resets to its defaults after a save, ready for the next entry', async ({ page, request }) => {
   await trackJoint(request)
@@ -274,12 +275,16 @@ test('resets to its defaults after a save, ready for the next entry', async ({ p
   await expect(form(page)).toBeVisible()
   await expect(moneyIn(page)).not.toBeChecked()
   await expect(moneyOut(page)).not.toBeChecked()
+  await expect(moneyIn(page)).toBeFocused()
+  await expect(account(page)).toHaveCount(0)
+  await expect(amount(page)).toHaveCount(0)
+
+  await moneyIn(page).check()
   await expect(account(page)).toHaveValue(joint)
-  await expect(counterparty(page)).toHaveValue('')
+  await expect(from(page)).toHaveValue('')
   await expect(dateField(page)).toHaveValue(dateLabel(now))
   await expect(amount(page)).toHaveValue('')
   await expect(note(page)).toHaveValue('')
-  await expect(moneyIn(page)).toBeFocused()
 })
 
 /** ADR-0059, decision 3: the status line stays until the next save replaces it. */
@@ -310,14 +315,15 @@ async function placeInPage(button: ReturnType<typeof recordButton>) {
 }
 
 /**
- * docs/design/patterns.md, Entering data: nothing moves while entering. The status
- * line's room is reserved, so the save button stays where it was when it appears.
+ * docs/design/patterns.md, Entering data: the status line's room is reserved, so the
+ * save button does not move when it appears. After a save the form folds back to the
+ * toggle (ADR-0073, decision 3): the button sits where it does before a choice.
  */
 test('keeps the save button still as the status line appears', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
-  await enterSalary(page)
   const before = await placeInPage(recordButton(page))
+  await enterSalary(page)
 
   await submit(page)
   await expect(statusLine(page)).toHaveText(salaryStatus)
@@ -360,6 +366,7 @@ test('keeps everything entered when a save is refused', async ({ page, request }
 test('chooses no account before any flow is recorded', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
+  await moneyIn(page).check()
 
   await expect(account(page)).toHaveValue('')
   await expect(dateField(page)).toHaveValue(dateLabel(await today(request)))
@@ -373,6 +380,7 @@ test('remembers the account used last across a reload', async ({ page, request }
   await submit(page)
 
   await page.reload()
+  await moneyIn(page).check()
 
   await expect(account(page)).toHaveValue(joint)
   await expect(statusLine(page)).toHaveText('')
@@ -387,6 +395,7 @@ test('remembers the account used last across a reload', async ({ page, request }
 test('offers only the accounts with a starting point', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
+  await moneyIn(page).check()
 
   await account(page).click()
 
@@ -528,7 +537,8 @@ const groceriesStatus =
 
 /**
  * ADR-0060, decision 4; ADR-0072, decision 8: the toggle offers Money in and Money out,
- * nothing chosen at first. The fields both share are there from the start.
+ * nothing chosen at first. ADR-0073, decisions 1 and 2: before a choice the form shows
+ * only the toggle and Record; choosing shows that kind's fields under their own labels.
  */
 test('offers money in and money out, nothing chosen at first', async ({ page, request }) => {
   await trackJoint(request)
@@ -539,17 +549,29 @@ test('offers money in and money out, nothing chosen at first', async ({ page, re
   await expect(moneyOut(page)).toBeVisible()
   await expect(moneyIn(page)).not.toBeChecked()
   await expect(moneyOut(page)).not.toBeChecked()
-  await expect(account(page)).toBeVisible()
-  await expect(counterparty(page)).toBeVisible()
-  await expect(dateField(page)).toBeVisible()
-  await expect(amount(page)).toBeVisible()
+  await expect(recordButton(page)).toBeVisible()
+  for (const field of [
+    account(page),
+    counterparty(page),
+    dateField(page),
+    amount(page),
+    note(page),
+  ]) {
+    await expect(field).toHaveCount(0)
+  }
+
+  await moneyIn(page).check()
+  for (const field of [account(page), from(page), dateField(page), amount(page), note(page)]) {
+    await expect(field).toBeVisible()
+  }
+  await expect(counterparty(page)).toHaveCount(0)
 })
 
 /**
  * ADR-0072, decision 8: once chosen, each option says what it means, in the line kept
  * under the toggle (components.md, Toggle group); before a choice, nothing. Text of one
- * line moves nothing; Money out's may wrap on a phone, which grows the room after the
- * choice (ADR-0062, decision 3).
+ * line moves nothing when switching; Money out's may wrap on a phone, which grows the
+ * room after the choice (ADR-0062, decision 3).
  */
 test('says what money in and money out mean once chosen', async ({ page, request }) => {
   await trackJoint(request)
@@ -560,29 +582,33 @@ test('says what money in and money out mean once chosen', async ({ page, request
   )
   await expect(moneyInHint).toHaveCount(0)
   await expect(moneyOutHint).toHaveCount(0)
-  // From the toggle to the account field: scrolling the form into view moves both.
-  const below = async () =>
-    (await account(page).boundingBox())!.y - (await recording(page).boundingBox())!.y
-  const before = await below()
 
   await moneyIn(page).check()
   await expect(moneyInHint).toBeVisible()
   await expect(recording(page)).toHaveAccessibleDescription('Arriving from a counterparty.')
-  // The help text sits in the line kept under the toggle: nothing below it moves.
-  expect(await below()).toBeCloseTo(before, 0)
+  // From the toggle to the account field: scrolling the form into view moves both.
+  const below = async () =>
+    (await account(page).boundingBox())!.y - (await recording(page).boundingBox())!.y
+  const underMoneyIn = await below()
+  const oneLine = (await moneyInHint.boundingBox())!.height
 
   await moneyOut(page).check()
   await expect(moneyOutHint).toBeVisible()
   await expect(moneyInHint).toHaveCount(0)
+  // The help text sits in the line kept under the toggle: switching moves nothing,
+  // unless Money out's wraps, as on a phone.
+  if ((await moneyOutHint.boundingBox())!.height <= oneLine + 1) {
+    expect(await below()).toBeCloseTo(underMoneyIn, 0)
+  }
 })
 
-/** ADR-0060, decision 4: nothing is recorded until a choice is made; said at the toggle. */
+/**
+ * ADR-0060, decision 4: nothing is recorded until a choice is made; said at the toggle.
+ * ADR-0073, decision 1: Record is there before a choice.
+ */
 test('asks what is recorded before sending', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
-  await choose(page, account(page), joint)
-  await choose(page, counterparty(page), 'Corner Grocer')
-  await amount(page).fill('54.20')
   let sent = false
   page.on('request', (request) => {
     if (request.url().endsWith('/api/transactions')) sent = true
@@ -762,6 +788,7 @@ test('records money in over a period', async ({ page, request }) => {
 test('says that the date field takes a period', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
+  await moneyIn(page).check()
 
   await expect(form(page).getByText(periodHint)).toBeVisible()
 })
