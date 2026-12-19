@@ -246,6 +246,7 @@ void directory.load()
         :label="otherLabel"
         :options="otherOptions"
         create-label="New counterparty…"
+        create-group="Counterparties"
         :message="fieldMessage('other')"
         @create="createCounterparty"
       />

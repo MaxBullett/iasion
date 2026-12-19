@@ -320,7 +320,10 @@ Use:
 - Options of more than one kind in groups, each under a heading in `ink-2` at label
   size, with a line between groups: money out's To lists "Counterparties", then "Your
   accounts" (ADR-0072). Groups keep the order given; typing filters within them, and a
-  group with no match is left out.
+  group with no match is left out. The create option then ends the group of what it
+  creates ("New counterparty…" after the counterparties, before the accounts), so a long
+  list never buries it; that group stays, with only it, when nothing in it matches. The
+  arrow keys follow the order shown.
 
 Provide:
 
