@@ -39,8 +39,10 @@ Read `goal-and-requirements.md`, `docs/primitives.md`, `docs/glossary.md` and
    a glossary entry in the same change.
 4. **Specs change with code.** When you change a boundary, contract, invariant or decision,
    update the corresponding spec in the same change.
-5. **Decisions go in ADRs.** Any decision that constrains future work gets an ADR.
-   Accepted ADRs are never edited; they are superseded by new ones.
+5. **Decisions go in ADRs.** Any decision that constrains future work gets an ADR. An
+   ADR is `proposed` while it is worked on and may be edited until then; it is
+   accepted when it merges to `main`. Accepted ADRs are never edited; they are
+   superseded by new ones.
 6. **Never commit personal data or secrets.** See "Personal data and secrets" below. This
    rule has no exceptions and overrides convenience.
 7. **Traceability.** Stories have IDs (`S-###`), activities (`A#`) and tasks (`A#.#`) too. Specs reference
@@ -121,10 +123,13 @@ Do not claim a change passed these checks unless they ran.
 - Pull requests are squash-merged by default. The squash commit on `main` follows the
   message format below and is the record that history readers rely on.
 - `main` requires signed commits, and GitHub cannot sign the commits a rebase merge
-  writes, so squash-merging is the only way in. A decision that should keep a commit of
-  its own on `main` (e.g. an ADR) gets a pull request of its own. Several such pull
-  requests can be stacked, each based on the one before; once one is merged and its
-  branch deleted, GitHub bases the next on `main`.
+  writes, so squash-merging is the only way in.
+- An ADR that a story needs goes on the story's branch and lands with the story, in
+  its squash commit (Workflow per story). A decision no story carries, such as a tool
+  or an infrastructure choice, gets a pull request of its own.
+- Avoid stacking branches. Where one has to build on another that is not merged yet,
+  bring it up to date by merging `main` into it, not by rebasing: no pushed history is
+  rewritten, and the squash merge leaves the merge commit off `main`.
 
 ### Commits on a branch
 
@@ -167,14 +172,18 @@ Refs: <IDs>
    Create the story branch. A question the specs do not answer is resolved in that
    branch: an open question, and an ADR if needed (rule 1). A closed event storming is
    not reopened.
+   The ADR stays `proposed` while the story is built: what building and testing teach
+   goes into it, not into a new ADR. Its status turns `accepted`, with "Refined by" and
+   "Superseded" lines on the ADRs it changes, in the branch's last commit before the
+   merge.
 2. Write tests from the acceptance criteria first. Commit them. Stop for human review of
    the tests.
 3. Implement until tests pass, committing each green step. Do not change tests to make
    them pass without review.
 4. Update specs and glossary if anything changed, in the same branch.
-5. Open a pull request titled like the final squash commit, listing the story ID and the
-   acceptance criteria covered, with a How to test section that walks through them in
-   the dev environment.
+5. Open a pull request titled like the final squash commit, listing the story ID, the
+   acceptance criteria covered and the ADRs it accepts, with a How to test section that
+   walks through them in the dev environment. Merging it accepts those ADRs.
 
 ## Testing expectations
 
