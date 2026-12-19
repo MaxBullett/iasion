@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Recent entries (docs/design/components.md, Recent entries; ADR-0074): what a form
 // saved, latest first, read from the API so it survives a reload and shows where work
-// stopped. Three rows at first; "Show more" fetches the next ten. While the list loads,
+// stopped. Each row shows which way the money went by an icon and a signed amount,
+// never by colour. Three rows at first; "Show more" fetches the next ten. While the list loads,
 // its heading and three skeleton rows stand in, and three while more load; when it
 // cannot be read, an error box with "Try again". Not shown while empty. A row a save
 // adds flashes once: its `surface-3` fill fades out over about 1.5 seconds, or under
@@ -11,6 +12,13 @@ import { computed, ref, watch } from 'vue'
 import UiButton from './UiButton.vue'
 import UiErrorBox from './UiErrorBox.vue'
 import type { RecentEntry } from './recentEntries'
+
+/** What the direction icon says to screen readers (ADR-0074, decision 2). */
+const directionNames: Record<RecentEntry['direction'], string> = {
+  in: 'Money in',
+  out: 'Money out',
+  transfer: 'Transfer',
+}
 
 const props = defineProps<{
   id: string
@@ -67,16 +75,32 @@ watch(
         class="row"
         :class="{ marked: entry.id === marked }"
       >
+        <svg
+          role="img"
+          :aria-label="directionNames[entry.direction]"
+          class="direction"
+          viewBox="0 0 14 14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path v-if="entry.direction === 'in'" d="M10.5 3.5l-7 7M3.5 5v5.5H9" />
+          <path v-else-if="entry.direction === 'out'" d="M3.5 10.5l7-7M5 3.5h5.5V9" />
+          <path v-else d="M2.5 5h9M9 2.5L11.5 5 9 7.5M11.5 9h-9M5 6.5L2.5 9 5 11.5" />
+        </svg>
         <span class="what">
           <span class="title">{{ entry.title }}</span>
           <span class="detail">{{ entry.detail }}</span>
           <span v-if="entry.note" class="note">{{ entry.note }}</span>
         </span>
         <span class="amount">
-          {{ entry.amount }} <span class="unit">{{ entry.unit }}</span>
+          <span class="figure">{{ entry.amount }}</span> <span class="unit">{{ entry.unit }}</span>
         </span>
       </li>
       <li v-for="n in skeletons" :key="`skeleton-${n}`" class="row skeleton" aria-hidden="true">
+        <span class="bar direction-bar" />
         <span class="what">
           <span class="bar title-bar" />
           <span class="bar detail-bar" />
@@ -164,6 +188,14 @@ watch(
   }
 }
 
+/* Which way the money went, in ink-3: never told by colour (ADR-0074, decision 2). */
+.direction {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  color: var(--ink-3);
+}
+
 .what {
   display: flex;
   flex: 1;
@@ -211,6 +243,12 @@ watch(
   display: block;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
+}
+
+.direction-bar {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
 }
 
 .title-bar {

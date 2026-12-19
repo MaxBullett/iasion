@@ -431,14 +431,21 @@ export function recentEntry(transaction: Transaction): RecentEntry {
         ? (flow.account.party.name ?? '')
         : ''
   const [from, to, , charged] = transaction.flows
-  const kind = from?.account.kind === 'registered' ? 'Money out' : 'Money in'
+  // The direction of the first movement, for the household (ADR-0012): from a
+  // counterparty is in, between household accounts a transfer, otherwise out.
+  const household = (flow: Flow | undefined) => flow?.account.kind === 'registered'
+  const direction = !household(from) ? 'in' : household(to) ? 'transfer' : 'out'
+  const sign = { in: '+', out: '−', transfer: '' }[direction]
+  const moved = amountText((to?.amount.amount ?? '0').replace(/^-/, ''))
+  const kind = direction === 'transfer' ? ' · Transfer' : ''
   const fee = charged ? ` · fee ${amountText(charged.amount.amount)} to ${name(charged)}` : ''
   return {
     id: transaction.id,
     title: `${name(from)} → ${name(to)}`,
-    detail: `${when} · ${kind}${fee}`,
+    detail: `${when}${kind}${fee}`,
     note: transaction.note,
-    amount: amountText(to?.amount.amount ?? '0'),
+    direction,
+    amount: `${sign}${moved}`,
     unit: to?.amount.unit ?? 'EUR',
   }
 }
