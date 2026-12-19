@@ -317,12 +317,17 @@ Use:
   "New institution…") in a Dialog that starts with what was typed.
 - The list opens on a click, on typing or on the down arrow, below the field, at most
   16rem tall; the active option is on `surface-2`.
+- Options of more than one kind in groups, each under a heading in `ink-2` at label
+  size, with a line between groups: money out's To lists "Counterparties", then "Your
+  accounts" (ADR-0072). Groups keep the order given; typing filters within them, and a
+  group with no match is left out.
 
 Provide:
 
 - The WAI-ARIA combobox pattern: an input with `role="combobox"`, labelled by the
   visible label, with `aria-expanded`, `aria-controls` and `aria-activedescendant`;
-  a `role="listbox"` of `role="option"` items. Focus stays in the input: the arrow
+  a `role="listbox"` of `role="option"` items, grouped in `role="group"` lists
+  labelled by their heading where there are groups. Focus stays in the input: the arrow
   keys move the active option, Enter picks it, Escape closes the list, Backspace in an
   empty field removes the last chip.
 - Buttons named after what they do to which value ("Remove Alex", "Clear

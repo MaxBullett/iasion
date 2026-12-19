@@ -5,14 +5,16 @@
 // value in the field, with a button to clear it. The last option can create a new
 // value, handed what was typed. The WAI-ARIA combobox pattern with a listbox popup:
 // focus stays in the field, arrow keys move the active option, Enter picks it, Escape
-// closes the list, Backspace in an empty field removes the last chip. Like a field, its
+// closes the list, Backspace in an empty field removes the last chip. Options of more
+// than one kind sit in groups under a heading each, in the order given. Like a field, its
 // label sits above and at most one message below (docs/design/patterns.md, Validation),
 // in a line kept for it (ADR-0062).
 import { computed, ref, watch } from 'vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
 
-type Option = { value: string; label: string }
+/** `group` heads the options of one kind; options of a group are given together. */
+type Option = { value: string; label: string; group?: string }
 
 const props = defineProps<{
   id: string
@@ -74,6 +76,23 @@ const shown = computed(() => {
       option.label.toLocaleLowerCase().includes(query),
   )
 })
+
+/**
+ * The shown options in their groups, each with its index among the shown, or `null`
+ * when no option has a group.
+ */
+const groups = computed(() => {
+  if (!shown.value.some((option) => option.group)) return null
+  const result: { name: string; options: { option: Option; index: number }[] }[] = []
+  shown.value.forEach((option, index) => {
+    const name = option.group ?? ''
+    const last = result.at(-1)
+    if (last?.name === name) last.options.push({ option, index })
+    else result.push({ name, options: [{ option, index }] })
+  })
+  return result
+})
+const groupId = (index: number) => `${props.id}-group-${index}`
 
 /** The shown options and the create option, if any. */
 const count = computed(() => shown.value.length + (props.createLabel ? 1 : 0))
@@ -242,9 +261,30 @@ function onKeydown(event: KeyboardEvent) {
       <ul v-if="open" :id="listId" class="list" role="listbox" :aria-labelledby="labelId">
         <!-- Options take no focus: it stays in the field, which names the active option
              with aria-activedescendant and handles the keys (WAI-ARIA combobox pattern). -->
+        <template v-if="groups">
+          <li v-for="(group, at) in groups" :key="group.name" class="group" role="presentation">
+            <span :id="groupId(at)" class="group-label">{{ group.name }}</span>
+            <ul class="group-options" role="group" :aria-labelledby="groupId(at)">
+              <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -->
+              <li
+                v-for="{ option, index } in group.options"
+                :id="optionId(index)"
+                :key="option.value"
+                class="option"
+                :class="{ active: index === active }"
+                role="option"
+                :aria-selected="index === active"
+                @mousedown.prevent
+                @click="pick(index)"
+              >
+                {{ option.label }}
+              </li>
+            </ul>
+          </li>
+        </template>
         <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -->
         <li
-          v-for="(option, index) in shown"
+          v-for="(option, index) in groups ? [] : shown"
           :id="optionId(index)"
           :key="option.value"
           class="option"
@@ -423,7 +463,29 @@ function onKeydown(event: KeyboardEvent) {
   font-weight: var(--body-strong-weight);
 }
 
-.option:not(.create) + .create {
+.group-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A heading in ink-2 at label size, as help text is (components.md, Combobox). */
+.group-label {
+  display: block;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
+}
+
+.group + .group {
+  margin-block-start: var(--space-1);
+  border-block-start: 1px solid var(--line);
+}
+
+.option:not(.create) + .create,
+.group + .create {
   margin-block-start: var(--space-1);
   border-block-start: 1px solid var(--line);
   border-start-start-radius: 0;

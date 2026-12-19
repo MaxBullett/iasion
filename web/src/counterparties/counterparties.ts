@@ -25,6 +25,22 @@ export function kindLabel(kind: CounterpartyKindName): string {
   return labels[kind]
 }
 
+const hints: Record<CounterpartyKindName, string> = {
+  natural_person: 'A person, such as a friend or a landlord.',
+  legal_entity: 'A company or association that is not a bank, such as a shop or an employer.',
+  institution: 'A bank or other provider that holds accounts or handles payments.',
+  public_body: 'A government office or authority, such as the tax office.',
+  aggregate: 'Stands in for many small counterparties, such as grocery merchants.',
+}
+
+/**
+ * What the chosen kind means, under the toggle (ADR-0072, decision 11). A bank is also a
+ * legal entity, so Legal entity says where the line is. Nothing before a choice.
+ */
+export function kindHint(kind: CounterpartyKindName | null): string | null {
+  return kind === null ? null : hints[kind]
+}
+
 export type CounterpartiesResult =
   | { kind: 'loaded'; counterparties: CounterpartyRow[] }
   | { kind: 'refused'; status: number; title: string }

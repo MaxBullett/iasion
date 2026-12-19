@@ -14,6 +14,7 @@ import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import {
   counterpartyKinds,
+  kindHint,
   kindLabel,
   registerCounterparty,
   type CounterpartyRow,
@@ -136,6 +137,7 @@ function cancel() {
       v-model="chosenKind"
       label="Kind"
       :options="kindOptions"
+      :hint="kindHint(chosenKind)"
       :message="kindMessage"
       @update:model-value="changed"
     />

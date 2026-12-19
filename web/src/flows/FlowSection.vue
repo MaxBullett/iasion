@@ -1,18 +1,18 @@
 <script setup lang="ts">
-// Recording a flow (S-005 to S-007): one form for what the flow form records, chosen
-// with the "Recording" toggle at its top: money in, money out or a transfer (ADR-0060).
-// The fields of money in and out are there from the start, so nothing moves when one of
-// them is chosen; the counterparty is "From" for money in and "To" for money out. A
-// transfer relabels the account "From", puts an account "To" in the counterparty's
-// place and adds a fee, with "Charged by" once a fee is entered, prefilled with From's
-// institution (ADR-0071, decision 8). "When" takes a
-// date or a period (ADR-0064). In a section of its own on the page until the app shell
-// exists (OQ-049); the form does not depend on where it sits. It offers the accounts
-// with a starting point and every counterparty, with a way to register a new one in a
-// dialog. After a save the form stays: every field goes back to its default (nothing
-// chosen, today, the account used last, the rest empty), focus goes to the toggle, and
-// the status line says what was saved until the next save (ADR-0059, ADR-0060). A failed save clears nothing. A refusal shows at the field it is about, a
-// failure of the whole request above the button.
+// Recording a flow (S-005 to S-007): one form, chosen with the "Recording" toggle at its
+// top, Money in or Money out, each with help text once chosen (ADR-0060, ADR-0072).
+// Money in comes from a counterparty, "From"; money out goes to "To", a counterparty or
+// another of the household's accounts, in two groups. A move between the household's
+// accounts is money out. Money out asks for a fee, with "Charged by" once a fee is
+// entered: institutions only, prefilled with the account's institution (ADR-0072,
+// decisions 9 and 10). "When" takes a date or a period (ADR-0064). In a section of its
+// own on the page until the app shell exists (OQ-049); the form does not depend on where
+// it sits. It offers the accounts with a starting point and every counterparty, with a
+// way to register a new one in a dialog. After a save the form stays: every field goes
+// back to its default (nothing chosen, today, the account used last, the rest empty),
+// focus goes to the toggle, and the status line says what was saved until the next
+// save (ADR-0059, ADR-0060). A failed save clears nothing. A refusal shows at the field
+// it is about, a failure of the whole request above the button.
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
 import type { ApiClient } from '../api/client'
@@ -28,12 +28,19 @@ import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiStatusLine from '../ui/UiStatusLine.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import {
-  chargedBy,
+  chargedByOptions,
+  endpointOf,
+  endpointValue,
+  fromOptions,
   initialEntry,
+  kindHint,
+  prefilledChargedBy,
   recordFlow,
   rememberAccount,
   rememberedAccount,
   statusText,
+  switchKind,
+  toOptions,
   trackedAccounts,
   type FlowField,
   type FlowKind,
@@ -57,12 +64,11 @@ const kind = ref<FlowKind | null>(null)
 const kindOptions = [
   { value: 'money_in', label: 'Money in' },
   { value: 'money_out', label: 'Money out' },
-  { value: 'transfer', label: 'Transfer' },
 ] as const
-const transfer = computed(() => kind.value === 'transfer')
-/** "Charged by" is asked once a fee is entered (ADR-0071, decision 8). */
-const feeEntered = computed(() => transfer.value && entry.fee.trim() !== '')
-const counterpartyLabel = computed(() => {
+const moneyOut = computed(() => kind.value === 'money_out')
+/** "Charged by" is asked once a fee is entered (ADR-0072, decision 9). */
+const feeEntered = computed(() => moneyOut.value && entry.fee.trim() !== '')
+const otherLabel = computed(() => {
   switch (kind.value) {
     case 'money_in':
       return 'From'
@@ -77,19 +83,30 @@ const status = ref<string | null>(null)
 const busy = ref(false)
 const newName = ref('')
 const counterpartyDialog = ref<InstanceType<typeof UiDialog> | null>(null)
-/** The field a counterparty registered in the dialog goes to. */
-const registeringFor = ref<'counterparty' | 'feeCounterparty'>('counterparty')
+const institutionDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 
 const accountOptions = computed(() =>
   tracked.value.map((account) => ({ value: account.id, label: account.name })),
 )
 
-const counterpartyOptions = computed(() =>
-  (directory.counterparties.value ?? []).map((counterparty) => ({
-    value: counterparty.id,
-    label: counterparty.name,
-  })),
+const counterparties = computed(() => directory.counterparties.value ?? [])
+
+/** From for money in and before a choice; To, with the accounts, for money out. */
+const otherOptions = computed(() =>
+  moneyOut.value
+    ? toOptions(counterparties.value, tracked.value)
+    : fromOptions(counterparties.value),
 )
+
+/** The other side as the combobox holds it. */
+const other = computed<string | null>({
+  get: () => endpointValue(entry.other),
+  set: (value) => {
+    entry.other = endpointOf(value)
+  },
+})
+
+const institutionOptions = computed(() => chargedByOptions(counterparties.value))
 
 function fieldMessage(field: FlowField): FieldMessage | null {
   const current = message.value
@@ -113,13 +130,19 @@ watch(
   { immediate: true },
 )
 
+// What both kinds share is kept when the choice changes, but not an account as money
+// in's From (ADR-0060, decision 2).
+watch(kind, (chosen) => {
+  if (chosen) Object.assign(entry, switchKind({ ...entry }, chosen))
+})
+
 async function submit() {
   if (kind.value === null) {
     message.value = { field: 'kind', text: 'Choose what you are recording.' }
     return
   }
   busy.value = true
-  const result = await recordFlow(props.client, kind.value, entry, props.today)
+  const result = await recordFlow(props.client, kind.value, { ...entry }, props.today)
   busy.value = false
   switch (result.kind) {
     case 'recorded':
@@ -144,34 +167,40 @@ async function submit() {
   }
 }
 
-function createCounterparty(
-  text: string,
-  field: HTMLElement,
-  into: 'counterparty' | 'feeCounterparty' = 'counterparty',
-) {
+function createCounterparty(text: string, field: HTMLElement) {
   newName.value = text
-  registeringFor.value = into
   void counterpartyDialog.value?.show(field)
+}
+
+function createInstitution(text: string, field: HTMLElement) {
+  newName.value = text
+  void institutionDialog.value?.show(field)
 }
 
 function counterpartyRegistered(counterparty: CounterpartyRow) {
   directory.counterpartyRegistered(counterparty)
-  entry[registeringFor.value] = counterparty.id
+  entry.other = { counterparty: counterparty.id }
   counterpartyDialog.value?.close()
 }
 
-// "Charged by" starts with From's institution when it appears, and follows From while
-// it still holds what was prefilled (ADR-0071, decision 8).
+function institutionRegistered(institution: CounterpartyRow) {
+  directory.counterpartyRegistered(institution)
+  entry.chargedBy = institution.id
+  institutionDialog.value?.close()
+}
+
+// "Charged by" starts with the account's institution when it appears, and follows the
+// account while it still holds what was prefilled (ADR-0072, decision 9).
 let prefilled: string | null = null
 watch([feeEntered, () => entry.account], ([entered]) => {
   if (!entered) {
-    entry.feeCounterparty = null
+    entry.chargedBy = null
     prefilled = null
     return
   }
-  if (entry.feeCounterparty === null || entry.feeCounterparty === prefilled) {
-    prefilled = chargedBy(entry.account, tracked.value)
-    entry.feeCounterparty = prefilled
+  if (entry.chargedBy === null || entry.chargedBy === prefilled) {
+    prefilled = prefilledChargedBy(entry.account, tracked.value)
+    entry.chargedBy = prefilled
   }
 })
 
@@ -201,31 +230,23 @@ void directory.load()
         v-model="kind"
         label="Recording"
         :options="kindOptions"
+        :hint="kindHint(kind)"
         :message="fieldMessage('kind')"
       />
       <UiCombobox
         id="record-flow-account"
         v-model="entry.account"
-        :label="transfer ? 'From' : 'Account'"
+        label="Account"
         :options="accountOptions"
         :message="fieldMessage('account')"
       />
       <UiCombobox
-        v-if="transfer"
-        id="record-flow-to"
-        v-model="entry.to"
-        label="To"
-        :options="accountOptions"
-        :message="fieldMessage('to')"
-      />
-      <UiCombobox
-        v-else
         id="record-flow-from"
-        v-model="entry.counterparty"
-        :label="counterpartyLabel"
-        :options="counterpartyOptions"
+        v-model="other"
+        :label="otherLabel"
+        :options="otherOptions"
         create-label="New counterparty…"
-        :message="fieldMessage('counterparty')"
+        :message="fieldMessage('other')"
         @create="createCounterparty"
       />
       <UiDateField
@@ -246,7 +267,7 @@ void directory.load()
         suffix="EUR"
         :message="fieldMessage('amount')"
       />
-      <template v-if="transfer">
+      <template v-if="moneyOut">
         <UiField
           id="record-flow-fee"
           v-model="entry.fee"
@@ -260,14 +281,12 @@ void directory.load()
         <UiCombobox
           v-if="feeEntered"
           id="record-flow-charged-by"
-          v-model="entry.feeCounterparty"
+          v-model="entry.chargedBy"
           label="Charged by"
-          :options="counterpartyOptions"
-          create-label="New counterparty…"
-          :message="fieldMessage('feeCounterparty')"
-          @create="
-            (text: string, field: HTMLElement) => createCounterparty(text, field, 'feeCounterparty')
-          "
+          :options="institutionOptions"
+          create-label="New institution…"
+          :message="fieldMessage('chargedBy')"
+          @create="createInstitution"
         />
       </template>
       <UiField
@@ -293,6 +312,20 @@ void directory.load()
           cancellable
           @registered="counterpartyRegistered"
           @cancel="counterpartyDialog?.close()"
+        />
+      </template>
+    </UiDialog>
+    <UiDialog id="new-fee-institution" ref="institutionDialog" title="New institution">
+      <template #default="{ titleId }">
+        <CounterpartyForm
+          id="new-fee-institution-form"
+          :client="client"
+          :labelledby="titleId"
+          :initial-name="newName"
+          kind="institution"
+          cancellable
+          @registered="institutionRegistered"
+          @cancel="institutionDialog?.close()"
         />
       </template>
     </UiDialog>

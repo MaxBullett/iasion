@@ -6,7 +6,7 @@
 // device: it is a preference, not a fact.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
-import { createApiClient, type Problem } from '../api/client'
+import { createApiClient, type CounterpartyKindName, type Problem } from '../api/client'
 import type { AccountRow } from '../accounts/accounts'
 import {
   exampleBank,
@@ -78,7 +78,7 @@ const accountRows: AccountRow[] = [
 
 /** The counterparties as the form lists them: ACME GmbH, Grocery merchants, Example Bank. */
 const counterpartyRows: CounterpartyRow[] = [...householdCounterparties, exampleBank].map(
-  ({ id, name, party_kind }) => ({ id, name, kind: party_kind }),
+  ({ id, name, party_kind }) => ({ id, name, kind: party_kind as CounterpartyKindName }),
 )
 
 /** S-005's salary as entered: EUR 3,800.00 from ACME GmbH into the joint account. */

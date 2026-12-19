@@ -547,7 +547,9 @@ test('offers money in and money out, nothing chosen at first', async ({ page, re
 
 /**
  * ADR-0072, decision 8: once chosen, each option says what it means, in the line kept
- * under the toggle (components.md, Toggle group); before a choice, nothing.
+ * under the toggle (components.md, Toggle group); before a choice, nothing. Text of one
+ * line moves nothing; Money out's may wrap on a phone, which grows the room after the
+ * choice (ADR-0062, decision 3).
  */
 test('says what money in and money out mean once chosen', async ({ page, request }) => {
   await trackJoint(request)
@@ -558,17 +560,20 @@ test('says what money in and money out mean once chosen', async ({ page, request
   )
   await expect(moneyInHint).toHaveCount(0)
   await expect(moneyOutHint).toHaveCount(0)
-  const accountTop = (await account(page).boundingBox())!.y
+  // From the toggle to the account field: scrolling the form into view moves both.
+  const below = async () =>
+    (await account(page).boundingBox())!.y - (await recording(page).boundingBox())!.y
+  const before = await below()
 
   await moneyIn(page).check()
   await expect(moneyInHint).toBeVisible()
   await expect(recording(page)).toHaveAccessibleDescription('Arriving from a counterparty.')
+  // The help text sits in the line kept under the toggle: nothing below it moves.
+  expect(await below()).toBeCloseTo(before, 0)
 
   await moneyOut(page).check()
   await expect(moneyOutHint).toBeVisible()
   await expect(moneyInHint).toHaveCount(0)
-  // The help text sits in the line kept under the toggle: nothing below it moves.
-  expect((await account(page).boundingBox())!.y).toBe(accountTop)
 })
 
 /** ADR-0060, decision 4: nothing is recorded until a choice is made; said at the toggle. */
