@@ -1039,16 +1039,58 @@ test('offers counterparties and accounts as To, and asks money out for a fee', a
   await expect(fee(page)).toHaveValue('')
   await expect(chargedBy(page)).toHaveCount(0)
   await to(page).click()
+  // "New counterparty…" ends the group of what it creates, before the accounts.
   await expect(group(page, 'Counterparties').getByRole('option')).toHaveText([
     'ACME GmbH',
     'Example Bank',
     'Corner Grocer',
+    'New counterparty…',
   ])
   await expect(group(page, 'Your accounts').getByRole('option')).toHaveText([joint, wallet])
+  await expect(options(page)).toHaveText([
+    'ACME GmbH',
+    'Example Bank',
+    'Corner Grocer',
+    'New counterparty…',
+    joint,
+    wallet,
+  ])
   await page.keyboard.press('Escape')
 
   await fee(page).fill('2.00')
   await expect(chargedBy(page)).toBeVisible()
+})
+
+/**
+ * components.md, Combobox: the arrow keys follow the order shown, so "New
+ * counterparty…" comes after the last counterparty. With no counterparty matching what
+ * was typed, the group keeps only the option that creates one, named with it.
+ */
+test('keeps creating a counterparty in its group, by keyboard and when nothing matches', async ({
+  page,
+  request,
+}) => {
+  await trackJoint(request)
+  await trackWallet(request)
+  await page.goto('/')
+  await moneyOut(page).check()
+
+  await to(page).click()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('option', { name: 'New counterparty…' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await page.keyboard.press('Escape')
+
+  await to(page).fill('Tax office')
+  await expect(group(page, 'Counterparties').getByRole('option')).toHaveText(['New counterparty…'])
+  await expect(group(page, 'Your accounts')).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(
+    page.getByRole('dialog', { name: 'New counterparty' }).getByRole('textbox', { name: 'Name' }),
+  ).toHaveValue('Tax office')
 })
 
 /**
