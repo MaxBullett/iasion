@@ -223,6 +223,8 @@ Each style is a group of tokens: `--<style>-size`, `--<style>-line`,
 ## Motion
 
 - 120ms ease for hover and press; up to 240ms for a figure opening into its detail.
+- A recent entry's fill fades out over about 1.5 seconds, once, to show which row is
+  new (ADR-0074).
 - No motion for its own sake: no bouncing, no confetti, no animated counters.
 - Under `prefers-reduced-motion: reduce`, nothing moves; skeletons stop pulsing. The
   reset layer enforces it.

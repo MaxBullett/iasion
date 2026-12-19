@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-19
 - Related: ADR-0059, ADR-0060, ADR-0062, ADR-0072
+- Superseded in part by: ADR-0074 (decisions 1 and 3, where they name the Status line)
 
 ## Context
 
