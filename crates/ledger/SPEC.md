@@ -66,36 +66,45 @@ a name that exists, so that confirming the warning never ends in an error that c
 have been fixed first. A new account needs no lock of its own: nobody else knows its ID
 until the transaction commits.
 
-Money in (S-005) and money out (S-006) are recorded from what the flow form records,
-never from flows the client sends (ADR-0060, ADR-0061, ADR-0065): this context builds
-the two flows, for money in the amount on the registered account and its opposite on
-the counterparty's implicit account (`money_in_flows`), for money out the other way
-round (`money_out_flows`, ADR-0013), in that order, which their UUIDv7 IDs keep. It is recorded
-under the account's lock (ADR-0051), with the checks in this order: the amount (whole
-cents, below 10^18, then more than zero and without a sign, `check_amount`, ADR-0030,
-ADR-0060), the account (a current registered account, not an implicit one), the
-counterparty (a current party outside the boundary that is not a system party), and
-the valid time (`check_valid_time`: an interval does not end before it starts, the
-account has an opening balance, the date or the interval's first day is after it, and
-the date or the interval's last day is not after today in the household's time zone,
-ADR-0014, ADR-0015, ADR-0030, ADR-0065). An interval of one day is recorded as that date
-(ADR-0065, decision 4). The
-transaction and its flows are first versions with one recorded time and the acting
-member (ADR-0028, ADR-0033, decision 10). Writing an opening balance's transaction and
-recording one share the same storage.
+A transaction (S-005 to S-007) is recorded as a date or an interval, a list of
+movements and an optional note, never from flows the client sends (ADR-0060, ADR-0061,
+ADR-0065, ADR-0072). Each movement goes from a side to another, each side a registered
+account or a counterparty standing for its implicit account, with an amount without a
+sign. This context builds exactly two flows per movement, its amount negated on `from`
+and the amount on `to`, in the order of the movements (`movement_flows`), which their
+UUIDv7 IDs keep. Nothing is merged: two movements to one account stay two flows, each
+of which can carry its own purpose (S-010). Money in is one movement from a
+counterparty into an account, money out one from an account to a counterparty or to
+another account, and a fee a movement of its own from the same account to whoever
+charged it (ADR-0072, decision 9).
 
-A transfer (S-007) is recorded the same way from the account it comes from, the account
-it goes to, the amount that arrives and an optional fee with the counterparty that
-charges it (ADR-0071): this context builds the amount and the fee, negated, on `from`,
-the amount on `to` and the fee on the counterparty's implicit account, in that order
-(`transfer_flows`). It is recorded under the locks of both accounts, taken in the order
-of their lock keys so that two transfers never wait for each other in a circle
-(`lock_accounts`, ADR-0051). The checks run in this order: the amount, the fee's amount
-(the amount's rules, said of the fee), `from`, `to` (each a current registered account,
-not an implicit one), that they differ (`same-account`), the fee's counterparty (as
-money out's), and the valid time against `from`'s opening balance, then `to`'s. A fee
-shares the transaction's valid time, a date or an interval (ADR-0071, decision 4). Every
-error about an account names it (ADR-0071, decision 7).
+The checks run in this order (ADR-0072):
+
+1. The shape of the request: at least one movement; every movement's amount, in order
+   (whole cents, below 10^18, then more than zero and without a sign, `check_amount`,
+   ADR-0030, ADR-0060); a registered account among the sides
+   (`no-household-account`, decision 5); and each movement's sides differing, the same
+   account or the same counterparty on both being `same-account` (decision 4).
+2. What each movement names, movement by movement, `from` before `to`: an account is a
+   current registered account, not an implicit one; a counterparty is a current party
+   outside the boundary that is not a system party.
+3. The valid time, against every registered account named, in the order each is first
+   named (`check_valid_time`: an interval does not end before it starts, the account
+   has an opening balance, the date or the interval's first day is after it, and the
+   date or the interval's last day is not after today in the household's time zone,
+   ADR-0014, ADR-0015, ADR-0030, ADR-0065, decision 6). An account named twice is
+   reported where it is named first.
+
+Every error says where in the request it is: the movement, and its `from` or `to`, or
+its amount (decision 7). A movement between two counterparties is taken beside one on a
+household account, as a payslip's withheld tax will be. Every movement shares the
+transaction's valid time; an interval of one day is recorded as that date (ADR-0065,
+decision 4). The transaction is recorded under the locks of every registered account
+named, taken in the order of their lock keys so that two recordings never wait for
+each other in a circle (`lock_accounts`, ADR-0051). The transaction and its flows are
+first versions with one recorded time and the acting member (ADR-0028, ADR-0033,
+decision 10). Writing an opening balance's transaction and recording one share the same
+storage.
 
 A transaction's valid time is a date or, for an aggregate flow, an interval of dates
 whose ends both count (`ValidTime`, ADR-0009). It is stored as a closed interval of
@@ -123,7 +132,7 @@ out - opening balances. Minor units left over go to the largest remainders; ties
 broken by a key derived from the flow's ID and the member's, deterministic but not a
 fixed order of members (ADR-0019, decision 4). A transaction without a flow on a
 household account moves nothing for any member. S-013 shows these figures over a
-period; S-007 verifies them per transaction (ADR-0071, Consequences).
+period; until then S-007 verifies them per transaction.
 
 ## Implements
 

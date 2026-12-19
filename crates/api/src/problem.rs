@@ -110,8 +110,12 @@ pub const ZERO_AMOUNT: &str = "/problems/zero-amount";
 /// 422: an interval whose last day is before its first (ADR-0065, decision 6).
 pub const ENDS_BEFORE_IT_STARTS: &str = "/problems/ends-before-it-starts";
 
-/// 422: a transfer to the account it comes from (ADR-0071, decision 6).
+/// 422: a movement to where it comes from, the same account or counterparty on both
+/// sides (ADR-0072, decision 4).
 pub const SAME_ACCOUNT: &str = "/problems/same-account";
+
+/// 422: a transaction with no flow on a household account (ADR-0072, decision 5).
+pub const NO_HOUSEHOLD_ACCOUNT: &str = "/problems/no-household-account";
 
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
@@ -128,14 +132,15 @@ pub(crate) struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     parties: Option<Vec<String>>,
     /// `same-name` for an account: the accounts that have the name (ADR-0055). The
-    /// problems about one account of a recording: that account (ADR-0071, decision 7).
+    /// problems about one account of a recording: that account (ADR-0072, decision 7).
     #[serde(skip_serializing_if = "Option::is_none")]
     accounts: Option<Vec<String>>,
-    /// The problems about an amount of a recording: a JSON Pointer (RFC 6901) to it in
-    /// the request, `/amount` or `/fee/amount` (ADR-0071, decision 7).
+    /// The problems about a movement of a recording: a JSON Pointer (RFC 6901) to what
+    /// in the request it is about, such as `/movements/1/amount` or `/movements/0/to`
+    /// (ADR-0072, decision 7).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>, example = "/fee/amount")]
-    pointer: Option<&'static str>,
+    #[schema(example = "/movements/1/amount")]
+    pointer: Option<String>,
     /// `shares-do-not-sum-to-one` only: the actual sum, an exact fraction, reduced.
     #[serde(skip_serializing_if = "Option::is_none")]
     sum: Option<Sum>,
@@ -232,11 +237,13 @@ pub enum ProblemType {
     EndsBeforeItStarts,
     #[serde(rename = "/problems/same-account")]
     SameAccount,
+    #[serde(rename = "/problems/no-household-account")]
+    NoHouseholdAccount,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 31] = [
+    pub const ALL: [ProblemType; 32] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -268,6 +275,7 @@ impl ProblemType {
         Self::ZeroAmount,
         Self::EndsBeforeItStarts,
         Self::SameAccount,
+        Self::NoHouseholdAccount,
     ];
 
     /// The type's URI, as its constant above.
@@ -304,6 +312,7 @@ impl ProblemType {
             Self::ZeroAmount => ZERO_AMOUNT,
             Self::EndsBeforeItStarts => ENDS_BEFORE_IT_STARTS,
             Self::SameAccount => SAME_ACCOUNT,
+            Self::NoHouseholdAccount => NO_HOUSEHOLD_ACCOUNT,
         }
     }
 }
@@ -402,75 +411,62 @@ pub(crate) fn after_today(today: String) -> axum::response::Response {
     })
 }
 
-/// 422 `unknown-account`, naming the account ID the request gave.
-pub(crate) fn unknown_account(account: String) -> axum::response::Response {
-    send(Problem {
-        accounts: Some(vec![account]),
-        ..problem(
-            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-            ProblemType::UnknownAccount,
-            "No account has this ID",
-        )
-    })
+/// What a 422 about part of a recording names: the account or party it is about, by
+/// the ID the request gave, and a JSON Pointer to where (ADR-0072, decision 7). An ID
+/// says nothing about anyone, so it may be repeated.
+#[derive(Default)]
+pub(crate) struct About {
+    pub account: Option<String>,
+    pub party: Option<String>,
+    pub pointer: Option<String>,
 }
 
-/// 422 `before-opening-balance`, naming the account (ADR-0071, decision 7) and the date
-/// of its opening balance (ADR-0014). Names the opening balance's date and the first day
-/// tracked, the day after, so no client works it out (ADR-0069, decision 5).
+/// 422 about part of a recording, naming what `about` names.
+pub(crate) fn about(
+    problem_type: ProblemType,
+    title: &'static str,
+    about: About,
+) -> axum::response::Response {
+    send(with_about(
+        problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            problem_type,
+            title,
+        ),
+        about,
+    ))
+}
+
+/// 422 `before-opening-balance`, naming the account and where the request names it
+/// (ADR-0072, decision 7) and the date of its opening balance (ADR-0014). Names the
+/// opening balance's date and the first day tracked, the day after, so no client works
+/// it out (ADR-0069, decision 5).
 pub(crate) fn before_opening_balance(
-    account: String,
     date: String,
     first_day: String,
+    about: About,
 ) -> axum::response::Response {
-    send(Problem {
-        accounts: Some(vec![account]),
-        ..before_opening_balance_problem(date, first_day)
-    })
+    send(with_about(
+        Problem {
+            opening_balance_date: Some(date),
+            first_day: Some(first_day),
+            ..problem(
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                ProblemType::BeforeOpeningBalance,
+                "The date is not after the account's opening balance",
+            )
+        },
+        about,
+    ))
 }
 
-fn before_opening_balance_problem(date: String, first_day: String) -> Problem {
+fn with_about(problem: Problem, about: About) -> Problem {
     Problem {
-        opening_balance_date: Some(date),
-        first_day: Some(first_day),
-        ..problem(
-            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-            ProblemType::BeforeOpeningBalance,
-            "The date is not after the account's opening balance",
-        )
+        accounts: about.account.map(|account| vec![account]),
+        parties: about.party.map(|party| vec![party]),
+        pointer: about.pointer,
+        ..problem
     }
-}
-
-/// 422 naming the one account it is about (ADR-0071, decision 7). The ID is one the
-/// request named; an ID says nothing about anyone, so it may be repeated.
-pub(crate) fn about_account(
-    problem_type: ProblemType,
-    title: &'static str,
-    account: String,
-) -> axum::response::Response {
-    send(Problem {
-        accounts: Some(vec![account]),
-        ..problem(
-            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-            problem_type,
-            title,
-        )
-    })
-}
-
-/// 422 pointing at the amount it is about in the request (ADR-0071, decision 7).
-pub(crate) fn about_amount(
-    problem_type: ProblemType,
-    title: &'static str,
-    pointer: &'static str,
-) -> axum::response::Response {
-    send(Problem {
-        pointer: Some(pointer),
-        ..problem(
-            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-            problem_type,
-            title,
-        )
-    })
 }
 
 fn problem(

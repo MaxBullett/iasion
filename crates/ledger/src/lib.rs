@@ -276,44 +276,32 @@ pub fn opening_flows(
     [(account, balance), (opening_account, balance.negated())]
 }
 
-/// The flows of money in (S-005, ADR-0061, decision 4): the amount on the household
-/// account, its opposite on the counterparty's implicit account (ADR-0013).
-pub fn money_in_flows(
-    account: AccountId,
-    counterparty_account: AccountId,
-    amount: Money,
-) -> [(AccountId, Money); 2] {
-    [(account, amount), (counterparty_account, amount.negated())]
+/// Units going from one account to another, as a transaction is recorded (glossary:
+/// Movement; ADR-0072). A counterparty is named by its implicit account here: the
+/// application resolves it before the Ledger builds the flows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Movement {
+    pub from: AccountId,
+    pub to: AccountId,
+    /// Without a sign and more than zero, as checked by `check_amount`.
+    pub amount: Money,
 }
 
-/// The flows of money out (S-006, ADR-0065, decision 1): money in the other way round,
-/// the amount's negation on the household account and the amount on the counterparty's
-/// implicit account (ADR-0013).
-pub fn money_out_flows(
-    account: AccountId,
-    counterparty_account: AccountId,
-    amount: Money,
-) -> [(AccountId, Money); 2] {
-    [(account, amount.negated()), (counterparty_account, amount)]
-}
-
-/// The flows of a transfer (S-007, ADR-0071, decision 2): the amount and the fee off the
-/// account it comes from, the amount on the account it goes to, and the fee, if any, on
-/// the implicit account of the party that charges it (ADR-0013), in that order.
-pub fn transfer_flows(
-    from: AccountId,
-    to: AccountId,
-    amount: Money,
-    fee: Option<(AccountId, Money)>,
-) -> Vec<(AccountId, Money)> {
-    match fee {
-        None => vec![(from, amount.negated()), (to, amount)],
-        Some((charged_by, fee)) => vec![
-            (from, Money::total(amount.unit(), [&amount, &fee]).negated()),
-            (to, amount),
-            (charged_by, fee),
-        ],
-    }
+/// The flows of a transaction recorded as `movements` (ADR-0072, decision 3): each
+/// movement is exactly two flows, its amount negated on `from` and the amount on `to`,
+/// in the order of the movements. Nothing is merged, so two movements to one account
+/// stay two flows, each of which can carry its own purpose (S-010). The flows net to
+/// zero per unit by construction (ADR-0013).
+pub fn movement_flows(movements: &[Movement]) -> Vec<(AccountId, Money)> {
+    movements
+        .iter()
+        .flat_map(|movement| {
+            [
+                (movement.from, movement.amount.negated()),
+                (movement.to, movement.amount),
+            ]
+        })
+        .collect()
 }
 
 /// Why an amount entered is not one a flow is recorded with.
@@ -2048,7 +2036,7 @@ mod movement_tests {
 mod member_movement_tests {
     //! The allocation of a transaction's flows to members (ADR-0012, ADR-0018, ADR-0019,
     //! ADR-0020), verified here for S-007's per-member criterion until S-013 shows it
-    //! (ADR-0071, Consequences).
+    //! (S-007).
     use super::*;
     use iasion_shared_kernel::{Money, Unit};
     use uuid::Uuid;

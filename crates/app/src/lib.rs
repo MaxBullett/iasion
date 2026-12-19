@@ -239,93 +239,88 @@ pub enum RecordOpeningBalanceError {
     Unavailable,
 }
 
-/// Recording what the flow form records (S-005, ADR-0060, ADR-0061): what, and an
-/// optional note, stored trimmed; one that is empty after trimming is no note
-/// (ADR-0061, decision 7).
+/// Recording a transaction (S-005 to S-007): a date or an interval, the movements, and
+/// an optional note (ADR-0072, decision 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordTransaction {
-    pub recording: Recording,
+    /// A date or an interval (ADR-0065), shared by every movement.
+    pub valid_time: ValidTime,
+    /// At least one, in the order their flows are built (ADR-0072, decision 3).
+    pub movements: Vec<Movement>,
+    /// Stored trimmed; one that is empty after trimming is no note (ADR-0061, decision 7).
     pub note: Option<String>,
 }
 
-/// What the form records, as the API's `recording` tag names it (ADR-0061, decision 1).
+/// Units going from one account or counterparty to another (glossary: Movement;
+/// ADR-0072, decision 2). The amount has no sign and is more than zero, in EUR in R1.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Recording {
-    /// Money in from `counterparty` into the registered `account`, over `valid_time`, a
-    /// date or an interval (ADR-0065). The amount has no sign and is more than zero; in
-    /// EUR in R1 (ADR-0061, decisions 2 and 3).
-    MoneyIn {
-        account: AccountId,
-        counterparty: PartyId,
-        valid_time: ValidTime,
-        amount: Decimal,
-    },
-    /// Money out of the registered `account` to `counterparty`: the fields of money in,
-    /// its flows the other way round (ADR-0065, decision 1).
-    MoneyOut {
-        account: AccountId,
-        counterparty: PartyId,
-        valid_time: ValidTime,
-        amount: Decimal,
-    },
-    /// A transfer from the registered account `from` to the registered account `to`, of
-    /// the amount that arrives, with an optional fee charged on `from` (S-007, ADR-0071,
-    /// decisions 1 and 2).
-    Transfer {
-        from: AccountId,
-        to: AccountId,
-        valid_time: ValidTime,
-        amount: Decimal,
-        fee: Option<Fee>,
-    },
-}
-
-/// A transfer's fee: its amount, without a sign and more than zero, and the counterparty
-/// that charges it, on whose implicit account it is (ADR-0071, decision 3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fee {
+pub struct Movement {
+    pub from: Endpoint,
+    pub to: Endpoint,
     pub amount: Decimal,
-    pub counterparty: PartyId,
 }
 
-/// Why a recording is rejected (ADR-0061, decision 6; ADR-0071, decision 7), in the order
-/// of the checks: the amount, a transfer's fee, the account (a transfer's `from`, then
-/// `to`, then that they differ), the counterparty (a transfer's fee's), then the dates
-/// (a transfer's `from`'s, then `to`'s). An error about an account names it.
+/// One side of a movement: a registered account, or a counterparty standing for its
+/// implicit account (ADR-0072, decision 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Endpoint {
+    Account(AccountId),
+    Counterparty(PartyId),
+}
+
+/// Which side of a movement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    From,
+    To,
+}
+
+/// Where in the command something is named: a side of the movement at `movement`,
+/// counted from 0 (ADR-0072, decision 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub movement: usize,
+    pub end: End,
+}
+
+/// Why a recording is rejected (ADR-0061, decision 6; ADR-0072), in the order of the
+/// checks: the shape of the command (every movement's amount, a household account, each
+/// movement's sides differing), then what each movement names, `from` before `to`,
+/// movement by movement, then the dates, account by account in the order first named
+/// (`crates/ledger/SPEC.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordTransactionError {
-    /// The amount is not in whole cents (ADR-0019, ADR-0033, decision 11).
-    NotWholeMinorUnits,
+    /// No movement at all. The API never passes an empty list on.
+    NoMovements,
+    /// The amount of the movement at `movement` is not in whole cents (ADR-0019,
+    /// ADR-0033, decision 11).
+    NotWholeMinorUnits { movement: usize },
     /// The amount is 10^18 or more in magnitude (`docs/conventions.md`).
-    AmountOutOfRange,
+    AmountOutOfRange { movement: usize },
     /// The amount is zero (ADR-0030).
-    ZeroAmount,
-    /// The amount is negative: the direction comes from what is recorded (ADR-0060,
+    ZeroAmount { movement: usize },
+    /// The amount is negative: the direction comes from `from` and `to` (ADR-0060,
     /// decision 3). The API never passes one on.
-    NegativeAmount,
-    /// The fee is not in whole cents (ADR-0071, decision 3).
-    FeeNotWholeMinorUnits,
-    /// The fee is 10^18 or more in magnitude.
-    FeeOutOfRange,
-    /// The fee is zero (ADR-0030): no fee is none at all.
-    ZeroFee,
-    /// The fee is negative. The API never passes one on.
-    NegativeFee,
+    NegativeAmount { movement: usize },
+    /// No movement names a registered account (ADR-0072, decision 5).
+    NoHouseholdAccount,
+    /// The movement at `movement` names the same account, or the same counterparty, on
+    /// both sides (ADR-0072, decision 4).
+    SameAccount { movement: usize },
     /// No current account has this ID.
-    UnknownAccount { account: AccountId },
+    UnknownAccount { at: Place, account: AccountId },
     /// The account is an implicit account: flows are recorded on a registered one, and a
     /// counterparty's implicit account is found from the counterparty (ADR-0061).
-    ImplicitAccount { account: AccountId },
-    /// A transfer goes to the account it comes from (ADR-0071, decision 6).
-    SameAccount,
+    ImplicitAccount { at: Place, account: AccountId },
     /// No current party has this ID.
-    UnknownParty,
+    UnknownParty { at: Place, party: PartyId },
     /// The party is a member or a system party (ADR-0013; glossary, System party).
-    NotACounterparty,
-    /// The account has no opening balance (ADR-0015).
-    NotTracked { account: AccountId },
+    NotACounterparty { at: Place, party: PartyId },
+    /// The account has no opening balance (ADR-0015), named where it is first named.
+    NotTracked { at: Place, account: AccountId },
     /// The date is on or before the account's opening balance (ADR-0014).
     BeforeOpeningBalance {
+        at: Place,
         account: AccountId,
         opening_balance: Date,
     },
@@ -953,73 +948,13 @@ impl PgApp {
             return Err(RecordTransactionError::Unavailable);
         };
         let today = self.today_in(&household.time_zone);
-        let (valid_time, flows) = match command.recording {
-            Recording::MoneyIn {
-                account,
-                counterparty,
-                valid_time,
-                amount,
-            }
-            | Recording::MoneyOut {
-                account,
-                counterparty,
-                valid_time,
-                amount,
-            } => {
-                let into = matches!(command.recording, Recording::MoneyIn { .. });
-                let amount = entered_amount(amount)?;
-                ledger::lock_account(&mut transaction, account)
-                    .await
-                    .map_err(transaction_unavailable)?;
-                check_registered(&mut transaction, account).await?;
-                let counterparty_account =
-                    counterparty_account(&mut transaction, counterparty).await?;
-                let valid_time = check_dates(&mut transaction, account, valid_time, today).await?;
-                let flows = if into {
-                    iasion_ledger::money_in_flows(account, counterparty_account, amount)
-                } else {
-                    iasion_ledger::money_out_flows(account, counterparty_account, amount)
-                };
-                (valid_time, flows.to_vec())
-            }
-            Recording::Transfer {
-                from,
-                to,
-                valid_time,
-                amount,
-                fee,
-            } => {
-                let amount = entered_amount(amount)?;
-                let fee = match fee {
-                    Some(Fee {
-                        amount,
-                        counterparty,
-                    }) => Some((entered_fee(amount)?, counterparty)),
-                    None => None,
-                };
-                ledger::lock_accounts(&mut transaction, &[from, to])
-                    .await
-                    .map_err(transaction_unavailable)?;
-                check_registered(&mut transaction, from).await?;
-                check_registered(&mut transaction, to).await?;
-                if from == to {
-                    return Err(RecordTransactionError::SameAccount);
-                }
-                let fee = match fee {
-                    Some((fee, counterparty)) => Some((
-                        counterparty_account(&mut transaction, counterparty).await?,
-                        fee,
-                    )),
-                    None => None,
-                };
-                check_dates(&mut transaction, from, valid_time, today).await?;
-                let valid_time = check_dates(&mut transaction, to, valid_time, today).await?;
-                (
-                    valid_time,
-                    iasion_ledger::transfer_flows(from, to, amount, fee),
-                )
-            }
-        };
+        let (valid_time, flows) = movement_flows(
+            &mut transaction,
+            command.valid_time,
+            &command.movements,
+            today,
+        )
+        .await?;
         if iasion_ledger::check_flows(&flows).is_err() {
             // They net to zero by construction (ADR-0013); never written otherwise.
             return Err(RecordTransactionError::Unavailable);
@@ -1190,7 +1125,7 @@ impl PgApp {
     /// What `transaction` moves for each member who owns one of its household accounts
     /// (ADR-0012, ADR-0018, ADR-0019, ADR-0020), in the order of the members' IDs. None
     /// for a transaction that does not exist or is void. S-013 shows it; until then it
-    /// is read here (ADR-0071, Consequences).
+    /// is read here, for S-007's per-member criterion.
     pub async fn member_movements(
         &self,
         transaction: TransactionId,
@@ -1442,80 +1377,142 @@ fn transaction_unavailable(error: sqlx::Error) -> RecordTransactionError {
     RecordTransactionError::Unavailable
 }
 
-/// The amount entered as money in EUR, more than zero and without a sign (ADR-0030,
-/// ADR-0060, decision 3).
-fn entered_amount(amount: Decimal) -> Result<Money, RecordTransactionError> {
+/// The flows of `movements` over `valid_time`, after every check, in the order of
+/// `crates/ledger/SPEC.md` (ADR-0072): the shape of the command first (every amount, a
+/// household account, each movement's sides differing), under the locks of the
+/// registered accounts named, then what each movement names, then the dates of every
+/// registered account in the order first named. Returns the valid time as stored: an
+/// interval of one day is a date.
+async fn movement_flows(
+    connection: &mut PgConnection,
+    valid_time: ValidTime,
+    movements: &[Movement],
+    today: Date,
+) -> Result<(ValidTime, Vec<(AccountId, Money)>), RecordTransactionError> {
+    if movements.is_empty() {
+        return Err(RecordTransactionError::NoMovements);
+    }
+    let amounts = movements
+        .iter()
+        .enumerate()
+        .map(|(n, movement)| entered_amount(n, movement.amount))
+        .collect::<Result<Vec<_>, _>>()?;
+    // The registered accounts named, each once, with where it is first named.
+    let mut accounts: Vec<(AccountId, Place)> = Vec::new();
+    for (n, movement) in movements.iter().enumerate() {
+        for (end, endpoint) in [(End::From, movement.from), (End::To, movement.to)] {
+            if let Endpoint::Account(account) = endpoint
+                && !accounts.iter().any(|(known, _)| *known == account)
+            {
+                accounts.push((account, Place { movement: n, end }));
+            }
+        }
+    }
+    if accounts.is_empty() {
+        return Err(RecordTransactionError::NoHouseholdAccount);
+    }
+    if let Some(n) = movements
+        .iter()
+        .position(|movement| movement.from == movement.to)
+    {
+        return Err(RecordTransactionError::SameAccount { movement: n });
+    }
+    let ids: Vec<AccountId> = accounts.iter().map(|(account, _)| *account).collect();
+    ledger::lock_accounts(connection, &ids)
+        .await
+        .map_err(transaction_unavailable)?;
+    let mut resolved = Vec::with_capacity(movements.len());
+    for (n, (movement, amount)) in movements.iter().zip(amounts).enumerate() {
+        let from = endpoint_account(
+            connection,
+            movement.from,
+            Place {
+                movement: n,
+                end: End::From,
+            },
+        )
+        .await?;
+        let to = endpoint_account(
+            connection,
+            movement.to,
+            Place {
+                movement: n,
+                end: End::To,
+            },
+        )
+        .await?;
+        resolved.push(iasion_ledger::Movement { from, to, amount });
+    }
+    let mut stored = valid_time;
+    for (account, at) in accounts {
+        stored = check_dates(connection, account, at, valid_time, today).await?;
+    }
+    Ok((stored, iasion_ledger::movement_flows(&resolved)))
+}
+
+/// The amount of the movement at `movement` as money in EUR, more than zero and without
+/// a sign (ADR-0030, ADR-0060, decision 3).
+fn entered_amount(movement: usize, amount: Decimal) -> Result<Money, RecordTransactionError> {
     let amount = Money::eur(amount).map_err(|error| match error {
-        MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits,
-        MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange,
+        MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits { movement },
+        MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange { movement },
     })?;
     iasion_ledger::check_amount(&amount).map_err(|error| match error {
-        AmountError::Zero => RecordTransactionError::ZeroAmount,
-        AmountError::Negative => RecordTransactionError::NegativeAmount,
+        AmountError::Zero => RecordTransactionError::ZeroAmount { movement },
+        AmountError::Negative => RecordTransactionError::NegativeAmount { movement },
     })?;
     Ok(amount)
 }
 
-/// A transfer's fee, under the amount's rules, said of the fee (ADR-0071, decisions 3
-/// and 7).
-fn entered_fee(amount: Decimal) -> Result<Money, RecordTransactionError> {
-    let fee = Money::eur(amount).map_err(|error| match error {
-        MoneyError::NotWholeMinorUnits => RecordTransactionError::FeeNotWholeMinorUnits,
-        MoneyError::OutOfRange => RecordTransactionError::FeeOutOfRange,
-    })?;
-    iasion_ledger::check_amount(&fee).map_err(|error| match error {
-        AmountError::Zero => RecordTransactionError::ZeroFee,
-        AmountError::Negative => RecordTransactionError::NegativeFee,
-    })?;
-    Ok(fee)
-}
-
-/// `account` is a current registered account (ADR-0061, decision 2).
-async fn check_registered(
+/// The account a side of a movement is on (ADR-0072, decision 2): a current registered
+/// account, or the implicit account of a current party outside the boundary that is not
+/// a system party (ADR-0013).
+async fn endpoint_account(
     connection: &mut PgConnection,
-    account: AccountId,
-) -> Result<(), RecordTransactionError> {
-    match ledger::account_kind(connection, account)
-        .await
-        .map_err(transaction_unavailable)?
-    {
-        None => Err(RecordTransactionError::UnknownAccount { account }),
-        Some(ledger::AccountKind::Implicit { .. }) => {
-            Err(RecordTransactionError::ImplicitAccount { account })
-        }
-        Some(ledger::AccountKind::Registered) => Ok(()),
-    }
-}
-
-/// The implicit account of `counterparty`, a current party outside the boundary that is
-/// not a system party (ADR-0013, ADR-0061, decision 2).
-async fn counterparty_account(
-    connection: &mut PgConnection,
-    counterparty: PartyId,
+    endpoint: Endpoint,
+    at: Place,
 ) -> Result<AccountId, RecordTransactionError> {
-    let Some(party) = household::party(connection, counterparty)
-        .await
-        .map_err(transaction_unavailable)?
-    else {
-        return Err(RecordTransactionError::UnknownParty);
-    };
-    if party.inside_boundary || party.kind == PartyKind::System {
-        return Err(RecordTransactionError::NotACounterparty);
+    match endpoint {
+        Endpoint::Account(account) => {
+            match ledger::account_kind(connection, account)
+                .await
+                .map_err(transaction_unavailable)?
+            {
+                None => Err(RecordTransactionError::UnknownAccount { at, account }),
+                Some(ledger::AccountKind::Implicit { .. }) => {
+                    Err(RecordTransactionError::ImplicitAccount { at, account })
+                }
+                Some(ledger::AccountKind::Registered) => Ok(account),
+            }
+        }
+        Endpoint::Counterparty(party) => {
+            let Some(found) = household::party(connection, party)
+                .await
+                .map_err(transaction_unavailable)?
+            else {
+                return Err(RecordTransactionError::UnknownParty { at, party });
+            };
+            if found.inside_boundary || found.kind == PartyKind::System {
+                return Err(RecordTransactionError::NotACounterparty { at, party });
+            }
+            ledger::implicit_accounts(connection, party)
+                .await
+                .map_err(transaction_unavailable)?
+                .first()
+                .map(|implicit| implicit.id)
+                // Registering a counterparty creates its implicit account (S-002).
+                .ok_or(RecordTransactionError::Unavailable)
+        }
     }
-    ledger::implicit_accounts(connection, counterparty)
-        .await
-        .map_err(transaction_unavailable)?
-        .first()
-        .map(|implicit| implicit.id)
-        // Registering a counterparty creates its implicit account (S-002).
-        .ok_or(RecordTransactionError::Unavailable)
 }
 
 /// `valid_time` checked against `account`'s opening balance and today (ADR-0014,
-/// ADR-0015, ADR-0030, ADR-0065), an interval of one day made a date.
+/// ADR-0015, ADR-0030, ADR-0065), an interval of one day made a date. `at` is where the
+/// account is first named.
 async fn check_dates(
     connection: &mut PgConnection,
     account: AccountId,
+    at: Place,
     valid_time: ValidTime,
     today: Date,
 ) -> Result<ValidTime, RecordTransactionError> {
@@ -1525,9 +1522,10 @@ async fn check_dates(
         .map(|opening| opening.date);
     iasion_ledger::check_valid_time(valid_time, opening_balance, today).map_err(|error| match error
     {
-        FlowDateError::NotTracked => RecordTransactionError::NotTracked { account },
+        FlowDateError::NotTracked => RecordTransactionError::NotTracked { at, account },
         FlowDateError::OnOrBeforeOpeningBalance { opening_balance } => {
             RecordTransactionError::BeforeOpeningBalance {
+                at,
                 account,
                 opening_balance,
             }
