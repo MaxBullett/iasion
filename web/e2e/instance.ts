@@ -38,6 +38,12 @@ function databaseName(info: TestInfo): string {
 }
 
 /** Runs `sql` as the superuser on the maintenance database. */
+/**
+ * psql's environment: the server sends warnings and errors only. `DROP DATABASE IF
+ * EXISTS` of a database that is not there is a notice, one per test otherwise.
+ */
+const quietPsql = { ...process.env, PGOPTIONS: '-c client_min_messages=warning' }
+
 function admin(sql: string) {
   execFileSync(
     'psql',
@@ -49,7 +55,7 @@ function admin(sql: string) {
       '--dbname',
       withDatabase(setting('DATABASE_URL'), 'postgres'),
     ],
-    { input: sql, stdio: ['pipe', 'ignore', 'inherit'] },
+    { input: sql, stdio: ['pipe', 'ignore', 'inherit'], env: quietPsql },
   )
 }
 
@@ -114,7 +120,7 @@ function dropDatabase(name: string) {
       '--command',
       `DROP DATABASE IF EXISTS ${name} WITH (FORCE);`,
     ],
-    { stdio: ['ignore', 'ignore', 'inherit'] },
+    { stdio: ['ignore', 'ignore', 'inherit'], env: quietPsql },
   )
   psql.unref()
 }
