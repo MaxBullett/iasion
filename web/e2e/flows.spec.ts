@@ -13,8 +13,10 @@
 // new counterparty. After a save the form stays: every field goes back to its default
 // (today, the account used last, the rest empty), it folds back to the toggle with focus
 // on it. Record says what its request is doing, and what was saved shows as a row in
-// "Recorded just now" under the form, newest first, and is said to screen readers
-// (ADR-0074). A failed save clears nothing. The account used last is remembered in the
+// "Last recorded" under the form, latest first, and is said to screen readers
+// (ADR-0074). The list is read from the API: what the signed-in member recorded, three
+// rows at first and ten more on request, so it is there again after a reload. A failed
+// save clears nothing. The account used last is remembered in the
 // browser. The instance runs on the real clock, so the tests take today from the
 // session. Each test sets up its own household (ADR-0047): Alex and Sam, ACME GmbH,
 // Example Bank, Corner Grocer, the joint current account and Alex's cash wallet,
@@ -28,6 +30,8 @@ const wallet = "Alex's cash wallet"
 
 /** The IDs the API gave the accounts, for recording starting points through it. */
 let accountIds: { joint: string; wallet: string }
+/** Corner Grocer's party ID, for recording through the API. */
+let grocerId: string
 
 test.beforeEach(async ({ request }) => {
   await setUpHousehold(request, { memberName: 'Alex', timeZone: 'Asia/Tokyo' })
@@ -57,10 +61,11 @@ async function registerHousehold(request: APIRequestContext) {
     name: 'Example Bank',
     party_kind: 'institution',
   })
-  await create(request, '/api/counterparties', {
+  const grocer = await create(request, '/api/counterparties', {
     name: 'Corner Grocer',
     party_kind: 'legal_entity',
   })
+  grocerId = grocer.id
   const jointAccount = await create(request, '/api/accounts', {
     name: joint,
     owners: [
@@ -147,9 +152,33 @@ function announced(page: Page) {
   return section(page).getByRole('status')
 }
 
-/** The form's recent entries, "Recorded just now", newest first (ADR-0074, decision 2). */
+/** The form's recent entries, "Last recorded", latest first (ADR-0074, decision 2). */
 function recent(page: Page) {
-  return section(page).getByRole('list', { name: 'Recorded just now' })
+  return section(page).getByRole('list', { name: 'Last recorded' })
+}
+
+function showMore(page: Page) {
+  return section(page).getByRole('button', { name: 'Show more', exact: true })
+}
+
+/** Records S-006's groceries through the API, EUR `amount` from the joint account. */
+async function recordThroughApi(request: APIRequestContext, amount: string, note?: string) {
+  await create(request, '/api/transactions', {
+    date: '2026-10-14',
+    movements: [
+      {
+        from: { account: accountIds.joint },
+        to: { counterparty: grocerId },
+        amount: { amount, unit: 'EUR' },
+      },
+    ],
+    note: note ?? null,
+  })
+}
+
+/** Whether a request is for the list of recorded transactions (ADR-0074, decision 8). */
+function listsRecorded(url: string, method: string) {
+  return new URL(url).pathname === '/api/transactions' && method === 'GET'
 }
 
 function rows(page: Page) {
@@ -392,6 +421,10 @@ test('turns Recorded back to Record once the next entry starts', async ({ page, 
  */
 test('adds each save at the top of the recent entries', async ({ page, request }) => {
   await trackJoint(request)
+  const listed: string[] = []
+  page.on('request', (sent) => {
+    if (listsRecorded(sent.url(), sent.method())) listed.push(sent.url())
+  })
   await page.goto('/')
   await enterSalary(page)
   await submit(page)
@@ -408,12 +441,14 @@ test('adds each save at the top of the recent entries', async ({ page, request }
   await expect(rows(page)).toHaveCount(2)
   await expect(rows(page).nth(0)).toContainText('Example Bank → Joint current account')
   await expect(rows(page).nth(1)).toContainText('ACME GmbH → Joint current account')
+  // Decision 2: a save adds its row from the answer, without reading the list again.
+  expect(listed).toHaveLength(1)
 })
 
 /**
- * ADR-0074, decision 2: a row names from and to, the date and the kind, and the amount
- * with its unit (components.md, Recent entries). No action until S-008 brings undo
- * (decision 7).
+ * ADR-0074, decision 2: a row names from and to, the date and the kind, the note in full
+ * when there is one, and the amount with its unit (components.md, Recent entries). No
+ * action until S-008 brings undo (decision 7).
  */
 test('names in a row what was saved', async ({ page, request }) => {
   await trackJoint(request)
@@ -424,32 +459,94 @@ test('names in a row what was saved', async ({ page, request }) => {
   const row = rows(page).first()
   await expect(row).toContainText('ACME GmbH → Joint current account')
   await expect(row).toContainText('Wed 28 Oct 2026 · Money in')
+  await expect(row.getByText('October salary, includes bonus', { exact: true })).toBeVisible()
   await expect(row).toContainText('3,800.00')
   await expect(row).toContainText('EUR')
   await expect(row.getByRole('button')).toHaveCount(0)
 })
 
-/** ADR-0074, decision 2: five rows shown, the rest behind "Show N more". */
-test('shows five recent entries and the rest on request', async ({ page, request }) => {
+/** Decision 2: a row without a note has no line for it. */
+test('leaves out the note line when there is none', async ({ page, request }) => {
+  await trackJoint(request)
+  await recordThroughApi(request, '54.20')
+  await page.goto('/')
+
+  const row = rows(page).first()
+  await expect(row).toContainText('Joint current account → Corner Grocer')
+  await expect(row.locator('.note')).toHaveCount(0)
+})
+
+/**
+ * ADR-0074, decision 2: the last three at first; "Show more" fetches ten more, latest
+ * first, and goes once there are no more.
+ */
+test('shows the last three and ten more on request', async ({ page, request }) => {
+  await trackJoint(request)
+  const amounts = Array.from(
+    { length: 14 },
+    (_, index) => `1.${String(index + 1).padStart(2, '0')}`,
+  )
+  for (const each of amounts) await recordThroughApi(request, each)
+  const latestFirst = [...amounts].reverse()
+  await page.goto('/')
+
+  await expect(rows(page)).toHaveCount(3)
+  await expect(rows(page).first()).toContainText(latestFirst[0]!)
+  await showMore(page).click()
+  await expect(rows(page)).toHaveCount(13)
+  await expect(rows(page).nth(12)).toContainText(latestFirst[12]!)
+  await showMore(page).click()
+
+  await expect(rows(page)).toHaveCount(14)
+  await expect(rows(page).last()).toContainText(latestFirst[13]!)
+  await expect(showMore(page)).toHaveCount(0)
+})
+
+/** Decision 2: with three or fewer, there is nothing more to show. */
+test('offers no more when all are shown', async ({ page, request }) => {
+  await trackJoint(request)
+  for (const each of ['1.01', '1.02', '1.03']) await recordThroughApi(request, each)
+  await page.goto('/')
+
+  await expect(rows(page)).toHaveCount(3)
+  await expect(showMore(page)).toHaveCount(0)
+})
+
+/**
+ * Decision 2: the list is read from the ledger, so what was recorded is there after a
+ * reload, and the place in a statement is kept.
+ */
+test('shows what was recorded after a reload', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
-  for (const cents of ['1.01', '1.02', '1.03', '1.04', '1.05', '1.06']) {
-    await moneyIn(page).check()
-    // No account is chosen before the first save (ADR-0059, decision 2).
-    if (cents === '1.01') await choose(page, account(page), joint)
-    await choose(page, from(page), 'ACME GmbH')
-    await amount(page).fill(cents)
-    await submit(page)
-    await expect(rows(page).first()).toContainText(cents)
-  }
+  await enterSalary(page)
+  await submit(page)
 
-  await expect(rows(page)).toHaveCount(5)
-  await expect(rows(page).first()).toContainText('1.06')
-  await section(page).getByRole('button', { name: 'Show 1 more' }).click()
+  await page.reload()
 
-  await expect(rows(page)).toHaveCount(6)
-  await expect(rows(page).last()).toContainText('1.01')
-  await expect(section(page).getByRole('button', { name: /^Show \d+ more$/ })).toHaveCount(0)
+  await expect(rows(page)).toHaveCount(1)
+  await expect(rows(page).first()).toContainText('ACME GmbH → Joint current account')
+  await expect(announced(page)).toHaveText('')
+})
+
+/** Decision 2: if the list cannot be read, an error box with "Try again" stands in. */
+test('says when the recent entries cannot be read, and tries again', async ({ page, request }) => {
+  await trackJoint(request)
+  await recordThroughApi(request, '54.20')
+  let refuse = true
+  await page.route(
+    (url) => url.pathname === '/api/transactions',
+    (route) => (refuse && route.request().method() === 'GET' ? route.abort() : route.fallback()),
+  )
+  await page.goto('/')
+
+  await expect(section(page).getByText('The server cannot be reached.')).toBeVisible()
+  await expect(recent(page)).toHaveCount(0)
+  refuse = false
+  await section(page).getByRole('button', { name: 'Try again', exact: true }).click()
+
+  await expect(rows(page)).toHaveCount(1)
+  await expect(section(page).getByText('The server cannot be reached.')).toHaveCount(0)
 })
 
 /** The background of the newest row, and how many animations run on it. */
@@ -463,6 +560,16 @@ async function newestRow(page: Page) {
 }
 
 const noFill = 'rgba(0, 0, 0, 0)'
+
+/** Decision 3: rows read with the page are not new; none of them flashes. */
+test('flashes no row read with the page', async ({ page, request }) => {
+  await trackJoint(request)
+  await recordThroughApi(request, '54.20')
+  await page.goto('/')
+  await expect(rows(page)).toHaveCount(1)
+
+  expect(await newestRow(page)).toEqual({ background: noFill, animations: 0 })
+})
 
 /** ADR-0074, decision 3: the new row arrives marked, and the mark fades out, once. */
 test('flashes the new row once', async ({ page, request }) => {
@@ -517,15 +624,23 @@ test('says each save to screen readers only, from one place', async ({ page, req
   await expect(recent(page)).not.toHaveAttribute('aria-live')
 })
 
-/** Before any save: the status region is there and says nothing; there is no list. */
+/**
+ * Before any save: the status region is there and says nothing; there is no list. The
+ * opening balance is a transaction too, but recorded in the accounts section, so it is
+ * not listed (decision 2).
+ */
 test('shows no recent entries before the first save', async ({ page, request }) => {
   await trackJoint(request)
+  const listed = page.waitForResponse((response) =>
+    listsRecorded(response.url(), response.request().method()),
+  )
   await page.goto('/')
+  await listed
 
   await expect(announced(page)).toHaveCount(1)
   await expect(announced(page)).toHaveText('')
   await expect(recent(page)).toHaveCount(0)
-  await expect(section(page).getByText('Recorded just now')).toHaveCount(0)
+  await expect(section(page).getByText('Last recorded')).toHaveCount(0)
 })
 
 /** ADR-0059, decision 5; ADR-0074, decision 5: a failed save clears nothing, adds nothing. */
@@ -570,9 +685,6 @@ test('remembers the account used last across a reload', async ({ page, request }
   await moneyIn(page).check()
 
   await expect(account(page)).toHaveValue(joint)
-  await expect(announced(page)).toHaveText('')
-  // ADR-0074, decision 2: the recent entries start empty after a reload.
-  await expect(recent(page)).toHaveCount(0)
 })
 
 // --- What it offers -----------------------------------------------------------------

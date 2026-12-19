@@ -21,9 +21,10 @@ use iasion_app::{
     CheckpointId, Counterparty, CounterpartyKind, End, Endpoint, FirstSetup, FirstSetupError,
     FlowId, Member, MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, Place,
     RecordOpeningBalance, RecordOpeningBalanceError, RecordTransaction, RecordTransactionError,
-    RecordedFlow, RecordedTransaction, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    RecordedCursor, RecordedFlow, RecordedTransaction, RecordedTransactions, RegisterAccount, RegisterAccountError, RegisterCounterparty,
     RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
-    SystemStatus, TimeZone, TransactionAccount, TransactionId, Unavailable, Version,
+    SystemStatus, TimeZone, TransactionAccount, TransactionId, TransactionPage, Unavailable,
+    Version,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -224,6 +225,12 @@ struct FakeState {
     record_opening_balance_error: Option<RecordOpeningBalanceError>,
     recorded_transactions: Vec<(MemberId, RecordTransaction)>,
     record_transaction_error: Option<RecordTransactionError>,
+    /// What recording answered, in the order recorded.
+    answered_transactions: Vec<RecordedTransaction>,
+    /// The cursor the next page of recorded transactions answers, scripted.
+    next_cursor: Option<RecordedCursor>,
+    recorded_queries: Vec<RecordedTransactions>,
+    recorded_unavailable: bool,
     first_setup_error: Option<FirstSetupError>,
     add_member_error: Option<AddMemberError>,
     register_error: Option<RegisterCounterpartyError>,
@@ -316,6 +323,20 @@ impl FakeApp {
     }
 
     /// The transactions the API passed on, with the acting member (S-005, ADR-0061).
+    /// The cursor the fake answers with the next page of recorded transactions.
+    pub fn answer_next_cursor(&self, cursor: RecordedCursor) {
+        self.lock().next_cursor = Some(cursor);
+    }
+
+    /// The queries for recorded transactions, as the API made them (ADR-0074).
+    pub fn recorded_queries(&self) -> Vec<RecordedTransactions> {
+        self.lock().recorded_queries.clone()
+    }
+
+    pub fn fail_transactions_recorded_by(&self) {
+        self.lock().recorded_unavailable = true;
+    }
+
     pub fn recorded_transactions(&self) -> Vec<(MemberId, RecordTransaction)> {
         self.lock().recorded_transactions.clone()
     }
@@ -718,6 +739,36 @@ impl Application for FakeApp {
         let result = match state.record_transaction_error.take() {
             Some(error) => Err(error),
             None => state.recorded(acting, index, command),
+        };
+        if let Ok(recorded) = &result {
+            state.answered_transactions.push(recorded.clone());
+        }
+        Box::pin(async move { result })
+    }
+
+    /// What was recorded through the fake by the queried member, latest first, at most
+    /// `limit`, with the scripted cursor. Paging itself is the app's (ADR-0074).
+    fn transactions_recorded_by(
+        &self,
+        query: RecordedTransactions,
+    ) -> BoxFuture<'_, Result<TransactionPage, Unavailable>> {
+        let mut state = self.lock();
+        state.recorded_queries.push(query.clone());
+        let result = if state.recorded_unavailable {
+            Err(Unavailable)
+        } else {
+            let transactions = state
+                .answered_transactions
+                .iter()
+                .rev()
+                .filter(|transaction| transaction.version.recorded_by == query.recorded_by)
+                .take(query.limit as usize)
+                .cloned()
+                .collect();
+            Ok(TransactionPage {
+                transactions,
+                next: state.next_cursor,
+            })
         };
         Box::pin(async move { result })
     }

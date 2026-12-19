@@ -5,6 +5,10 @@
 //! flows (ADR-0061, decision 5; ADR-0065; ADR-0072). The domain rules behind it are
 //! covered by `crates/app/tests/s005_record_income.rs`, `s006_record_spending.rs` and
 //! `s007_record_a_transfer.rs`; here the application layer is a fake.
+//!
+//! `GET /api/transactions` lists the transactions a member recorded, latest first, in
+//! pages behind an opaque cursor (ADR-0074, decision 8); the paging itself is covered
+//! by `crates/app/tests/recently_recorded.rs`.
 
 // clippy.toml allows unwrap in test functions only; the helpers here are test code too.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -17,7 +21,7 @@ use iasion_api::access::TOKEN_HEADER;
 use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
     AccountId, CounterpartyKind, End, Endpoint, MemberId, Movement, PartyId, Place,
-    RecordTransactionError, ValidTime,
+    RecordTransactionError, RecordedCursor, RecordedTransactions, TransactionId, ValidTime,
 };
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -1266,4 +1270,158 @@ async fn a_problem_about_a_counterparty_names_it_and_points_at_it() {
         );
         assert_eq!(reply.json()["pointer"], "/movements/1/to", "{error:?}");
     }
+}
+
+// --- GET /api/transactions (ADR-0074, decision 8) ----------------------------------
+
+fn list(email: &str, query: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/transactions{query}"))
+        .header(TOKEN_HEADER, token(email))
+        .body(Body::empty())
+        .unwrap()
+}
+
+/// A cursor as the app answers one: where a page ended.
+fn cursor() -> RecordedCursor {
+    RecordedCursor {
+        recorded_at: "2026-11-29T03:00:00Z".parse().unwrap(),
+        transaction: TransactionId::from_uuid(uuid::Uuid::parse_str(&transaction_id(0)).unwrap()),
+    }
+}
+
+/// Decision 8: a member's transactions, each as recording answered it, latest first,
+/// with `next` `null` when there are no more. The member and the limit are passed on.
+#[tokio::test]
+async fn lists_the_transactions_a_member_recorded() {
+    let (app, _, _) = household();
+    let api = TestApi::start_with_app(app).await;
+    api.send(record(SETUP_EMAIL, salary())).await;
+
+    let reply = api
+        .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}&limit=3")))
+        .await;
+
+    assert_eq!(reply.status, StatusCode::OK, "body: {}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({
+            "transactions": [salary_shown(ALEX_ID, json!("October salary, includes bonus"))],
+            "next": null,
+        })
+    );
+    assert_eq!(
+        api.app.recorded_queries(),
+        vec![RecordedTransactions {
+            recorded_by: alex(),
+            after: None,
+            limit: 3,
+        }]
+    );
+}
+
+/// Decision 8: `limit` defaults to 10.
+#[tokio::test]
+async fn asks_for_ten_without_a_limit() {
+    let (app, _, _) = household();
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api
+        .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}")))
+        .await;
+
+    assert_eq!(reply.status, StatusCode::OK, "body: {}", reply.body);
+    assert_eq!(api.app.recorded_queries()[0].limit, 10);
+}
+
+/// Decision 8: `next` is opaque; passed back as `after`, it asks for what follows the
+/// page it came with.
+#[tokio::test]
+async fn passes_the_cursor_back_as_after() {
+    let (app, _, _) = household();
+    app.answer_next_cursor(cursor());
+    let api = TestApi::start_with_app(app).await;
+
+    let first = api
+        .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}&limit=1")))
+        .await;
+    let next = first.json()["next"].as_str().unwrap().to_owned();
+    let second = api
+        .send(list(
+            SETUP_EMAIL,
+            &format!("?recorded_by={ALEX_ID}&limit=1&after={next}"),
+        ))
+        .await;
+
+    assert_eq!(second.status, StatusCode::OK, "body: {}", second.body);
+    assert_eq!(api.app.recorded_queries()[1].after, Some(cursor()));
+}
+
+/// Decision 8: limits from 1 to 50 are taken.
+#[tokio::test]
+async fn takes_limits_from_one_to_fifty() {
+    let (app, _, _) = household();
+    let api = TestApi::start_with_app(app).await;
+
+    for limit in [1, 50] {
+        let reply = api
+            .send(list(
+                SETUP_EMAIL,
+                &format!("?recorded_by={ALEX_ID}&limit={limit}"),
+            ))
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "body: {}", reply.body);
+    }
+}
+
+/// Decision 8: without `recorded_by`, with a `limit` out of range or not a number, with
+/// an `after` that is no cursor, or a `recorded_by` that is no ID, the request is
+/// refused as `invalid-query`, and the app is not asked.
+#[tokio::test]
+async fn refuses_a_query_it_cannot_read() {
+    let (app, _, _) = household();
+    let api = TestApi::start_with_app(app).await;
+
+    for query in [
+        String::new(),
+        "?limit=3".to_owned(),
+        format!("?recorded_by={ALEX_ID}&limit=0"),
+        format!("?recorded_by={ALEX_ID}&limit=51"),
+        format!("?recorded_by={ALEX_ID}&limit=three"),
+        format!("?recorded_by={ALEX_ID}&after=not-a-cursor"),
+        "?recorded_by=alex".to_owned(),
+    ] {
+        let reply = api.send(list(SETUP_EMAIL, &query)).await;
+        reply.assert_problem(StatusCode::BAD_REQUEST, problem::INVALID_QUERY);
+    }
+    assert!(api.app.recorded_queries().is_empty());
+}
+
+/// The list is for members: an email that is no member's is denied (ADR-0036).
+#[tokio::test]
+async fn denies_the_list_to_someone_who_is_no_member() {
+    let (app, _, _) = household();
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api
+        .send(list(SAM_EMAIL, &format!("?recorded_by={ALEX_ID}")))
+        .await;
+
+    reply.assert_problem(StatusCode::FORBIDDEN, problem::ACCESS_DENIED);
+    assert!(api.app.recorded_queries().is_empty());
+}
+
+/// When the database cannot be reached, the list says so as a problem.
+#[tokio::test]
+async fn says_when_the_list_cannot_be_read() {
+    let (app, _, _) = household();
+    app.fail_transactions_recorded_by();
+    let api = TestApi::start_with_app(app).await;
+
+    let reply = api
+        .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}")))
+        .await;
+
+    reply.assert_problem(StatusCode::SERVICE_UNAVAILABLE, problem::DATABASE_UNAVAILABLE);
 }

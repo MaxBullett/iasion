@@ -18,6 +18,8 @@ import {
   transactionAnswer,
   recordTransactionProblemHandler,
   recordTransactionUnreachableHandler,
+  recordedTransactionsHandler,
+  recordedTransactionsUnreachableHandler,
 } from '../mocks/handlers'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import {
@@ -27,6 +29,7 @@ import {
   fromOptions,
   initialEntry,
   kindHint,
+  lastRecorded,
   prefilledChargedBy,
   recordFlow,
   recordMoneyIn,
@@ -1095,9 +1098,20 @@ describe('recentEntry', () => {
       id: transaction.id,
       title: 'ACME GmbH → Joint current account',
       detail: 'Wed 28 Oct 2026 · Money in',
+      note: null,
       amount: '3,800.00',
       unit: 'EUR',
     })
+  })
+
+  /** ADR-0074, decision 2: the note in full, for its third line. */
+  it('carries the note', () => {
+    const transaction = transactionAnswer({
+      ...moneyIn(acme, '3800.00', { date: '2026-10-28' }),
+      note: 'October salary, includes bonus',
+    })
+
+    expect(recentEntry(transaction).note).toBe('October salary, includes bonus')
   })
 
   it('names money out to a counterparty', () => {
@@ -1156,5 +1170,60 @@ describe('recentEntry', () => {
       detail: 'Thu 1 Oct – Sat 31 Oct 2026 · Money out',
       amount: '640.00',
     })
+  })
+})
+
+describe('lastRecorded', () => {
+  const member = householdMembers[0]!.id
+  const salaryRecorded = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
+
+  /**
+   * ADR-0074, decisions 2 and 8: the member's last three, as rows, with the cursor for
+   * what follows.
+   */
+  it("asks for the member's last three and makes rows of them", async () => {
+    const asked: URL[] = []
+    server.use(
+      recordedTransactionsHandler(
+        baseUrl,
+        { transactions: [salaryRecorded], next: 'cursor-1' },
+        (url) => asked.push(url),
+      ),
+    )
+
+    expect(await lastRecorded(client, member)).toEqual({
+      kind: 'listed',
+      entries: [recentEntry(salaryRecorded)],
+      next: 'cursor-1',
+    })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.searchParams.get('recorded_by')).toBe(member)
+    expect(asked[0]!.searchParams.get('limit')).toBe('3')
+    expect(asked[0]!.searchParams.has('after')).toBe(false)
+  })
+
+  /** "Show more" asks for the next ten after the cursor; the last page has none. */
+  it('asks for ten more after the cursor', async () => {
+    const asked: URL[] = []
+    server.use(
+      recordedTransactionsHandler(baseUrl, { transactions: [salaryRecorded], next: null }, (url) =>
+        asked.push(url),
+      ),
+    )
+
+    expect(await lastRecorded(client, member, 'cursor-1')).toEqual({
+      kind: 'listed',
+      entries: [recentEntry(salaryRecorded)],
+      next: null,
+    })
+    expect(asked[0]!.searchParams.get('limit')).toBe('10')
+    expect(asked[0]!.searchParams.get('after')).toBe('cursor-1')
+  })
+
+  /** Decision 2: when the list cannot be read, the form says so in its place. */
+  it('says when the server cannot be reached', async () => {
+    server.use(recordedTransactionsUnreachableHandler(baseUrl))
+
+    expect(await lastRecorded(client, member)).toEqual({ kind: 'unreachable' })
   })
 })
