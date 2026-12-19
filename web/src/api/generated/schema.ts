@@ -139,7 +139,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The transactions a member recorded, latest first, a page at a time: the flow form's
+         *     recent entries (ADR-0074, decisions 2 and 8). Opening balances are not among them.
+         */
+        get: operations["list_transactions"];
         put?: never;
         post: operations["record_transaction"];
         delete?: never;
@@ -405,7 +409,17 @@ export interface components {
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount" | "/problems/ends-before-it-starts" | "/problems/same-account" | "/problems/no-household-account";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/invalid-query" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount" | "/problems/ends-before-it-starts" | "/problems/same-account" | "/problems/no-household-account";
+        /** @description A page of the transactions a member recorded (ADR-0074, decision 8). */
+        RecordedPage: {
+            /**
+             * @description Passed back as `after`, it answers the ones that follow; `null` when there are no
+             *     more.
+             */
+            next: string | null;
+            /** @description Latest recorded first, each as recording answers it. */
+            transactions: components["schemas"]["Transaction"][];
+        };
         /** @description The signed-in session. */
         Session: {
             /** @description The verified email, trimmed and lowercased. */
@@ -981,6 +995,60 @@ export interface operations {
                 };
             };
             /** @description No Access keys, or no database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_transactions: {
+        parameters: {
+            query: {
+                /** @description The member who recorded them. */
+                recorded_by: string;
+                /** @description How many at most, from 1 to 50; 10 without. */
+                limit?: number;
+                /** @description The `next` of the page before, to answer the ones that follow it. */
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the member's transactions; a `recorded_by` that is no member's has none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedPage"];
+                };
+            };
+            /** @description No `recorded_by`, or one that is no ID; a `limit` that is not from 1 to 50; an `after` that is no cursor (`invalid-query`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
             503: {
                 headers: {
                     [name: string]: unknown;

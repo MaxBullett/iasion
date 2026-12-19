@@ -140,11 +140,7 @@ async fn record(
     recorded
 }
 
-fn query(
-    recorded_by: MemberId,
-    after: Option<RecordedCursor>,
-    limit: u32,
-) -> RecordedTransactions {
+fn query(recorded_by: MemberId, after: Option<RecordedCursor>, limit: u32) -> RecordedTransactions {
     RecordedTransactions {
         recorded_by,
         after,
@@ -153,7 +149,10 @@ fn query(
 }
 
 fn ids(transactions: &[RecordedTransaction]) -> Vec<TransactionId> {
-    transactions.iter().map(|transaction| transaction.id).collect()
+    transactions
+        .iter()
+        .map(|transaction| transaction.id)
+        .collect()
 }
 
 /// Latest recorded first: the order recorded, reversed.
@@ -164,13 +163,16 @@ fn latest_first(recorded: &[RecordedTransaction]) -> Vec<TransactionId> {
 /// Decision 8: a member's transactions, latest recorded first, each as recording
 /// answered it; the last page has no cursor.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn lists_a_members_transactions_latest_first(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn lists_a_members_transactions_latest_first(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
-    let recorded = record(&app, &household, household.alex, &["54.20", "12.00", "3.10"]).await;
+    let recorded = record(
+        &app,
+        &household,
+        household.alex,
+        &["54.20", "12.00", "3.10"],
+    )
+    .await;
 
     let page = app
         .transactions_recorded_by(query(household.alex, None, 10))
@@ -260,10 +262,7 @@ async fn pages_through_them_with_a_cursor(pool: PgPoolOptions, connect: PgConnec
 /// A page that ends exactly at the last transaction has no cursor: no empty page after
 /// it.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn ends_without_a_cursor_on_a_full_last_page(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn ends_without_a_cursor_on_a_full_last_page(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
     record(&app, &household, household.alex, &["1.01", "1.02"]).await;
@@ -280,10 +279,7 @@ async fn ends_without_a_cursor_on_a_full_last_page(
 /// Decision 8: the cursor marks where the last page ended, so a transaction recorded
 /// between two pages neither repeats a row nor skips one.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn keeps_its_place_while_more_are_recorded(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn keeps_its_place_while_more_are_recorded(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
     let recorded = record(&app, &household, household.alex, &["1.01", "1.02", "1.03"]).await;

@@ -1,20 +1,22 @@
 //! Recording a transaction (S-005 to S-007): `POST /api/transactions`, a date or an
 //! interval, a list of movements and an optional note (ADR-0061, ADR-0065, ADR-0072).
-//! The rules are the application layer's; this maps its answers to responses and its
-//! errors to problem types (ADR-0036, decision 9).
+//! Listing them: `GET /api/transactions`, the ones a member recorded, latest first, in
+//! pages (ADR-0074, decision 8). The rules are the application layer's; this maps its
+//! answers to responses and its errors to problem types (ADR-0036, decision 9).
 
-use axum::extract::State;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
-    End, Movement, Place, RecordTransaction, RecordTransactionError, RecordedTransaction,
-    TransactionAccount, ValidTime,
+    End, MemberId, Movement, PartyId, Place, RecordTransaction, RecordTransactionError,
+    RecordedCursor, RecordedTransaction, RecordedTransactions, TransactionAccount, TransactionId,
+    TransactionPage, ValidTime,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::accounts::{AmountError, Money, UnitCode, amount, civil_date};
 use crate::household::{acting_member, first_setup_pending, invalid_body};
@@ -315,6 +317,128 @@ pub(crate) async fn record_transaction(
     match state.app.record_transaction(acting, command).await {
         Ok(recorded) => (StatusCode::CREATED, Json(Transaction::from(recorded))).into_response(),
         Err(error) => transaction_problem(error),
+    }
+}
+
+/// How many a page of recorded transactions holds when the request does not say, and
+/// at most (ADR-0074, decision 8).
+const DEFAULT_LIMIT: u32 = 10;
+const MAX_LIMIT: u32 = 50;
+
+/// Which recorded transactions to list (ADR-0074, decision 8).
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ListQuery {
+    /// The member who recorded them.
+    recorded_by: String,
+    /// How many at most, from 1 to 50; 10 without.
+    #[param(value_type = Option<u32>, minimum = 1, maximum = 50)]
+    #[serde(default)]
+    limit: Option<String>,
+    /// The `next` of the page before, to answer the ones that follow it.
+    #[serde(default)]
+    after: Option<String>,
+}
+
+impl ListQuery {
+    fn query(self) -> Option<RecordedTransactions> {
+        let recorded_by = self.recorded_by.parse::<PartyId>().ok()?;
+        let limit = match self.limit {
+            None => DEFAULT_LIMIT,
+            Some(text) => text
+                .parse::<u32>()
+                .ok()
+                .filter(|limit| (1..=MAX_LIMIT).contains(limit))?,
+        };
+        let after = match self.after {
+            None => None,
+            Some(text) => Some(decode_cursor(&text)?),
+        };
+        Some(RecordedTransactions {
+            recorded_by: MemberId::from_party(recorded_by),
+            after,
+            limit,
+        })
+    }
+}
+
+/// A cursor as the API hands it out: opaque to the frontend, the microseconds since the
+/// epoch of when the page's last transaction was recorded and its ID.
+fn encode_cursor(cursor: RecordedCursor) -> String {
+    format!(
+        "{}_{}",
+        cursor.recorded_at.as_microsecond(),
+        cursor.transaction
+    )
+}
+
+fn decode_cursor(text: &str) -> Option<RecordedCursor> {
+    let (micros, id) = text.split_once('_')?;
+    Some(RecordedCursor {
+        recorded_at: jiff::Timestamp::from_microsecond(micros.parse().ok()?).ok()?,
+        transaction: id.parse::<TransactionId>().ok()?,
+    })
+}
+
+/// A page of the transactions a member recorded (ADR-0074, decision 8).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecordedPage {
+    /// Latest recorded first, each as recording answers it.
+    transactions: Vec<Transaction>,
+    /// Passed back as `after`, it answers the ones that follow; `null` when there are no
+    /// more.
+    #[schema(required = true)]
+    next: Option<String>,
+}
+
+impl From<TransactionPage> for RecordedPage {
+    fn from(page: TransactionPage) -> Self {
+        Self {
+            transactions: page
+                .transactions
+                .into_iter()
+                .map(Transaction::from)
+                .collect(),
+            next: page.next.map(encode_cursor),
+        }
+    }
+}
+
+/// The transactions a member recorded, latest first, a page at a time: the flow form's
+/// recent entries (ADR-0074, decisions 2 and 8). Opening balances are not among them.
+#[utoipa::path(
+    get,
+    path = "/api/transactions",
+    params(ListQuery),
+    responses(
+        (status = OK, body = RecordedPage, description = "A page of the member's transactions; a `recorded_by` that is no member's has none"),
+        (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No `recorded_by`, or one that is no ID; a `limit` that is not \
+                from 1 to 50; an `after` that is no cursor (`invalid-query`)"),
+        (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No household exists yet (`first-setup-pending`)"),
+        (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No database"),
+    ),
+)]
+pub(crate) async fn list_transactions(
+    State(state): State<AppState>,
+    Extension(Caller(caller)): Extension<Caller>,
+    query: Result<Query<ListQuery>, QueryRejection>,
+) -> Response {
+    if acting_member(&caller).is_none() {
+        return first_setup_pending();
+    }
+    let Some(query) = query.ok().and_then(|Query(query)| query.query()) else {
+        return problem::response(
+            StatusCode::BAD_REQUEST,
+            ProblemType::InvalidQuery,
+            "The query does not have the expected parameters",
+        );
+    };
+    match state.app.transactions_recorded_by(query).await {
+        Ok(page) => Json(RecordedPage::from(page)).into_response(),
+        Err(_) => crate::database_unavailable(),
     }
 }
 

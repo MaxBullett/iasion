@@ -1300,7 +1300,10 @@ async fn lists_the_transactions_a_member_recorded() {
     api.send(record(SETUP_EMAIL, salary())).await;
 
     let reply = api
-        .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}&limit=3")))
+        .send(list(
+            SETUP_EMAIL,
+            &format!("?recorded_by={ALEX_ID}&limit=3"),
+        ))
         .await;
 
     assert_eq!(reply.status, StatusCode::OK, "body: {}", reply.body);
@@ -1344,7 +1347,10 @@ async fn passes_the_cursor_back_as_after() {
     let api = TestApi::start_with_app(app).await;
 
     let first = api
-        .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}&limit=1")))
+        .send(list(
+            SETUP_EMAIL,
+            &format!("?recorded_by={ALEX_ID}&limit=1"),
+        ))
         .await;
     let next = first.json()["next"].as_str().unwrap().to_owned();
     let second = api
@@ -1423,5 +1429,8 @@ async fn says_when_the_list_cannot_be_read() {
         .send(list(SETUP_EMAIL, &format!("?recorded_by={ALEX_ID}")))
         .await;
 
-    reply.assert_problem(StatusCode::SERVICE_UNAVAILABLE, problem::DATABASE_UNAVAILABLE);
+    reply.assert_problem(
+        StatusCode::SERVICE_UNAVAILABLE,
+        problem::DATABASE_UNAVAILABLE,
+    );
 }
