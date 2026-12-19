@@ -301,8 +301,9 @@ Acceptance criteria:
   EUR 200.00 at 2026-10-10, then it is one transaction with two flows: EUR -200.00 on
   the current account and EUR +200.00 on the wallet.
 - Given the same withdrawal with a EUR 2.00 fee, when I record it, then it is one
-  transaction with three flows: EUR -202.00 on the current account, EUR +200.00 on the
-  wallet and EUR +2.00 on Example Bank's implicit account.
+  transaction with four flows: EUR -200.00 and EUR -2.00 on the current account,
+  EUR +200.00 on the wallet and EUR +2.00 on Example Bank's implicit account
+  (ADR-0072).
 - Given that withdrawal with a fee, when I view household in and out, then only the
   EUR 2.00 on Example Bank's account appears, as out; the flows on household accounts
   do not.
@@ -317,11 +318,11 @@ Acceptance criteria:
   accounts are approximate as of any date from 2026-10-01 up to, but not including,
   2026-10-31 (ADR-0009, ADR-0014).
 - Given that aggregate transfer, when I add a fee of EUR 6.00 charged by Example Bank,
-  then it is one transaction with that interval and three flows: EUR -406.00 on Alex's
-  current account, EUR +400.00 on the wallet and EUR +6.00 on Example Bank's implicit
-  account (ADR-0071).
+  then it is one transaction with that interval and four flows: EUR -400.00 and
+  EUR -6.00 on Alex's current account, EUR +400.00 on the wallet and EUR +6.00 on
+  Example Bank's implicit account (ADR-0072).
 - Given Alex's current account, when I record a transfer from it to itself, then it is
-  rejected with a typed error (ADR-0071).
+  rejected with a typed error (ADR-0072).
 
 ### S-008: Correct or void a flow
 

@@ -67,15 +67,16 @@ supersedes the old one and update the old one's status.
 | [0057](0057-date-field.md) | Dates are typed into a field that reads them, with a calendar for near dates | Accepted |
 | [0058](0058-date-field-after-review.md) | The date field picks months and years, uses the system picker on touch, and an account opens today at the latest | Accepted, decision 4 superseded by ADR-0066 |
 | [0059](0059-flow-form-resets-after-save.md) | Flows are recorded in a form that stays after a save and resets for the next entry | Accepted |
-| [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted |
-| [0061](0061-recording-a-transaction-api.md) | A flow is recorded with one request to the transactions, tagged with what is recorded | Accepted |
+| [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted, decisions 1 and 2 superseded by ADR-0072 |
+| [0061](0061-recording-a-transaction-api.md) | A flow is recorded with one request to the transactions, tagged with what is recorded | Accepted, decisions 1 to 4 superseded by ADR-0072 |
 | [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted |
 | [0063](0063-message-line-closer-to-its-control.md) | The message line sits closer to its control than to the next one | Accepted |
 | [0064](0064-interval-in-two-steps.md) | An interval is picked in two steps, start then end, the same on every device | Accepted |
-| [0065](0065-interval-in-the-api.md) | A transaction is recorded with a date or an interval, and money out mirrors money in | Accepted |
+| [0065](0065-interval-in-the-api.md) | A transaction is recorded with a date or an interval, and money out mirrors money in | Accepted, decision 1 superseded by ADR-0072 |
 | [0066](0066-one-calendar-on-every-device.md) | The date field's own calendar on every device, naming the step and opening on what the field holds | Accepted |
 | [0067](0067-say-it-where-the-eye-is.md) | Hints, messages and follow-up actions appear where the person is looking | Accepted |
 | [0068](0068-calendar-says-it-in-its-top-row.md) | The calendar's top row names the step, says how to keep one day, and holds Today | Accepted |
 | [0069](0069-start-tracking-from-a-day.md) | An account's tracking starts from a day, with the balance at its start | Accepted |
 | [0070](0070-faster-local-e2e-runs.md) | Local end-to-end runs use Chromium, and a passed test's database is dropped | Accepted |
-| [0071](0071-recording-a-transfer.md) | A transfer names two accounts and an optional fee, charged on the account it comes from | Accepted |
+| [0071](0071-recording-a-transfer.md) | A transfer names two accounts and an optional fee, charged on the account it comes from | Superseded by ADR-0072 |
+| [0072](0072-recording-movements.md) | A transaction is recorded as movements, each from an account or a counterparty to another, making two flows | Accepted |
