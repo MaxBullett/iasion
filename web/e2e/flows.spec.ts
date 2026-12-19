@@ -1,21 +1,22 @@
 // S-005 to S-007: recording money in and money out, to a counterparty or to another of
-// the household's accounts (ADR-0059, ADR-0060, ADR-0064, ADR-0065, ADR-0072). One form,
-// "Record a flow", in a section of its own on the page until the app shell exists
-// (OQ-049), with a toggle at its top, "Recording": Money in or Money out, each with
-// help text once chosen. Nothing is chosen at first nor after a save. The other side is
-// "Counterparty" before a choice, "From" for money in (counterparties only) and "To"
-// for money out (counterparties, then the tracked accounts, in two groups). Money out
-// asks for a fee, with "Charged by" once a fee is entered: institutions only, prefilled
-// with the account's institution. The request is a list of movements (ADR-0072). The
-// date field, "When", takes a date or a period, picked in two steps, start then end. It
+// the household's accounts (ADR-0059, ADR-0060, ADR-0064, ADR-0065, ADR-0072, ADR-0073).
+// One form, "Record a flow", in a section of its own on the page until the app shell
+// exists (OQ-049), with a toggle at its top, "Recording": Money in or Money out, each
+// with help text once chosen. Nothing is chosen at first nor after a save, and before a
+// choice the form has only the toggle and Record; choosing shows that kind's fields
+// (ADR-0073). The other side is "From" for money in (counterparties only) and "To" for
+// money out (counterparties, then the tracked accounts, in two groups). Money out asks
+// for a fee, with "Charged by" once a fee is entered: institutions only, prefilled with
+// the account's institution. The request is a list of movements (ADR-0072). The date
+// field, "When", takes a date or a period, picked in two steps, start then end. It
 // offers the accounts with a starting point, with a way to register a new counterparty.
-// After a save the form stays: every field goes back to its default (nothing chosen,
-// today, the account used last, the rest empty), focus goes to the toggle, and a status
+// After a save the form stays: every field goes back to its default (today, the account
+// used last, the rest empty), it folds back to the toggle with focus on it, and a status
 // line in room reserved for it says what was saved until the next save. A failed save
 // clears nothing. The account used last is remembered in the browser. The instance runs
-// on the real clock, so the tests take today from the session. Each test sets up its
-// own household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner Grocer, the
-// joint current account and Alex's cash wallet, registered through the API.
+// on the real clock, so the tests take today from the session. Each test sets up its own
+// household (ADR-0047): Alex and Sam, ACME GmbH, Example Bank, Corner Grocer, the joint
+// current account and Alex's cash wallet, registered through the API.
 import type { APIRequestContext, Page } from '@playwright/test'
 import { addDays, dateLabel } from './dates.ts'
 import { create, expect, setUpHousehold, test } from './instance.ts'
@@ -322,6 +323,10 @@ async function placeInPage(button: ReturnType<typeof recordButton>) {
 test('keeps the save button still as the status line appears', async ({ page, request }) => {
   await trackJoint(request)
   await page.goto('/')
+  // The lists above the form push it down as they arrive: measure once they have.
+  const lists = page.getByRole('main')
+  await expect(lists.getByText('Corner Grocer').first()).toBeVisible()
+  await expect(lists.getByText(wallet).first()).toBeVisible()
   const before = await placeInPage(recordButton(page))
   await enterSalary(page)
 

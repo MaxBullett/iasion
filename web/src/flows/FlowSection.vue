@@ -1,18 +1,20 @@
 <script setup lang="ts">
 // Recording a flow (S-005 to S-007): one form, chosen with the "Recording" toggle at its
 // top, Money in or Money out, each with help text once chosen (ADR-0060, ADR-0072).
-// Money in comes from a counterparty, "From"; money out goes to "To", a counterparty or
-// another of the household's accounts, in two groups. A move between the household's
-// accounts is money out. Money out asks for a fee, with "Charged by" once a fee is
-// entered: institutions only, prefilled with the account's institution (ADR-0072,
-// decisions 9 and 10). "When" takes a date or a period (ADR-0064). In a section of its
-// own on the page until the app shell exists (OQ-049); the form does not depend on where
-// it sits. It offers the accounts with a starting point and every counterparty, with a
-// way to register a new one in a dialog. After a save the form stays: every field goes
-// back to its default (nothing chosen, today, the account used last, the rest empty),
-// focus goes to the toggle, and the status line says what was saved until the next
-// save (ADR-0059, ADR-0060). A failed save clears nothing. A refusal shows at the field
-// it is about, a failure of the whole request above the button.
+// Before a choice the form has only the toggle and Record; choosing shows that kind's
+// fields (ADR-0073). Money in comes from a counterparty, "From"; money out goes to "To",
+// a counterparty or another of the household's accounts, in two groups. A move between
+// the household's accounts is money out. Money out asks for a fee, with "Charged by"
+// once a fee is entered: institutions only, prefilled with the account's institution
+// (ADR-0072, decisions 9 and 10). "When" takes a date or a period (ADR-0064). In a
+// section of its own on the page until the app shell exists (OQ-049); the form does not
+// depend on where it sits. It offers the accounts with a starting point and every
+// counterparty, with a way to register a new one in a dialog. After a save the form
+// stays: every field goes back to its default (today, the account used last, the rest
+// empty), nothing is chosen, so the form folds back to the toggle with focus on it, and
+// the status line says what was saved until the next save (ADR-0059, ADR-0060,
+// ADR-0073). A failed save clears nothing. A refusal shows at the field it is about, a
+// failure of the whole request above the button.
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
 import type { ApiClient } from '../api/client'
@@ -68,16 +70,8 @@ const kindOptions = [
 const moneyOut = computed(() => kind.value === 'money_out')
 /** "Charged by" is asked once a fee is entered (ADR-0072, decision 9). */
 const feeEntered = computed(() => moneyOut.value && entry.fee.trim() !== '')
-const otherLabel = computed(() => {
-  switch (kind.value) {
-    case 'money_in':
-      return 'From'
-    case 'money_out':
-      return 'To'
-    default:
-      return 'Counterparty'
-  }
-})
+/** The other side: where money in comes from, or where money out goes. */
+const otherLabel = computed(() => (moneyOut.value ? 'To' : 'From'))
 const message = ref<Message | null>(null)
 const status = ref<string | null>(null)
 const busy = ref(false)
@@ -91,7 +85,7 @@ const accountOptions = computed(() =>
 
 const counterparties = computed(() => directory.counterparties.value ?? [])
 
-/** From for money in and before a choice; To, with the accounts, for money out. */
+/** From, counterparties only, for money in; To, with the accounts, for money out. */
 const otherOptions = computed(() =>
   moneyOut.value
     ? toOptions(counterparties.value, tracked.value)
@@ -233,70 +227,72 @@ void directory.load()
         :hint="kindHint(kind)"
         :message="fieldMessage('kind')"
       />
-      <UiCombobox
-        id="record-flow-account"
-        v-model="entry.account"
-        label="Account"
-        :options="accountOptions"
-        :message="fieldMessage('account')"
-      />
-      <UiCombobox
-        id="record-flow-from"
-        v-model="other"
-        :label="otherLabel"
-        :options="otherOptions"
-        create-label="New counterparty…"
-        create-group="Counterparties"
-        :message="fieldMessage('other')"
-        @create="createCounterparty"
-      />
-      <UiDateField
-        id="record-flow-date"
-        v-model="entry.date"
-        label="When"
-        mode="interval"
-        :today="today"
-        :message="fieldMessage('date')"
-      />
-      <UiField
-        id="record-flow-amount"
-        v-model="entry.amount"
-        label="Amount"
-        type="text"
-        inputmode="decimal"
-        autocomplete="off"
-        suffix="EUR"
-        :message="fieldMessage('amount')"
-      />
-      <template v-if="moneyOut">
+      <template v-if="kind">
+        <UiCombobox
+          id="record-flow-account"
+          v-model="entry.account"
+          label="Account"
+          :options="accountOptions"
+          :message="fieldMessage('account')"
+        />
+        <UiCombobox
+          id="record-flow-from"
+          v-model="other"
+          :label="otherLabel"
+          :options="otherOptions"
+          create-label="New counterparty…"
+          create-group="Counterparties"
+          :message="fieldMessage('other')"
+          @create="createCounterparty"
+        />
+        <UiDateField
+          id="record-flow-date"
+          v-model="entry.date"
+          label="When"
+          mode="interval"
+          :today="today"
+          :message="fieldMessage('date')"
+        />
         <UiField
-          id="record-flow-fee"
-          v-model="entry.fee"
-          label="Fee"
+          id="record-flow-amount"
+          v-model="entry.amount"
+          label="Amount"
           type="text"
           inputmode="decimal"
           autocomplete="off"
           suffix="EUR"
-          :message="fieldMessage('fee')"
+          :message="fieldMessage('amount')"
         />
-        <UiCombobox
-          v-if="feeEntered"
-          id="record-flow-charged-by"
-          v-model="entry.chargedBy"
-          label="Charged by"
-          :options="institutionOptions"
-          create-label="New institution…"
-          :message="fieldMessage('chargedBy')"
-          @create="createInstitution"
+        <template v-if="moneyOut">
+          <UiField
+            id="record-flow-fee"
+            v-model="entry.fee"
+            label="Fee"
+            type="text"
+            inputmode="decimal"
+            autocomplete="off"
+            suffix="EUR"
+            :message="fieldMessage('fee')"
+          />
+          <UiCombobox
+            v-if="feeEntered"
+            id="record-flow-charged-by"
+            v-model="entry.chargedBy"
+            label="Charged by"
+            :options="institutionOptions"
+            create-label="New institution…"
+            :message="fieldMessage('chargedBy')"
+            @create="createInstitution"
+          />
+        </template>
+        <UiField
+          id="record-flow-note"
+          v-model="entry.note"
+          label="Note"
+          type="text"
+          autocomplete="off"
         />
       </template>
-      <UiField
-        id="record-flow-note"
-        v-model="entry.note"
-        label="Note"
-        type="text"
-        autocomplete="off"
-      />
       <UiErrorBox v-if="message && message.field === null">{{ message.text }}</UiErrorBox>
       <div class="actions">
         <UiButton variant="primary" size="lg" type="submit" :disabled="busy">Record</UiButton>
