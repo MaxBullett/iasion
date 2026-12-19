@@ -1,7 +1,8 @@
 # 0074: A form shows what it saved as a recent entry, and its button the request
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-19
+- Supersedes: ADR-0059, decision 3; ADR-0073, the Status line in decisions 1 and 3
 - Related: ADR-0059, ADR-0062, ADR-0067, ADR-0073, S-008
 
 ## Context

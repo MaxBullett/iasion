@@ -66,7 +66,7 @@ supersedes the old one and update the old one's status.
 | [0056](0056-registered-accounts-are-owned-by-members.md) | Registered accounts are owned by members; implicit accounts take no opening balance | Accepted |
 | [0057](0057-date-field.md) | Dates are typed into a field that reads them, with a calendar for near dates | Accepted |
 | [0058](0058-date-field-after-review.md) | The date field picks months and years, uses the system picker on touch, and an account opens today at the latest | Accepted, decision 4 superseded by ADR-0066 |
-| [0059](0059-flow-form-resets-after-save.md) | Flows are recorded in a form that stays after a save and resets for the next entry | Accepted |
+| [0059](0059-flow-form-resets-after-save.md) | Flows are recorded in a form that stays after a save and resets for the next entry | Accepted, decision 3 superseded by ADR-0074 |
 | [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted, decisions 1 and 2 superseded by ADR-0072 |
 | [0061](0061-recording-a-transaction-api.md) | A flow is recorded with one request to the transactions, tagged with what is recorded | Accepted, decisions 1 to 4 superseded by ADR-0072 |
 | [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted |
@@ -80,5 +80,5 @@ supersedes the old one and update the old one's status.
 | [0070](0070-faster-local-e2e-runs.md) | Local end-to-end runs use Chromium, and a passed test's database is dropped | Accepted |
 | [0071](0071-recording-a-transfer.md) | A transfer names two accounts and an optional fee, charged on the account it comes from | Superseded by ADR-0072 |
 | [0072](0072-recording-movements.md) | A transaction is recorded as movements, each from an account or a counterparty to another, making two flows | Accepted |
-| [0073](0073-recording-choice-first.md) | The flow form shows what is recorded first, and its fields once chosen | Accepted |
-| [0074](0074-recent-entries.md) | A form shows what it saved as a recent entry, and its button the request | Proposed |
+| [0073](0073-recording-choice-first.md) | The flow form shows what is recorded first, and its fields once chosen | Accepted, the Status line in decisions 1 and 3 superseded by ADR-0074 |
+| [0074](0074-recent-entries.md) | A form shows what it saved as a recent entry, and its button the request | Accepted |
