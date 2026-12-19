@@ -15,6 +15,7 @@ import type {
   Problem,
   Session,
   Transaction,
+  TransactionPage,
 } from '../api/client'
 
 export const setupSession: Session = {
@@ -349,4 +350,23 @@ export function recordTransactionProblemHandler(baseUrl: string, body: Problem) 
 
 export function recordTransactionUnreachableHandler(baseUrl: string) {
   return http.post(`${baseUrl}/api/transactions`, () => HttpResponse.error())
+}
+
+/**
+ * `GET /api/transactions` answering `page`, the transactions a member recorded, latest
+ * first (ADR-0074, decision 8). `asked` gets each request's URL.
+ */
+export function recordedTransactionsHandler(
+  baseUrl: string,
+  page: TransactionPage,
+  asked?: (url: URL) => void,
+) {
+  return http.get<never, never, TransactionPage>(`${baseUrl}/api/transactions`, ({ request }) => {
+    asked?.(new URL(request.url))
+    return HttpResponse.json(page)
+  })
+}
+
+export function recordedTransactionsUnreachableHandler(baseUrl: string) {
+  return http.get(`${baseUrl}/api/transactions`, () => HttpResponse.error())
 }

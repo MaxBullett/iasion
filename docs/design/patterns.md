@@ -79,8 +79,8 @@ Three levels, decided by the backend and shown where the input is:
 - A draft survives a failed save and a dropped connection.
 - Recording a flow asks what is recorded first and shows its fields once chosen. It
   keeps the form after a save: every field goes back to its default, the form folds back
-  to the choice with focus on it, and a Status line says what was saved (ADR-0059,
-  ADR-0073).
+  to the choice with focus on it, Record says "Recorded" for a moment, and what was
+  saved appears as a recent entry under the form (ADR-0059, ADR-0073, ADR-0074).
 - Nothing moves while you type or leave a field: every control that can carry a
   message keeps one line for it, whether it says anything or not, so a date field's
   reading or a refusal fills room that was there (ADR-0062). A button that moves

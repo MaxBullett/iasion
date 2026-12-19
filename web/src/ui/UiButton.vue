@@ -1,20 +1,30 @@
 <script setup lang="ts">
 // A button (docs/design/components.md, Button): primary in signal for the one main
 // action of a view or form, secondary for every other action. A link that navigates
-// is an <a>, not this.
+// is an <a>, not this. `busy` is a save button saying what its request is doing
+// (ADR-0074, decision 1): it cannot be pressed then, without looking disabled, and takes
+// the secondary look, as `signal` is for a button that can be pressed. The form ignores
+// a submit while it is busy.
 withDefaults(
   defineProps<{
     variant?: 'primary' | 'secondary'
     type?: 'button' | 'submit'
     size?: 'md' | 'lg'
     disabled?: boolean
+    busy?: boolean
   }>(),
-  { variant: 'secondary', type: 'button', size: 'md', disabled: false },
+  { variant: 'secondary', type: 'button', size: 'md', disabled: false, busy: false },
 )
 </script>
 
 <template>
-  <button :type="type" :disabled="disabled" class="button" :class="[variant, size]">
+  <button
+    :type="type"
+    :disabled="disabled"
+    :aria-disabled="busy ? 'true' : undefined"
+    class="button"
+    :class="[busy ? 'secondary busy' : variant, size]"
+  >
     <slot />
   </button>
 </template>
@@ -58,6 +68,14 @@ withDefaults(
 
   &:hover:enabled {
     background: var(--surface-3);
+  }
+}
+
+.busy {
+  cursor: default;
+
+  &:hover:enabled {
+    background: var(--surface-2);
   }
 }
 

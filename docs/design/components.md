@@ -18,7 +18,7 @@ is built with the first story that needs it, following its section here.
 | Error box (States) | `UiErrorBox` |
 | Pill | `UiPill` |
 | Date field | `UiDateField`, its calendar `UiDateCalendar` |
-| Status line | `UiStatusLine` |
+| Recent entries | `UiRecentEntries` |
 | Figure, Table, List row, Notice, Member split, Navigation, Segmented control, Stepper, Empty and Loading (States), Flow chart | not yet |
 
 ## Button
@@ -33,6 +33,11 @@ Use:
 - Secondary: every other action, `surface-2` with a `control` border.
 - Icon-only: square, with an `aria-label` ("Previous day").
 - Large (`control-lg`): on phone, and for the save button of a form.
+- A form's save button says what its request is doing: while it runs ("Recording…"),
+  and for about two seconds after it succeeds, with a check ("Recorded"), or until the
+  next entry starts. In both it
+  takes the secondary look and cannot be pressed, and it keeps one width throughout
+  (ADR-0074).
 - Action link: an action inside text or a list, underlined in `signal`, when a button
   would be too heavy ("Show 25 Oct"). Every `<a>` looks like this by default.
 
@@ -510,29 +515,52 @@ Don't:
 - Open a dialog from a dialog.
 - Use it for a message that needs no input; that is a notice or a field's message.
 
-## Status line
+## Recent entries
 
-A status line says what a form just saved, so it can be checked, while the form stays
-for the next entry (ADR-0059).
+Recent entries show what a form saved, latest first, so each entry can be checked
+against what it was entered from, while the form stays for the next one, and so work
+picked up again starts where it stopped (ADR-0059, ADR-0074).
 
 Use:
 
-- Under the form's save button, in room reserved for one line whether or not it shows,
-  so nothing moves when it appears.
-- One sentence naming what was saved with the values that identify it: "Recorded
-  EUR 3,800.00 from ACME GmbH into Current account, Wed 28 Oct 2026".
-- Until the next save replaces it.
+- Under the form, in a list of its own with a heading that says what it holds ("Last
+  recorded"). One form, one list; never one list for several forms.
+- One row per entry, naming what identifies it: for a flow, from and to, the date, the
+  amount with its unit, and a fee in the second line. A note follows in full as a third
+  line, only when there is one.
+- Which way the money went, by sign and direction, never by colour: the amount signed
+  for the household ("+" in, "−" out, no sign for a move between the household's
+  accounts), an icon in `ink-3` at the row's start, horizontal as the title reads (an
+  arrow into a box on the right for in, out of a box on the left for out, two opposing
+  arrows for a move; never up or down, which reads as a gain or a loss), named for
+  screen readers ("Money in", "Money out", "Transfer"), and "Transfer" in the second
+  line for a move.
+- What the signed-in member saved, read from the API, so it survives a reload. Three
+  rows at first; the action link "Show more" fetches the next ten and goes once there
+  are no more. Not shown while empty.
+- While loading: the heading and three skeleton rows (States, Loading), the list
+  `aria-busy="true"`; while "Show more" fetches, three skeleton rows in its place. If
+  the list cannot be read, an Error box with "Try again" (States) in its place; if
+  more cannot be read, the rows stay and the Error box goes under them.
+- The new row arrives with a `surface-3` fill that fades out over about 1.5 seconds,
+  once. Under reduced motion the fill holds for two seconds and goes without fading.
+- Where the form's result already shows in a list next to it, that list is its recent
+  entries; the new row flashes the same way.
 
 Provide:
 
-- `role="status"`, so screen readers announce it without moving focus.
-- Amounts and dates as the rest of the UI shows them.
+- A list (`<ul>`) on `surface`, rows apart by `line` hairlines, amounts in tabular
+  figures.
+- A visually hidden `role="status"` region beside it that says each save in one
+  sentence: "Recorded EUR 3,800.00 from ACME GmbH into Joint current account, Wed 28 Oct
+  2026". The list itself is not live.
 
 Don't:
 
-- Fade it on a timer, or float it over the view as a toast.
-- Use it for errors: a request that failed is an Error box (States), rejected input
-  belongs at the field.
+- Reserve room for it on the page, or show anything in it for a failed save: a failure
+  is at the field or in an Error box (States).
+- Fade the rows away on a timer, or float the list over the view as a toast.
+- Put an action in a row other than its undo, which comes with S-008.
 
 ## Ownership split
 

@@ -354,6 +354,32 @@ pub struct RecordedFlow {
     pub amount: Money,
 }
 
+/// Which transactions to list: the ones `recorded_by` recorded, latest first, at most
+/// `limit`, after `after` if given (ADR-0074, decision 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedTransactions {
+    pub recorded_by: MemberId,
+    pub after: Option<RecordedCursor>,
+    /// From 1; the API takes at most 50.
+    pub limit: u32,
+}
+
+/// Where a page of recorded transactions ended: when its last one was recorded, and its
+/// ID for ties. The API hands it out opaque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordedCursor {
+    pub recorded_at: jiff::Timestamp,
+    pub transaction: TransactionId,
+}
+
+/// A page of recorded transactions, each as recording answers it, with the cursor for
+/// the next page; `None` on the last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionPage {
+    pub transactions: Vec<RecordedTransaction>,
+    pub next: Option<RecordedCursor>,
+}
+
 /// The account a flow is on, named: a registered account by its name, an implicit
 /// account by its party (ADR-0055: implicit accounts have no name).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,6 +493,10 @@ pub trait Application: Send + Sync {
         acting: MemberId,
         command: RecordTransaction,
     ) -> BoxFuture<'_, Result<RecordedTransaction, RecordTransactionError>>;
+    fn transactions_recorded_by(
+        &self,
+        query: RecordedTransactions,
+    ) -> BoxFuture<'_, Result<TransactionPage, Unavailable>>;
 }
 
 /// The application layer on PostgreSQL. Each command is one transaction across the
@@ -1006,6 +1036,59 @@ impl PgApp {
             flows: named,
             version: stored.version,
         })
+    }
+
+    /// The transactions `query.recorded_by` recorded, latest first, as recording answers
+    /// them, a page at a time (ADR-0074, decision 8). Opening balances are not among
+    /// them. A member who recorded nothing, or an ID that is no member, has none.
+    pub async fn transactions_recorded_by(
+        &self,
+        query: RecordedTransactions,
+    ) -> Result<TransactionPage, Unavailable> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        let limit = query.limit.max(1);
+        // One more than asked tells whether there is a next page.
+        let mut stored = ledger::transactions_recorded_by(
+            &mut connection,
+            query.recorded_by,
+            query.after.map(|cursor| ledger::RecordedPlace {
+                recorded_at: cursor.recorded_at,
+                transaction: cursor.transaction,
+            }),
+            i64::from(limit) + 1,
+        )
+        .await
+        .map_err(unavailable)?;
+        let more = stored.len() > limit as usize;
+        stored.truncate(limit as usize);
+        let next = more
+            .then(|| stored.last())
+            .flatten()
+            .map(|last| RecordedCursor {
+                recorded_at: last.version.recorded_at,
+                transaction: last.id,
+            });
+        let mut transactions = Vec::with_capacity(stored.len());
+        for found in stored {
+            let mut flows = Vec::with_capacity(found.flows.len());
+            for flow in found.flows {
+                flows.push(RecordedFlow {
+                    id: flow.id,
+                    account: transaction_account(&mut connection, flow.account)
+                        .await
+                        .map_err(|_| Unavailable)?,
+                    amount: flow.amount,
+                });
+            }
+            transactions.push(RecordedTransaction {
+                id: found.id,
+                valid_time: found.valid_time,
+                note: found.note,
+                flows,
+                version: found.version,
+            });
+        }
+        Ok(TransactionPage { transactions, next })
     }
 
     /// The current, non-void opening balance of `account`, if it has one.
@@ -1626,5 +1709,12 @@ impl Application for PgApp {
         command: RecordTransaction,
     ) -> BoxFuture<'_, Result<RecordedTransaction, RecordTransactionError>> {
         Box::pin(PgApp::record_transaction(self, acting, command))
+    }
+
+    fn transactions_recorded_by(
+        &self,
+        query: RecordedTransactions,
+    ) -> BoxFuture<'_, Result<TransactionPage, Unavailable>> {
+        Box::pin(PgApp::transactions_recorded_by(self, query))
     }
 }

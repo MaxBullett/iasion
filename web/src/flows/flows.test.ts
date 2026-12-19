@@ -18,6 +18,8 @@ import {
   transactionAnswer,
   recordTransactionProblemHandler,
   recordTransactionUnreachableHandler,
+  recordedTransactionsHandler,
+  recordedTransactionsUnreachableHandler,
 } from '../mocks/handlers'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import {
@@ -27,11 +29,13 @@ import {
   fromOptions,
   initialEntry,
   kindHint,
+  lastRecorded,
   prefilledChargedBy,
   recordFlow,
   recordMoneyIn,
   rememberAccount,
   rememberedAccount,
+  recentEntry,
   statusText,
   switchKind,
   toOptions,
@@ -1077,5 +1081,176 @@ describe('statusText, to an account and with a fee', () => {
     expect(statusText(transaction)).toBe(
       'Recorded EUR 54.20 to Grocery merchants from Joint current account, fee EUR 1.00 to Example Bank, Wed 14 Oct 2026',
     )
+  })
+})
+
+// --- ADR-0074: recent entries ----------------------------------------------------------
+
+describe('recentEntry', () => {
+  /**
+   * ADR-0074, decision 2: one row per save, naming what identifies it: from and to, the
+   * date, and the amount with its unit, signed for the household, with the direction
+   * its icon shows (components.md, Recent entries).
+   */
+  it('names money in: from and to, date, a signed amount and its direction', () => {
+    const transaction = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
+
+    expect(recentEntry(transaction)).toEqual({
+      id: transaction.id,
+      title: 'ACME GmbH → Joint current account',
+      detail: 'Wed 28 Oct 2026',
+      note: null,
+      direction: 'in',
+      amount: '+3,800.00',
+      unit: 'EUR',
+    })
+  })
+
+  /** ADR-0074, decision 2: the note in full, for its third line. */
+  it('carries the note', () => {
+    const transaction = transactionAnswer({
+      ...moneyIn(acme, '3800.00', { date: '2026-10-28' }),
+      note: 'October salary, includes bonus',
+    })
+
+    expect(recentEntry(transaction).note).toBe('October salary, includes bonus')
+  })
+
+  /** Money out is signed with a real minus. */
+  it('names money out to a counterparty', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ counterparty: merchants }, '54.20', { date: '2026-10-14' }),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      title: 'Joint current account → Grocery merchants',
+      detail: 'Wed 14 Oct 2026',
+      direction: 'out',
+      amount: '−54.20',
+    })
+  })
+
+  /**
+   * A move between the household's accounts is entered as money out (ADR-0072, decision
+   * 8), but for the household it is neither in nor out (ADR-0012): a transfer, unsigned.
+   */
+  it('names money out to another account as a transfer, without a sign', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ account: wallet }, '200.00', { date: '2026-10-10' }),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      title: "Joint current account → Alex's cash wallet",
+      detail: 'Sat 10 Oct 2026 · Transfer',
+      direction: 'transfer',
+      amount: '200.00',
+    })
+  })
+
+  /** A fee goes in the second line, with who charged it; the amount is what moved. */
+  it('names a fee and who charged it in the second line', () => {
+    const transaction = transactionAnswer(
+      moneyOut(
+        { account: wallet },
+        '200.00',
+        { date: '2026-10-10' },
+        { amount: '2.00', chargedBy: exampleBank.id },
+      ),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      title: "Joint current account → Alex's cash wallet",
+      detail: 'Sat 10 Oct 2026 · Transfer · fee 2.00 to Example Bank',
+      direction: 'transfer',
+      amount: '200.00',
+      unit: 'EUR',
+    })
+  })
+
+  /** An aggregate flow names its period as the date field shows it. */
+  it('names the period of an aggregate flow', () => {
+    const transaction = transactionAnswer(
+      moneyOut({ counterparty: merchants }, '640.00', {
+        interval: { first: '2026-10-01', last: '2026-10-31' },
+      }),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      detail: 'Thu 1 Oct – Sat 31 Oct 2026',
+      amount: '−640.00',
+    })
+  })
+
+  /** Money out with a fee: the amount is what went to the counterparty, signed. */
+  it('names a fee on money out to a counterparty', () => {
+    const transaction = transactionAnswer(
+      moneyOut(
+        { counterparty: merchants },
+        '54.20',
+        { date: '2026-10-14' },
+        { amount: '1.00', chargedBy: exampleBank.id },
+      ),
+    )
+
+    expect(recentEntry(transaction)).toMatchObject({
+      detail: 'Wed 14 Oct 2026 · fee 1.00 to Example Bank',
+      direction: 'out',
+      amount: '−54.20',
+    })
+  })
+})
+
+describe('lastRecorded', () => {
+  const member = householdMembers[0]!.id
+  const salaryRecorded = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
+
+  /**
+   * ADR-0074, decisions 2 and 8: the member's last three, as rows, with the cursor for
+   * what follows.
+   */
+  it("asks for the member's last three and makes rows of them", async () => {
+    const asked: URL[] = []
+    server.use(
+      recordedTransactionsHandler(
+        baseUrl,
+        { transactions: [salaryRecorded], next: 'cursor-1' },
+        (url) => asked.push(url),
+      ),
+    )
+
+    expect(await lastRecorded(client, member)).toEqual({
+      kind: 'listed',
+      entries: [recentEntry(salaryRecorded)],
+      next: 'cursor-1',
+    })
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.searchParams.get('recorded_by')).toBe(member)
+    expect(asked[0]!.searchParams.get('limit')).toBe('3')
+    expect(asked[0]!.searchParams.has('after')).toBe(false)
+  })
+
+  /** "Show more" asks for the next ten after the cursor; the last page has none. */
+  it('asks for ten more after the cursor', async () => {
+    const asked: URL[] = []
+    server.use(
+      recordedTransactionsHandler(baseUrl, { transactions: [salaryRecorded], next: null }, (url) =>
+        asked.push(url),
+      ),
+    )
+
+    expect(await lastRecorded(client, member, 'cursor-1')).toEqual({
+      kind: 'listed',
+      entries: [recentEntry(salaryRecorded)],
+      next: null,
+    })
+    expect(asked[0]!.searchParams.get('limit')).toBe('10')
+    expect(asked[0]!.searchParams.get('after')).toBe('cursor-1')
+  })
+
+  /** Decision 2: when the list cannot be read, the form says so in its place. */
+  it('says when the server cannot be reached', async () => {
+    server.use(recordedTransactionsUnreachableHandler(baseUrl))
+
+    expect(await lastRecorded(client, member)).toEqual({ kind: 'unreachable' })
   })
 })

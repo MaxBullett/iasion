@@ -434,6 +434,60 @@ pub async fn transaction(
     }))
 }
 
+/// Where a page of [`transactions_recorded_by`] ended: when its last transaction's
+/// current version was recorded, and the transaction's ID for ties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordedPlace {
+    pub recorded_at: jiff::Timestamp,
+    pub transaction: TransactionId,
+}
+
+/// At most `limit` current, non-void transactions whose current version `member`
+/// recorded, latest recorded first, ties by ID, after `after` if given (ADR-0074,
+/// decision 8). Opening balances are left out: they are recorded with their checkpoint
+/// in the accounts section (ADR-0015). Which version of a corrected transaction orders
+/// it is S-008's to decide; until then each has one.
+pub async fn transactions_recorded_by(
+    connection: &mut PgConnection,
+    member: MemberId,
+    after: Option<RecordedPlace>,
+    limit: i64,
+) -> sqlx::Result<Vec<Transaction>> {
+    let after_at = after.map(|place| jiff_sqlx::Timestamp::from(place.recorded_at));
+    let after_id = after.map(|place| place.transaction.as_uuid());
+    let ids = sqlx::query_scalar!(
+        r#"SELECT v.transaction_id
+           FROM ledger.transaction_versions v
+           WHERE v.recorded_by = $1
+             AND NOT v.voids
+             AND NOT EXISTS (
+                 SELECT 1 FROM ledger.transaction_versions later
+                 WHERE later.transaction_id = v.transaction_id AND later.version > v.version
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM ledger.opening_balances o
+                 WHERE o.transaction_id = v.transaction_id
+             )
+             AND ($2::timestamptz IS NULL
+                  OR (v.recorded_at, v.transaction_id) < ($2::timestamptz, $3::uuid))
+           ORDER BY v.recorded_at DESC, v.transaction_id DESC
+           LIMIT $4"#,
+        member.party().as_uuid(),
+        after_at as _,
+        after_id,
+        limit
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut transactions = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(found) = transaction(&mut *connection, TransactionId::from_uuid(id)).await? {
+            transactions.push(found);
+        }
+    }
+    Ok(transactions)
+}
+
 /// The flows on `account` in current, non-void transactions, each with its
 /// transaction's valid time (ADR-0009, ADR-0014).
 pub async fn flows_on(

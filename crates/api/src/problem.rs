@@ -49,6 +49,10 @@ pub const UNKNOWN_TIME_ZONE: &str = "/problems/unknown-time-zone";
 /// 400: a body that is not what the route takes.
 pub const INVALID_BODY: &str = "/problems/invalid-body";
 
+/// 400: query parameters that are not what the route takes: one missing, out of range,
+/// or not of its kind (ADR-0074, decision 8).
+pub const INVALID_QUERY: &str = "/problems/invalid-query";
+
 /// 422: an account's ownership shares do not sum to exactly 1 (ADR-0019). Names the
 /// actual sum in `sum`.
 pub const SHARES_DO_NOT_SUM_TO_ONE: &str = "/problems/shares-do-not-sum-to-one";
@@ -191,6 +195,8 @@ pub enum ProblemType {
     NotFound,
     #[serde(rename = "/problems/invalid-body")]
     InvalidBody,
+    #[serde(rename = "/problems/invalid-query")]
+    InvalidQuery,
     #[serde(rename = "/problems/first-setup-pending")]
     FirstSetupPending,
     #[serde(rename = "/problems/household-exists")]
@@ -243,7 +249,7 @@ pub enum ProblemType {
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 32] = [
+    pub const ALL: [ProblemType; 33] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -252,6 +258,7 @@ impl ProblemType {
         Self::DatabaseUnavailable,
         Self::NotFound,
         Self::InvalidBody,
+        Self::InvalidQuery,
         Self::FirstSetupPending,
         Self::HouseholdExists,
         Self::SameName,
@@ -289,6 +296,7 @@ impl ProblemType {
             Self::DatabaseUnavailable => DATABASE_UNAVAILABLE,
             Self::NotFound => NOT_FOUND,
             Self::InvalidBody => INVALID_BODY,
+            Self::InvalidQuery => INVALID_QUERY,
             Self::FirstSetupPending => FIRST_SETUP_PENDING,
             Self::HouseholdExists => HOUSEHOLD_EXISTS,
             Self::SameName => SAME_NAME,

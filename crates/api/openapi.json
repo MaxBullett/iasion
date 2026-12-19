@@ -547,6 +547,84 @@
       }
     },
     "/api/transactions": {
+      "get": {
+        "summary": "The transactions a member recorded, latest first, a page at a time: the flow form's\nrecent entries (ADR-0074, decisions 2 and 8). Opening balances are not among them.",
+        "operationId": "list_transactions",
+        "parameters": [
+          {
+            "name": "recorded_by",
+            "in": "query",
+            "description": "The member who recorded them.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many at most, from 1 to 50; 10 without.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 50,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` of the page before, to answer the ones that follow it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the member's transactions; a `recorded_by` that is no member's has none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `recorded_by`, or one that is no ID; a `limit` that is not from 1 to 50; an `after` that is no cursor (`invalid-query`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "record_transaction",
         "requestBody": {
@@ -1258,6 +1336,7 @@
           "/problems/database-unavailable",
           "/problems/not-found",
           "/problems/invalid-body",
+          "/problems/invalid-query",
           "/problems/first-setup-pending",
           "/problems/household-exists",
           "/problems/same-name",
@@ -1283,6 +1362,30 @@
           "/problems/same-account",
           "/problems/no-household-account"
         ]
+      },
+      "RecordedPage": {
+        "type": "object",
+        "description": "A page of the transactions a member recorded (ADR-0074, decision 8).",
+        "required": [
+          "transactions",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed back as `after`, it answers the ones that follow; `null` when there are no\nmore."
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transaction"
+            },
+            "description": "Latest recorded first, each as recording answers it."
+          }
+        }
       },
       "Session": {
         "type": "object",

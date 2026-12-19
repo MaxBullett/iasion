@@ -134,6 +134,15 @@ fixed order of members (ADR-0019, decision 4). A transaction without a flow on a
 household account moves nothing for any member. S-013 shows these figures over a
 period; until then S-007 verifies them per transaction.
 
+The transactions a member recorded are `transactions_recorded_by` (ADR-0074, decision
+8): the current, non-void ones whose current version the member recorded, latest
+recorded first, ties broken by the transaction's ID, at most a given number, after a
+given place (when recorded and the ID) if one is given. Opening balances are not among
+them; they are recorded in the accounts section. A place marks where a page ended, so a
+transaction recorded between two pages neither repeats a row nor skips one. An index on
+who recorded a version, when, and the transaction keeps the query to the member's
+versions. Which version of a corrected transaction orders it comes with S-008.
+
 ## Implements
 
 Household's port "does the Ledger refer to this party?" (ADR-0025, ADR-0027).

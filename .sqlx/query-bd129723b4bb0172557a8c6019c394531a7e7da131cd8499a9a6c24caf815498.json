@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.transaction_id\n           FROM ledger.transaction_versions v\n           WHERE v.recorded_by = $1\n             AND NOT v.voids\n             AND NOT EXISTS (\n                 SELECT 1 FROM ledger.transaction_versions later\n                 WHERE later.transaction_id = v.transaction_id AND later.version > v.version\n             )\n             AND NOT EXISTS (\n                 SELECT 1 FROM ledger.opening_balances o\n                 WHERE o.transaction_id = v.transaction_id\n             )\n             AND ($2::timestamptz IS NULL\n                  OR (v.recorded_at, v.transaction_id) < ($2::timestamptz, $3::uuid))\n           ORDER BY v.recorded_at DESC, v.transaction_id DESC\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "transaction_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.transaction_versions",
+            "name": "transaction_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bd129723b4bb0172557a8c6019c394531a7e7da131cd8499a9a6c24caf815498"
+}

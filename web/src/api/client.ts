@@ -19,6 +19,7 @@ export type NewAccount = components['schemas']['NewAccount']
 export type NewOpeningBalance = components['schemas']['NewOpeningBalance']
 export type NewTransaction = components['schemas']['NewTransaction']
 export type Transaction = components['schemas']['Transaction']
+export type TransactionPage = components['schemas']['RecordedPage']
 
 /**
  * A client for the API at `baseUrl`, by default the page's own origin. It looks up
