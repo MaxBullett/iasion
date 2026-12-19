@@ -67,8 +67,8 @@ Three levels, decided by the backend and shown where the input is:
 - Ask only what applies: a question whose answer is already settled is not shown,
   e.g. the ownership shares of an account with one owner. It appears once it matters.
 - Defaults: today's date, the account used last. Amounts are entered without a sign;
-  the direction comes from what is recorded: money in, money out or a transfer, chosen
-  in one form (ADR-0060).
+  the direction comes from what is recorded: money in or money out, a move between the
+  household's accounts being money out, chosen in one form (ADR-0060, ADR-0072).
 - Dates are typed into a date field that reads "30.9", "30 Sep" or "yesterday" and
   shows what it read; a calendar beside it covers the dates near today.
 - Amount fields right-align, use tabular figures and the number pad on phone
@@ -77,8 +77,10 @@ Three levels, decided by the backend and shown where the input is:
 - Phone: one column, controls `control-lg`, the primary button at the bottom within
   thumb reach.
 - A draft survives a failed save and a dropped connection.
-- Recording a flow keeps the form after a save: every field goes back to its default,
-  focus goes to the first field, and a Status line says what was saved (ADR-0059).
+- Recording a flow asks what is recorded first and shows its fields once chosen. It
+  keeps the form after a save: every field goes back to its default, the form folds back
+  to the choice with focus on it, and a Status line says what was saved (ADR-0059,
+  ADR-0073).
 - Nothing moves while you type or leave a field: every control that can carry a
   message keeps one line for it, whether it says anything or not, so a date field's
   reading or a refusal fills room that was there (ADR-0062). A button that moves
