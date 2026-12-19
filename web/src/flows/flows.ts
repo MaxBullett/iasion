@@ -1,14 +1,16 @@
 // Recording what the flow form records (S-005 to S-007, ADR-0059, ADR-0060, ADR-0061,
-// ADR-0064, ADR-0065, ADR-0072): money in from a counterparty, money out to a
+// ADR-0064, ADR-0065, ADR-0072, ADR-0074): money in from a counterparty, money out to a
 // counterparty or to another of the household's accounts, with a fee, on a date or over
-// a period. The rules are the backend's. This turns what was entered into movements,
-// the refusals into messages at the fields they point at, and the recorded transaction
-// into the status line. The account used last is a preference of this browser, not a
-// fact, so it is kept in the browser's storage, never in the database (ADR-0028).
+// a period. The rules are the backend's. This turns what was entered into movements, the
+// refusals into messages at the fields they point at, and the recorded transaction into
+// its recent entry and what is said of it. The account used last is a preference of this
+// browser, not a fact, so it is kept in the browser's storage, never in the database
+// (ADR-0028).
 import { amountText, dateText, type AccountRow } from '../accounts/accounts'
 import type { ApiClient, NewTransaction, Transaction } from '../api/client'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
+import type { RecentEntry } from '../ui/recentEntries'
 
 /** What the form records, as the toggle chooses it (ADR-0072, decision 8). */
 export type FlowKind = 'money_in' | 'money_out'
@@ -378,7 +380,7 @@ export function recordMoneyIn(
 }
 
 /**
- * The status line after a save (ADR-0059, decision 3), read from the flows, two per
+ * What a save says to screen readers (ADR-0074, decision 4), read from the flows, two per
  * movement (ADR-0072, decision 3): "Recorded EUR 3,800.00 from ACME GmbH into Joint
  * current account, Wed 28 Oct 2026"; for money out "Recorded EUR 54.20 to Corner Grocer
  * from Joint current account, Wed 14 Oct 2026"; to another account "Recorded EUR 200.00
@@ -408,4 +410,34 @@ export function statusText(transaction: Transaction): string {
     return `Recorded EUR ${amount} from ${name(from)} to ${name(to)}${fee}, ${when}`
   }
   return `Recorded EUR ${amount} to ${name(to)} from ${name(from)}${fee}, ${when}`
+}
+
+/**
+ * A recent entry for what was saved (ADR-0074, decision 2; components.md, Recent
+ * entries), read from the flows as `statusText` reads them: from and to as the title;
+ * the date or period, the kind and any fee with who charged it as the detail; the amount
+ * that moved, with its unit. A move between the household's accounts is money out
+ * (ADR-0072, decision 8).
+ */
+export function recentEntry(transaction: Transaction): RecentEntry {
+  const validTime = transaction.valid_time
+  const when =
+    'date' in validTime ? dateLabel(validTime.date) : intervalLabel(validTime.first, validTime.last)
+  type Flow = Transaction['flows'][number]
+  const name = (flow: Flow | undefined) =>
+    flow?.account.kind === 'registered'
+      ? flow.account.name
+      : flow?.account.kind === 'implicit'
+        ? (flow.account.party.name ?? '')
+        : ''
+  const [from, to, , charged] = transaction.flows
+  const kind = from?.account.kind === 'registered' ? 'Money out' : 'Money in'
+  const fee = charged ? ` · fee ${amountText(charged.amount.amount)} to ${name(charged)}` : ''
+  return {
+    id: transaction.id,
+    title: `${name(from)} → ${name(to)}`,
+    detail: `${when} · ${kind}${fee}`,
+    amount: amountText(to?.amount.amount ?? '0'),
+    unit: to?.amount.unit ?? 'EUR',
+  }
 }

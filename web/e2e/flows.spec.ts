@@ -435,6 +435,8 @@ test('shows five recent entries and the rest on request', async ({ page, request
   await page.goto('/')
   for (const cents of ['1.01', '1.02', '1.03', '1.04', '1.05', '1.06']) {
     await moneyIn(page).check()
+    // No account is chosen before the first save (ADR-0059, decision 2).
+    if (cents === '1.01') await choose(page, account(page), joint)
     await choose(page, from(page), 'ACME GmbH')
     await amount(page).fill(cents)
     await submit(page)

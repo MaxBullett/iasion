@@ -11,10 +11,11 @@
 // depend on where it sits. It offers the accounts with a starting point and every
 // counterparty, with a way to register a new one in a dialog. After a save the form
 // stays: every field goes back to its default (today, the account used last, the rest
-// empty), nothing is chosen, so the form folds back to the toggle with focus on it, and
-// the status line says what was saved until the next save (ADR-0059, ADR-0060,
-// ADR-0073). A failed save clears nothing. A refusal shows at the field it is about, a
-// failure of the whole request above the button.
+// empty), nothing is chosen, so the form folds back to the toggle with focus on it,
+// Record says what its request is doing, and what was saved shows in "Recorded just now"
+// under the form and is said to screen readers (ADR-0059, ADR-0060, ADR-0073, ADR-0074).
+// A failed save clears nothing. A refusal shows at the field it is about, a failure of
+// the whole request above the button.
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
 import type { ApiClient } from '../api/client'
@@ -27,8 +28,9 @@ import UiDateField from '../ui/UiDateField.vue'
 import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
-import UiStatusLine from '../ui/UiStatusLine.vue'
+import UiRecentEntries from '../ui/UiRecentEntries.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
+import { addedEntry, type RecentEntry } from '../ui/recentEntries'
 import {
   chargedByOptions,
   endpointOf,
@@ -37,6 +39,7 @@ import {
   initialEntry,
   kindHint,
   prefilledChargedBy,
+  recentEntry,
   recordFlow,
   rememberAccount,
   rememberedAccount,
@@ -74,7 +77,16 @@ const feeEntered = computed(() => moneyOut.value && entry.fee.trim() !== '')
 const otherLabel = computed(() => (moneyOut.value ? 'To' : 'From'))
 const message = ref<Message | null>(null)
 const status = ref<string | null>(null)
+const recent = ref<RecentEntry[]>([])
+/** Record while its request runs, and just after it succeeded (ADR-0074, decision 1). */
 const busy = ref(false)
+const done = ref(false)
+let undone: ReturnType<typeof setTimeout> | undefined
+function showDone() {
+  done.value = true
+  clearTimeout(undone)
+  undone = setTimeout(() => (done.value = false), 2000)
+}
 const newName = ref('')
 const counterpartyDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 const institutionDialog = ref<InstanceType<typeof UiDialog> | null>(null)
@@ -128,9 +140,12 @@ watch(
 // in's From (ADR-0060, decision 2).
 watch(kind, (chosen) => {
   if (chosen) Object.assign(entry, switchKind({ ...entry }, chosen))
+  // The next entry has started: Record is ready again.
+  if (chosen) done.value = false
 })
 
 async function submit() {
+  if (busy.value || done.value) return
   if (kind.value === null) {
     message.value = { field: 'kind', text: 'Choose what you are recording.' }
     return
@@ -143,6 +158,8 @@ async function submit() {
       if (entry.account) rememberAccount(localStorage, entry.account)
       reset()
       status.value = statusText(result.transaction)
+      recent.value = addedEntry(recent.value, recentEntry(result.transaction))
+      showDone()
       // Resetting is a change; what was said about the last entry no longer holds.
       await nextTick()
       message.value = null
@@ -295,10 +312,33 @@ void directory.load()
       </template>
       <UiErrorBox v-if="message && message.field === null">{{ message.text }}</UiErrorBox>
       <div class="actions">
-        <UiButton variant="primary" size="lg" type="submit" :disabled="busy">Record</UiButton>
+        <UiButton class="save" variant="primary" size="lg" type="submit" :busy="busy || done">
+          <template v-if="busy">Recording…</template>
+          <template v-else-if="done">
+            <svg
+              aria-hidden="true"
+              class="check"
+              viewBox="0 0 14 14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M2.8 7.4l2.8 2.8 5.6-6.2" />
+            </svg>
+            Recorded
+          </template>
+          <template v-else>Record</template>
+        </UiButton>
       </div>
-      <UiStatusLine :text="status" />
     </form>
+    <UiRecentEntries
+      id="record-flow-recent"
+      heading="Recorded just now"
+      :entries="recent"
+      :announcement="status"
+    />
     <UiDialog id="new-counterparty" ref="counterpartyDialog" title="New counterparty">
       <template #default="{ titleId }">
         <CounterpartyForm
@@ -352,5 +392,15 @@ void directory.load()
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* One width for Record, Recording… and Recorded, so nothing moves (ADR-0074, 1). */
+.save {
+  min-inline-size: 9rem;
+}
+
+.check {
+  inline-size: 1em;
+  block-size: 1em;
 }
 </style>
