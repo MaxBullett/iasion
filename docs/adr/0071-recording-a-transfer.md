@@ -1,6 +1,6 @@
 # 0071: A transfer names two accounts and an optional fee, charged on the account it comes from
 
-- Status: accepted
+- Status: superseded by 0072
 - Date: 2026-12-18
 - Refines: ADR-0060, ADR-0061
 - Related: ADR-0009, ADR-0013, ADR-0014, ADR-0015, ADR-0027, ADR-0030, ADR-0051,

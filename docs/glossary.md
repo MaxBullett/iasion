@@ -47,19 +47,22 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Aggregate flow:** a flow that stands in for many flows over a period, e.g. a month
   of grocery spending entered as one amount. Its valid time is an interval, and it is
   never prorated (ADR-0009).
-- **Movement:** units going from one account to another. Derived from the flows of a
-  transaction, e.g. for a flow diagram; never stored (ADR-0013).
+- **Movement:** units going from one account to another. A transaction is recorded as
+  movements, each making two flows (ADR-0072); movements are also derived from the
+  flows, e.g. for a flow diagram, and never stored (ADR-0013).
 - **Transfer:** flows on household accounts that offset each other within a
   transaction: units moving between household accounts. Not in or out for the
   household. A transaction may combine a transfer with other flows, e.g. a cash
-  withdrawal with a fee: current account -202.00, cash wallet +200.00, bank +2.00.
-- **Fee:** what is charged for a transfer, recorded with it: money out on the implicit
-  account of the party that charges it, taken from the account the transfer comes from
-  (ADR-0071).
+  withdrawal with a fee: current account -200.00 and -2.00, cash wallet +200.00, bank
+  +2.00.
+- **Fee:** what a party charges for a payment, entered with money out: a movement of its
+  own from the same account to the party's implicit account (ADR-0072). How much went
+  on fees is read from purposes, not from how it was entered.
 - **In, out:** the direction of a flow that counts for the household: a flow on the
   account of a party outside the boundary that is not a system party, in a transaction
   that has a flow on a household account. Positive there is out, negative is in.
-  Gross, never netted (ADR-0013, ADR-0022).
+  Gross, never netted (ADR-0013, ADR-0022). The form's Money out is wider: anything
+  leaving a household account, to another household account too (ADR-0072).
 - **Generator:** a process producing expected flows over time.
 - **Series:** a time-indexed value, observed or simulated.
 - **Dimension:** a tag orthogonal to structure (purpose, pool, tax category).
