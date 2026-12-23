@@ -72,7 +72,7 @@ ADR-0065, ADR-0072). Each movement goes from a side to another, each side a regi
 account or a counterparty standing for its implicit account, with an amount without a
 sign. This context builds exactly two flows per movement, its amount negated on `from`
 and the amount on `to`, in the order of the movements (`movement_flows`), which their
-UUIDv7 IDs keep. Nothing is merged: two movements to one account stay two flows, each
+version stores (ADR-0075, decision 13). Nothing is merged: two movements to one account stay two flows, each
 of which can carry its own purpose (S-010). Money in is one movement from a
 counterparty into an account, money out one from an account to a counterparty or to
 another account, and a fee a movement of its own from the same account to whoever
@@ -135,13 +135,33 @@ household account moves nothing for any member. S-013 shows these figures over a
 period; until then S-007 verifies them per transaction.
 
 The transactions a member recorded are `transactions_recorded_by` (ADR-0074, decision
-8): the current, non-void ones whose current version the member recorded, latest
-recorded first, ties broken by the transaction's ID, at most a given number, after a
+8; ADR-0075, decision 14): the non-void ones whose first version the member recorded,
+each in its current version, latest first by when the first was recorded, ties broken by the transaction's ID, at most a given number, after a
 given place (when recorded and the ID) if one is given. Opening balances are not among
 them; they are recorded in the accounts section. A place marks where a page ended, so a
-transaction recorded between two pages neither repeats a row nor skips one. An index on
-who recorded a version, when, and the transaction keeps the query to the member's
-versions. Which version of a corrected transaction orders it comes with S-008.
+transaction recorded or corrected between two pages neither repeats a row nor skips one.
+An index on who recorded a first version, when, and the transaction keeps the query to
+the member's.
+
+A transaction is corrected as a whole (S-008; ADR-0010, ADR-0075): the movements, valid
+time and note of the new version, each movement naming the flows of the replaced version
+it continues, or none. A continued flow keeps its ID, whatever else changes; every other
+flow gets a new one. A flow the replaced version does not have, or one named twice, is
+rejected. A void is a last version with nothing after it. The checks run in this order:
+the transaction exists and is not an opening balance's, it is not void, the version named
+is the current one (ADR-0031), then those of recording. A correction that changes nothing
+stores no version. The transaction's lock is taken first, then those of every registered
+account the replaced or the new version names, in the order of their keys (ADR-0051,
+ADR-0075, decision 18).
+
+An opening balance is corrected and voided under its account's lock, its checkpoint and
+its transaction with it (ADR-0015). Its balance may always change; its first day only so
+that no flow or checkpoint on the account is before it, an aggregate flow counting from
+its interval's first day. It is voided only while the account has no other current flow
+or checkpoint; whether that is so is reported with it.
+
+The derived position can be asked for as known on an instant: from each fact's latest
+version recorded at or before it, void ones left out (ADR-0010, OQ-031).
 
 ## Implements
 

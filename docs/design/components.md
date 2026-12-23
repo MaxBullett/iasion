@@ -32,6 +32,11 @@ Use:
   One per view.
 - Secondary: every other action, `surface-2` with a `control` border.
 - Icon-only: square, with an `aria-label` ("Previous day").
+- Row actions: a pencil that corrects the row's fact and a trash can that voids it, in
+  that order at the row's end, icon-only, 44px square on every screen, `space-1` apart
+  (ADR-0075). The icon in `ink-2`, never `error`. Always visible, not on hover only. The
+  `aria-label` names the fact ("Correct EUR 54.20 to Corner Grocer, 20 Oct"), and a
+  tooltip says the same on hover and focus.
 - Large (`control-lg`): on phone, and for the save button of a form.
 - A form's save button says what its request is doing: while it runs ("Recording…"),
   and for about two seconds after it succeeds, with a check ("Recorded"), or until the
@@ -502,6 +507,36 @@ Use:
 - At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
   of the window less `space-4` on each side.
 - On success, it closes and the new value is chosen in the picker that opened it.
+- To correct a fact: the form it was recorded with, filled with the current version,
+  opened from the row's pencil, with "Save correction" and "Cancel". One dialog serves
+  one intent: it does not void (ADR-0075).
+- To confirm a void: a title that asks ("Void this transaction?"), what the fact is, what
+  follows and that it cannot be reversed, then a button named after the act ("Void
+  transaction") and "Keep it".
+- A conflict (ADR-0031): an Error box above the buttons says who changed the fact, when
+  and what it is now, with "Use current version". The save button is disabled until then.
+
+Detour: creating something a picker in the dialog lacks.
+
+- The same dialog changes its content to the other form, with the task it belongs to on a
+  line in `label`, `ink-3`, above the title ("Correct transaction", then "New
+  counterparty").
+- "Register" returns with the new value chosen; "Back", in the place of "Cancel", and
+  Escape return without. What was entered before stays. One level: a detour has no
+  detour.
+- Focus goes to the detour's first field, and back to the picker on return. The width
+  stays and the height follows the content, without animation.
+
+Trail (not built yet; its first use is likely OQ-052): a task whose later questions
+depend on earlier answers.
+
+- One step at a time, with "Next", "Back" and "Cancel", and a last step that sums up what
+  will be saved. Nothing is saved before it.
+- A trail under the title names the steps. One that an answer calls for appears then, and
+  one no longer needed goes, but what was entered in it is kept in case it comes back.
+  Any step reached before can be opened from the trail.
+- Not for a form that fits one screen, nor for correcting: changing one field should take
+  one screen.
 
 Provide:
 
@@ -512,8 +547,9 @@ Provide:
 
 Don't:
 
-- Open a dialog from a dialog.
-- Use it for a message that needs no input; that is a notice or a field's message.
+- Open a dialog from a dialog; use a detour.
+- Use it for a message that needs no input or decision; that is a notice or a field's
+  message.
 
 ## Recent entries
 
@@ -544,6 +580,8 @@ Use:
   more cannot be read, the rows stay and the Error box goes under them.
 - The new row arrives with a `surface-3` fill that fades out over about 1.5 seconds,
   once. Under reduced motion the fill holds for two seconds and goes without fading.
+- Each row ends in its row actions (Button). A corrected row keeps its place and flashes
+  the same way; a void one goes (ADR-0075).
 - Where the form's result already shows in a list next to it, that list is its recent
   entries; the new row flashes the same way.
 
@@ -560,7 +598,7 @@ Don't:
 - Reserve room for it on the page, or show anything in it for a failed save: a failure
   is at the field or in an Error box (States).
 - Fade the rows away on a timer, or float the list over the view as a toast.
-- Put an action in a row other than its undo, which comes with S-008.
+- Put an action in a row other than its row actions (Button).
 
 ## Ownership split
 

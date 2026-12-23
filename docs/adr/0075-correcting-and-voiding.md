@@ -1,0 +1,187 @@
+# 0075: Correcting and voiding start from the fact's row, one dialog per intent
+
+- Status: proposed
+- Date: 2026-12-23
+- Supersedes: ADR-0074, decision 7
+- Refines: ADR-0016, decision 7; ADR-0031, decision 1; ADR-0061, decision 8; ADR-0074,
+  decisions 2 and 8
+- Related: ADR-0010, ADR-0015, ADR-0017, ADR-0051, ADR-0062, ADR-0067, ADR-0069,
+  ADR-0072, S-008, OQ-048, OQ-052
+
+## Context
+
+S-008 corrects and voids transactions and opening balances. What a correction is was
+decided before: a new version of the whole fact (ADR-0010), of anything but its identity
+(ADR-0017), naming the version it replaces (ADR-0031). Open were where a member starts
+one, what it looks like, what happens on a conflict, which flows of the new version
+continue the old ones, and the API.
+
+S-015 corrects and voids parties, accounts and purposes, S-011 checkpoints. What S-008
+builds is the pattern for them, so this decides that part of OQ-048.
+
+ADR-0074, decision 7 has an "Undo" button on each recent entry. It is the void of
+ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than it does.
+
+## Decision
+
+### Where it starts
+
+1. **Each fact's row has two icon-only buttons: a pencil that corrects it and a trash
+   can that voids it.** They are always visible, neutral in colour, and named after what
+   they do to which fact ("Correct EUR 54.20 to Corner Grocer, 20 Oct"), with that name
+   as a tooltip on hover and focus.
+2. **For a transaction, the row is its recent entry** (ADR-0074). The list holds what the
+   signed-in member recorded, so in the UI a member corrects their own entries until
+   S-016 lists an account's transactions. The API lets any member correct or void any
+   transaction.
+3. **For an opening balance, it is the line of its own in the account's row** ("Tracked
+   from …"), not the row as a whole: the account is another fact, and S-015 gives it its
+   own pair.
+4. **The trash can of an opening balance shows only while it can be voided,** which is
+   while the account has no flow or checkpoint besides it (ADR-0015, decision 6). After
+   that, nothing a member wants is served by voiding it: a wrong balance or first day is
+   corrected. Voiding an account together with its flows, or moving them, is OQ-052.
+
+### The dialogs
+
+5. **One dialog per intent.** The pencil opens the form the fact was recorded with, every
+   field filled with the current version, "Save correction" and "Cancel". It does not
+   void. The trash can opens a confirmation that names the fact, says that it will no
+   longer count in any figure and that this cannot be reversed, with "Void transaction"
+   (or "Void opening balance") and "Keep it".
+6. **Creating a party from a picker is a detour in the same dialog,** never a second one.
+   The dialog's content changes to the party's form, with the task it belongs to on a
+   line above its title. "Register" registers the party at once and returns with it
+   chosen; "Back" and Escape return without. What was entered in the correction is
+   kept. A detour never opens another one. On the page, outside a dialog, the pickers
+   keep opening a dialog.
+7. **After a correction** the dialog closes, the row shows the new version in its place
+   and flashes once, and focus goes back to its pencil. **After a void** the row goes, and
+   focus goes to the trash can of the next row, or of the one before it, or with none
+   left to the form's first control. Voiding an opening balance puts "No starting point"
+   and "Record starting point" back, with focus on that button. Either is said once in the
+   visually hidden status region (ADR-0074, decision 4).
+8. **A correction that changes nothing stores nothing:** the backend answers with the
+   current version, and the dialog closes.
+
+### Conflicts
+
+9. **The typed error carries the current version in full,** with the member who recorded
+   it and when, not only its number. In the correction dialog, an error box above the
+   buttons says who corrected it, when and what it is now, and offers "Use current
+   version", which fills the form with it. "Save correction" cannot be pressed until
+   then, and what was typed stays visible. There is no way to save over it. The
+   confirmation of a void shows the new values and has to be pressed again.
+10. **If the fact was voided meanwhile,** both dialogs say so and offer only "Close", and
+    the row goes.
+
+### Which flows continue
+
+11. **A flow keeps its identity by its role in the transaction, not by its values.** The
+    main movement continues the main movement and the fee the fee, whatever changes:
+    amount, valid time, account, counterparty, who charged it.
+    - From money in to money out or back, each flow stays on its side: the
+      counterparty's flow is still the counterparty's, with the other sign.
+    - A fee that is removed ends its two flows. A fee added later has new ones.
+    - A counterparty changed to an account of the household keeps the flow, which can no
+      longer carry a purpose and loses it (ADR-0017, decision 1).
+12. **A movement of a correction names the flows it continues,** the one on its `from` and
+    the one on its `to`, or neither if it is new. A flow that is not in the version being
+    replaced, or is named twice, is rejected (`unknown-flow`).
+13. **A version stores the order of its flows.** Until now they were read in the order of
+    their IDs, which is the order of the movements only in a first version: turning money
+    in into money out would list `to` before `from`. Existing flows get the order of their
+    IDs.
+
+### The recent entries
+
+14. **A corrected transaction keeps its place.** The list holds and orders transactions by
+    their first version: who recorded it and when. A correction, by whoever, neither moves
+    the row nor takes it to another member's list. A row does not say that it was
+    corrected.
+
+### The API
+
+15. **Commands are POST to the fact** (ADR-0036, decision 6), and each names the version
+    it replaces:
+    - `POST /api/transactions/{id}/correction`: the body of recording (ADR-0072, decision
+      1) with `version`, and on each movement an optional `continues`:
+
+      ```json
+      {
+        "version": 1,
+        "date": "2026-10-10",
+        "movements": [
+          {
+            "from": { "account": "<account ID>" },
+            "to": { "counterparty": "<party ID>" },
+            "amount": { "amount": "45.20", "unit": "EUR" },
+            "continues": { "from": "<flow ID>", "to": "<flow ID>" }
+          }
+        ],
+        "note": "Groceries for the weekend"
+      }
+      ```
+
+      It answers `200` with the transaction as recording does (ADR-0061, decision 5).
+    - `POST /api/transactions/{id}/void` with `{"version": 1}` answers `204`.
+    - `POST /api/opening-balances/{id}/correction` with `version`, `first_day` and
+      `balance` (ADR-0069), and `POST /api/opening-balances/{id}/void` with `version`,
+      answer `200` with the account. The path names the opening balance, not the account:
+      after a void a new one starts again at version 1, so the account and a version
+      number could mean either.
+    - An opening balance in an answer gains `id`, `version` and `can_void`.
+    - An opening balance's own transaction is not found under `/api/transactions/{id}`:
+      it is corrected with its opening balance (ADR-0015, decision 3).
+16. **New problems,** besides those of recording:
+    - `version-not-current`: with `current`, the current transaction, or the account for
+      an opening balance (decision 9);
+    - `already-void`: the fact is void;
+    - `unknown-transaction`, `unknown-opening-balance`: no such fact;
+    - `unknown-flow` (decision 12), with a `pointer`;
+    - `facts-before-first-day`: flows or checkpoints on the account are before the first
+      day given, naming them. The form says how many and the date of the first: "3 flows
+      are before 15 Oct 2026, the first on 2 Oct. Void them or choose an earlier day.";
+    - `opening-balance-in-use`: the opening balance cannot be voided, naming the facts
+      that need it.
+17. **The checks run in this order:** the shape of the request, whether the fact exists,
+    whether it is void, the version, and then those of recording.
+18. **A correction locks the transaction first, then every registered account named by the
+    version it replaces or by the new one,** in the order of their keys (ADR-0051). A void
+    locks the same way. An opening balance is corrected and voided under its account's
+    lock. Recording takes account locks only, so no two commands wait in a circle.
+
+## Alternatives considered
+
+- **Undo on each row (ADR-0074):** see Context.
+- **One button per row, with void inside the correction dialog:** shorter rows, but one
+  dialog then serves two intents.
+- **No confirmation:** the two icons sit side by side, and a void cannot be taken back.
+- **Correcting in the form on the page:** overwrites a half-entered flow, and looks like
+  recording.
+- **A trail of steps, or answered steps folding into lines:** both were tried as clickable
+  mockups next to the detour. They suit a task whose later questions depend on earlier
+  answers; most corrections change one field, and each adds a screen to that. The trail is
+  kept as the pattern for such tasks (docs/design/components.md, Dialog).
+- **Creating the party in the picker's list:** it needs a kind as well as a name.
+- **Always showing an opening balance's trash can, with a dialog that explains why not:**
+  a button that never works once the account is in use.
+- **"Save mine anyway" on a conflict:** the last write wins, which ADR-0031 rejects.
+- **Matching flows by account and amount:** the backend would guess, and guess wrong when
+  the account is what is corrected.
+- **Ordering the recent entries by the current version:** correcting an old entry would
+  make it look like the place where work stopped.
+
+## Consequences
+
+- A migration adds the order of flows within a version, and the index behind the recent
+  entries serves first versions instead of all.
+- `UiDialog` gains the detour. Escape has to go back a step instead of closing the
+  dialog; how reliably each browser lets a native `<dialog>` do that is to be checked
+  while building, and this decision amended if it does not hold.
+- The form can hold one movement and a fee. That is all the UI records; a transaction
+  recorded through the API with other movements needs a form of its own.
+- Purposes do not exist before S-009 and S-010. S-008 stores what lets them follow their
+  flow; the warning before a correction ends one (ADR-0017) comes with S-010.
+- Figures as known on an instant are a capability of the backend, without UI (OQ-031).
+- S-015, S-011 and S-016 use the same row buttons, dialogs and conflict handling.

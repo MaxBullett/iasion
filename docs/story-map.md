@@ -349,6 +349,30 @@ Acceptance criteria:
   current version, and Alex's stays current (ADR-0031).
 - Given a transaction with a note, when I change only the note, then a new version of
   the transaction is stored; its flows and their purposes are unchanged.
+- Given a flow recorded on Alex's current account, when I correct its account to the
+  joint current account, then its amount no longer counts in the position of Alex's
+  account and counts in that of the joint account, and the original version is still
+  stored. Given the joint account's opening balance is on or after the flow's date, then
+  it is rejected with a typed error (ADR-0014, ADR-0017).
+- Given money in recorded by mistake for money out, when I correct it to money out, then
+  each flow keeps its ID and has the opposite sign, and `from` is listed before `to`
+  (ADR-0075).
+- Given a payment with a fee, when I correct the fee's amount, then its flows keep their
+  IDs; when I remove the fee, then its flows are not in the new version; when I add a fee
+  again, then its flows have new IDs (ADR-0016, ADR-0075).
+- Given a recorded flow, when I save a correction that changes nothing, then no new
+  version is stored (ADR-0075).
+- Given a void transaction, when I correct or void it, then it is rejected with a typed
+  error (ADR-0010).
+- Given Sam corrected a transaction after Alex opened it, when Alex voids it, then the
+  void is rejected with a typed error naming the current version, and Alex sees the
+  current values before voiding it again (ADR-0031, ADR-0075).
+- Given I recorded three flows, when I correct the oldest, then it keeps its place in my
+  last recorded flows and shows the new values; when I void it, then it is no longer
+  listed (ADR-0074, ADR-0075).
+- Given I am correcting a flow and its counterparty is not registered, when I register it
+  from the picker, then I return to the correction with it chosen and everything else I
+  entered kept (ADR-0075).
 - Given an opening balance, when I correct its amount, then a new version of the
   opening balance is stored, with its checkpoint and its transaction written together
   (ADR-0015).
@@ -358,7 +382,8 @@ Acceptance criteria:
   I correct the opening date to 2026-10-14 or later, then it is rejected with a typed
   error naming the flow. The same holds for a checkpoint on the account.
 - Given an opening balance on an account with other flows or checkpoints, when I void
-  it, then it is rejected.
+  it, then it is rejected with a typed error naming them, and the UI does not offer it
+  (ADR-0015, ADR-0075).
 - Given an opening balance on an account with no other facts, when I void it, then a
   new opening balance can be recorded for that account.
 

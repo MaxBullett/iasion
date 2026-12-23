@@ -875,7 +875,12 @@ for correcting an item (S-015). Open:
   [ADR-0059](adr/0059-flow-form-resets-after-save.md), a form that stays after a save and
   resets to its defaults.
 
-Status: open, parked until the app shell (OQ-049) or S-015, whichever comes first
+Status: decided in part with S-008, in
+[ADR-0075](adr/0075-correcting-and-voiding.md): correcting and voiding open a dialog from
+the item's row, for every kind of fact; a correction names the version it replaces and
+shows the current one on a conflict; creating from a picker inside a dialog is a detour
+in the same dialog. Still open, parked until the app shell (OQ-049): whether adding an
+item moves to a dialog too, and what a dialog is on a phone
 
 ## OQ-049: When the app gets its shell and navigation
 
@@ -939,3 +944,28 @@ exists (R2) a standing order arrives as a statement line like any other. Options
   it. Preferred so far.
 
 Status: open, decide with the first story on scheduled generators (A1.14)
+
+## OQ-052: Voiding an account that has flows, or moving them to another
+
+Raised while starting S-008.
+
+An account registered by mistake, or twice, can be voided only once no current fact
+refers to it (ADR-0025), and its opening balance only once it has no flow or checkpoint
+(ADR-0015). With flows on it, a member has to correct or void each one first. A task that
+does it in one go would run in steps, the second only if the flows are moved:
+
+1. Void the flows, or move them to another account?
+2. Move them to which account?
+3. An overview of what will happen, to confirm.
+
+It would be the first use of a dialog's trail (docs/design/components.md, Dialog), and
+the opening balance's trash can would show again on such an account (ADR-0075, decision
+4). Open:
+
+- Is it one command, all or nothing? ADR-0015 rejected a cascade because it rewrites
+  facts silently; this one would name them and ask.
+- What happens to flows the other account cannot take, being before its opening balance,
+  or a transfer between the two accounts?
+- What happens to the checkpoints of the voided account?
+
+Status: open, decide with S-015 or S-016
