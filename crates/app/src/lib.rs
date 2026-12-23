@@ -354,6 +354,127 @@ pub struct RecordedFlow {
     pub amount: Money,
 }
 
+/// Correcting a transaction (S-008): the whole of it restated (ADR-0010), naming the
+/// version it replaces (ADR-0031).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorrectTransaction {
+    pub transaction: TransactionId,
+    /// The number of the version this one replaces.
+    pub version: u32,
+    pub valid_time: ValidTime,
+    /// At least one, in the order their flows are built (ADR-0072, decision 3).
+    pub movements: Vec<CorrectedMovement>,
+    /// As when recording (ADR-0061, decision 7).
+    pub note: Option<String>,
+}
+
+/// A movement of a correction, with the flows of the replaced version its two flows
+/// continue, or `None` for a new movement (ADR-0075, decision 12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorrectedMovement {
+    pub movement: Movement,
+    pub continues: Option<Continues>,
+}
+
+/// The flow continued on a movement's `from` and the one on its `to`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Continues {
+    pub from: FlowId,
+    pub to: FlowId,
+}
+
+/// Why a correction is rejected, in the order of the checks (ADR-0075, decision 17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CorrectTransactionError {
+    /// No transaction has this ID, or it is an opening balance's (ADR-0015, decision 3).
+    UnknownTransaction,
+    /// The transaction is void; no version follows (ADR-0010).
+    AlreadyVoid,
+    /// The version named is not the current one, which is `current` (ADR-0031;
+    /// ADR-0075, decision 9).
+    VersionNotCurrent {
+        current: Box<RecordedTransaction>,
+    },
+    /// The replaced version has no such flow, or it is continued twice.
+    UnknownFlow {
+        at: Place,
+        flow: FlowId,
+    },
+    /// The new version breaks a rule of recording.
+    Rejected(RecordTransactionError),
+    Unavailable,
+}
+
+/// Voiding a transaction (S-008): a final version (ADR-0010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoidTransaction {
+    pub transaction: TransactionId,
+    /// The number of the version the void replaces (ADR-0031).
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoidTransactionError {
+    /// No transaction has this ID, or it is an opening balance's (ADR-0015, decision 3).
+    UnknownTransaction,
+    AlreadyVoid,
+    VersionNotCurrent {
+        current: Box<RecordedTransaction>,
+    },
+    Unavailable,
+}
+
+/// Correcting an opening balance (S-008; ADR-0015, decision 6; ADR-0069).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorrectOpeningBalance {
+    pub opening_balance: OpeningBalanceId,
+    /// The number of the version this one replaces (ADR-0031).
+    pub version: u32,
+    pub starting_point: StartingPoint,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CorrectOpeningBalanceError {
+    UnknownOpeningBalance,
+    AlreadyVoid,
+    /// The version named is not the current one, which `current` shows.
+    VersionNotCurrent {
+        current: Box<RegisteredAccount>,
+    },
+    /// These transactions on the account are before the first day given, each with its
+    /// date or its interval's first day, earliest first (ADR-0015, decision 5).
+    FactsBeforeFirstDay {
+        transactions: Vec<(TransactionId, Date)>,
+    },
+    AfterToday {
+        today: Date,
+    },
+    NotWholeMinorUnits,
+    AmountOutOfRange,
+    Unavailable,
+}
+
+/// Voiding an opening balance (S-008; ADR-0015, decision 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoidOpeningBalance {
+    pub opening_balance: OpeningBalanceId,
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoidOpeningBalanceError {
+    UnknownOpeningBalance,
+    AlreadyVoid,
+    VersionNotCurrent {
+        current: Box<RegisteredAccount>,
+    },
+    /// These transactions on the account need it, earliest first.
+    InUse {
+        transactions: Vec<(TransactionId, Date)>,
+    },
+    Unavailable,
+}
+
 /// Which transactions to list: the ones `recorded_by` recorded, latest first, at most
 /// `limit`, after `after` if given (ADR-0074, decision 8).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -407,6 +528,9 @@ pub struct RegisteredAccount {
     pub institution: Option<AccountInstitution>,
     /// `None`: no starting point, which is unknown, not zero (ADR-0007, ADR-0015).
     pub opening_balance: Option<OpeningBalance>,
+    /// Whether the opening balance can be voided: it has one, and no other current flow
+    /// or checkpoint (ADR-0015, decision 6; ADR-0075, decision 4).
+    pub can_void_opening_balance: bool,
     pub version: Version,
 }
 
@@ -894,6 +1018,7 @@ impl PgApp {
                     .iter()
                     .position(|opening| opening.account == account.id)
                     .map(|index| opening_balances.swap_remove(index)),
+                can_void_opening_balance: false,
                 version: account.version,
             })
             .collect())
@@ -1089,6 +1214,63 @@ impl PgApp {
             });
         }
         Ok(TransactionPage { transactions, next })
+    }
+
+    /// Corrects a transaction (S-008). Not built yet.
+    pub async fn correct_transaction(
+        &self,
+        _acting: MemberId,
+        _command: CorrectTransaction,
+    ) -> Result<RecordedTransaction, CorrectTransactionError> {
+        Err(CorrectTransactionError::Unavailable)
+    }
+
+    /// Voids a transaction (S-008). Not built yet.
+    pub async fn void_transaction(
+        &self,
+        _acting: MemberId,
+        _command: VoidTransaction,
+    ) -> Result<(), VoidTransactionError> {
+        Err(VoidTransactionError::Unavailable)
+    }
+
+    /// Corrects an opening balance (S-008). Not built yet.
+    pub async fn correct_opening_balance(
+        &self,
+        _acting: MemberId,
+        _command: CorrectOpeningBalance,
+    ) -> Result<RegisteredAccount, CorrectOpeningBalanceError> {
+        Err(CorrectOpeningBalanceError::Unavailable)
+    }
+
+    /// Voids an opening balance (S-008). Not built yet.
+    pub async fn void_opening_balance(
+        &self,
+        _acting: MemberId,
+        _command: VoidOpeningBalance,
+    ) -> Result<RegisteredAccount, VoidOpeningBalanceError> {
+        Err(VoidOpeningBalanceError::Unavailable)
+    }
+
+    /// The transaction as known on `known_on`: its latest version recorded at or before
+    /// it, `None` if there was none or it was void (ADR-0010, OQ-031). Not built yet.
+    pub async fn transaction_as_known_on(
+        &self,
+        _id: TransactionId,
+        _known_on: Timestamp,
+    ) -> Result<Option<Transaction>, Unavailable> {
+        Err(Unavailable)
+    }
+
+    /// The derived position on `as_of` as known on `known_on` (S-008, OQ-031). Not built
+    /// yet.
+    pub async fn position_as_known_on(
+        &self,
+        _account: AccountId,
+        _as_of: Date,
+        _known_on: Timestamp,
+    ) -> Result<Option<Position>, Unavailable> {
+        Err(Unavailable)
     }
 
     /// The current, non-void opening balance of `account`, if it has one.

@@ -1144,6 +1144,7 @@ async fn recording_an_opening_balance_leaves_other_facts_unchanged(
         .into_iter()
         .map(|account| RegisteredAccount {
             opening_balance: None,
+            can_void_opening_balance: false,
             ..account
         })
         .collect();

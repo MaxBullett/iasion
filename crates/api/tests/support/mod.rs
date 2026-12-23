@@ -428,6 +428,7 @@ impl FakeState {
                 name: self.name_of(party),
             }),
             opening_balance: None,
+            can_void_opening_balance: false,
             version: version(acting),
         };
         self.accounts.push(account);
