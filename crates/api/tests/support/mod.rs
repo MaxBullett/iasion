@@ -18,13 +18,15 @@ use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
     AccountId, AccountInstitution, AccountOwner, AddMember, AddMemberError, Application, BoxFuture,
-    CheckpointId, Counterparty, CounterpartyKind, End, Endpoint, FirstSetup, FirstSetupError,
-    FlowId, Member, MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, Place,
-    RecordOpeningBalance, RecordOpeningBalanceError, RecordTransaction, RecordTransactionError,
-    RecordedCursor, RecordedFlow, RecordedTransaction, RecordedTransactions, RegisterAccount,
-    RegisterAccountError, RegisterCounterparty, RegisterCounterpartyError, RegisteredAccount,
-    Session, SignedIn, StartingPoint, StatusError, SystemStatus, TimeZone, TransactionAccount,
-    TransactionId, TransactionPage, Unavailable, Version,
+    CheckpointId, CorrectOpeningBalance, CorrectOpeningBalanceError, CorrectTransaction,
+    CorrectTransactionError, Counterparty, CounterpartyKind, End, Endpoint, FirstSetup,
+    FirstSetupError, FlowId, Member, MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId,
+    PartyKind, Place, RecordOpeningBalance, RecordOpeningBalanceError, RecordTransaction,
+    RecordTransactionError, RecordedCursor, RecordedFlow, RecordedTransaction,
+    RecordedTransactions, RegisterAccount, RegisterAccountError, RegisterCounterparty,
+    RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
+    SystemStatus, TimeZone, TransactionAccount, TransactionId, TransactionPage, Unavailable,
+    Version, VoidOpeningBalance, VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -231,6 +233,14 @@ struct FakeState {
     next_cursor: Option<RecordedCursor>,
     recorded_queries: Vec<RecordedTransactions>,
     recorded_unavailable: bool,
+    corrected_transactions: Vec<(MemberId, CorrectTransaction)>,
+    correct_transaction_error: Option<CorrectTransactionError>,
+    voided_transactions: Vec<(MemberId, VoidTransaction)>,
+    void_transaction_error: Option<VoidTransactionError>,
+    corrected_opening_balances: Vec<(MemberId, CorrectOpeningBalance)>,
+    correct_opening_balance_error: Option<CorrectOpeningBalanceError>,
+    voided_opening_balances: Vec<(MemberId, VoidOpeningBalance)>,
+    void_opening_balance_error: Option<VoidOpeningBalanceError>,
     first_setup_error: Option<FirstSetupError>,
     add_member_error: Option<AddMemberError>,
     register_error: Option<RegisterCounterpartyError>,
@@ -339,6 +349,64 @@ impl FakeApp {
 
     pub fn recorded_transactions(&self) -> Vec<(MemberId, RecordTransaction)> {
         self.lock().recorded_transactions.clone()
+    }
+
+    pub fn fail_correct_transaction(&self, error: CorrectTransactionError) {
+        self.lock().correct_transaction_error = Some(error);
+    }
+
+    pub fn fail_void_transaction(&self, error: VoidTransactionError) {
+        self.lock().void_transaction_error = Some(error);
+    }
+
+    pub fn fail_correct_opening_balance(&self, error: CorrectOpeningBalanceError) {
+        self.lock().correct_opening_balance_error = Some(error);
+    }
+
+    pub fn fail_void_opening_balance(&self, error: VoidOpeningBalanceError) {
+        self.lock().void_opening_balance_error = Some(error);
+    }
+
+    /// The corrections and voids the API passed on, with the acting member (S-008).
+    pub fn corrected_transactions(&self) -> Vec<(MemberId, CorrectTransaction)> {
+        self.lock().corrected_transactions.clone()
+    }
+
+    pub fn voided_transactions(&self) -> Vec<(MemberId, VoidTransaction)> {
+        self.lock().voided_transactions.clone()
+    }
+
+    pub fn corrected_opening_balances(&self) -> Vec<(MemberId, CorrectOpeningBalance)> {
+        self.lock().corrected_opening_balances.clone()
+    }
+
+    pub fn voided_opening_balances(&self) -> Vec<(MemberId, VoidOpeningBalance)> {
+        self.lock().voided_opening_balances.clone()
+    }
+
+    /// The transaction last recorded, in its current version.
+    pub fn last_answered_transaction(&self) -> RecordedTransaction {
+        self.lock().answered_transactions.last().unwrap().clone()
+    }
+
+    pub fn account(&self, id: AccountId) -> RegisteredAccount {
+        let state = self.lock();
+        state
+            .accounts
+            .iter()
+            .find(|account| account.id == id)
+            .unwrap()
+            .clone()
+    }
+
+    /// `account` has a flow from now on, so its opening balance cannot be voided.
+    pub fn use_account(&self, account: AccountId) {
+        self.lock()
+            .accounts
+            .iter_mut()
+            .find(|known| known.id == account)
+            .unwrap()
+            .can_void_opening_balance = false;
     }
 
     /// `email` becomes a login identity of `member`, who may then sign in with it.
@@ -466,11 +534,13 @@ impl FakeState {
             ),
             version: version(acting),
         };
-        self.accounts
+        let known = self
+            .accounts
             .iter_mut()
             .find(|known| known.id == account)
-            .unwrap()
-            .opening_balance = Some(opening_balance);
+            .unwrap();
+        known.opening_balance = Some(opening_balance);
+        known.can_void_opening_balance = true;
         id
     }
 }
@@ -773,9 +843,142 @@ impl Application for FakeApp {
         };
         Box::pin(async move { result })
     }
+
+    /// Knows only that the transaction must have been recorded through the fake; the other
+    /// rules are scripted with `fail_correct_transaction`. Replaces what it answered by the
+    /// next version, whose flows have the IDs continued.
+    fn correct_transaction(
+        &self,
+        acting: MemberId,
+        command: CorrectTransaction,
+    ) -> BoxFuture<'_, Result<RecordedTransaction, CorrectTransactionError>> {
+        let mut state = self.lock();
+        state.corrected_transactions.push((acting, command.clone()));
+        let index = state
+            .answered_transactions
+            .iter()
+            .position(|known| known.id == command.transaction);
+        let result = match (state.correct_transaction_error.take(), index) {
+            (Some(error), _) => Err(error),
+            (None, None) => Err(CorrectTransactionError::UnknownTransaction),
+            (None, Some(index)) => {
+                let continued: Vec<Option<FlowId>> = command
+                    .movements
+                    .iter()
+                    .flat_map(|movement| {
+                        let flows = movement.continues;
+                        [flows.map(|flows| flows.from), flows.map(|flows| flows.to)]
+                    })
+                    .collect();
+                let recording = RecordTransaction {
+                    valid_time: command.valid_time,
+                    movements: command
+                        .movements
+                        .into_iter()
+                        .map(|corrected| corrected.movement)
+                        .collect(),
+                    note: command.note,
+                };
+                state
+                    .recorded(acting, index, recording)
+                    .map(|mut corrected| {
+                        for (flow, id) in corrected.flows.iter_mut().zip(continued) {
+                            flow.id = id.unwrap_or(flow.id);
+                        }
+                        corrected.version.number = command.version + 1;
+                        state.answered_transactions[index] = corrected.clone();
+                        corrected
+                    })
+                    .map_err(CorrectTransactionError::Rejected)
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    /// As [`correct_transaction`](Self::correct_transaction): the transaction is gone from
+    /// what the fake lists.
+    fn void_transaction(
+        &self,
+        acting: MemberId,
+        command: VoidTransaction,
+    ) -> BoxFuture<'_, Result<(), VoidTransactionError>> {
+        let mut state = self.lock();
+        state.voided_transactions.push((acting, command));
+        let index = state
+            .answered_transactions
+            .iter()
+            .position(|known| known.id == command.transaction);
+        let result = match (state.void_transaction_error.take(), index) {
+            (Some(error), _) => Err(error),
+            (None, None) => Err(VoidTransactionError::UnknownTransaction),
+            (None, Some(index)) => {
+                state.answered_transactions.remove(index);
+                Ok(())
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    /// Knows only that the opening balance must exist; the other rules are scripted with
+    /// `fail_correct_opening_balance`.
+    fn correct_opening_balance(
+        &self,
+        acting: MemberId,
+        command: CorrectOpeningBalance,
+    ) -> BoxFuture<'_, Result<RegisteredAccount, CorrectOpeningBalanceError>> {
+        let mut state = self.lock();
+        state
+            .corrected_opening_balances
+            .push((acting, command.clone()));
+        let error = state.correct_opening_balance_error.take();
+        let result = match (error, state.account_opened_by(command.opening_balance)) {
+            (Some(error), _) => Err(error),
+            (None, None) => Err(CorrectOpeningBalanceError::UnknownOpeningBalance),
+            (None, Some(account)) => {
+                let (date, balance) = opening(command.starting_point);
+                let current = account.opening_balance.as_mut().unwrap();
+                current.date = date;
+                current.balance = balance;
+                current.version = version(acting);
+                current.version.number = command.version + 1;
+                Ok(account.clone())
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    fn void_opening_balance(
+        &self,
+        acting: MemberId,
+        command: VoidOpeningBalance,
+    ) -> BoxFuture<'_, Result<RegisteredAccount, VoidOpeningBalanceError>> {
+        let mut state = self.lock();
+        state.voided_opening_balances.push((acting, command));
+        let error = state.void_opening_balance_error.take();
+        let result = match (error, state.account_opened_by(command.opening_balance)) {
+            (Some(error), _) => Err(error),
+            (None, None) => Err(VoidOpeningBalanceError::UnknownOpeningBalance),
+            (None, Some(account)) => {
+                account.opening_balance = None;
+                account.can_void_opening_balance = false;
+                Ok(account.clone())
+            }
+        };
+        Box::pin(async move { result })
+    }
 }
 
 impl FakeState {
+    /// The account whose current opening balance is `id`.
+    fn account_opened_by(&mut self, id: OpeningBalanceId) -> Option<&mut RegisteredAccount> {
+        self.accounts.iter_mut().find(|account| {
+            account
+                .opening_balance
+                .as_ref()
+                .is_some_and(|known| known.id == id)
+        })
+    }
+
     /// The transaction the fake records for `command`, its `index`th.
     fn recorded(
         &self,

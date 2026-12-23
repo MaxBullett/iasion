@@ -130,20 +130,27 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
       answer `200` with the account. The path names the opening balance, not the account:
       after a void a new one starts again at version 1, so the account and a version
       number could mean either.
-    - An opening balance in an answer gains `id`, `version` and `can_void`.
+    - An opening balance in an answer gains `id`, `version` (number, when and by whom, as
+      for a transaction) and `can_void`.
     - An opening balance's own transaction is not found under `/api/transactions/{id}`:
       it is corrected with its opening balance (ADR-0015, decision 3).
 16. **New problems,** besides those of recording:
-    - `version-not-current`: with `current`, the current transaction, or the account for
-      an opening balance (decision 9);
-    - `already-void`: the fact is void;
-    - `unknown-transaction`, `unknown-opening-balance`: no such fact;
-    - `unknown-flow` (decision 12), with a `pointer`;
-    - `facts-before-first-day`: flows or checkpoints on the account are before the first
-      day given, naming them. The form says how many and the date of the first: "3 flows
-      are before 15 Oct 2026, the first on 2 Oct. Void them or choose an earlier day.";
-    - `opening-balance-in-use`: the opening balance cannot be voided, naming the facts
-      that need it.
+    - `version-not-current` (409): with `current`, the current transaction, or the
+      account for an opening balance (decision 9);
+    - `already-void` (409): the fact is void;
+    - `unknown-transaction`, `unknown-opening-balance` (404): no such fact, or a path
+      whose ID is not one;
+    - `unknown-flow` (422, decision 12), with a `pointer` such as
+      `/movements/0/continues/from`;
+    - `facts-before-first-day` (422): flows or checkpoints on the account are before the
+      first day given, naming them. The form says how many and the date of the first: "3
+      flows are before 15 Oct 2026, the first on 2 Oct. Void them or choose an earlier
+      day.";
+    - `opening-balance-in-use` (409): the opening balance cannot be voided, naming the
+      facts that need it.
+
+    The last two name flows by their transactions, in `transactions`: each with its `id`
+    and its `date`, an interval's first day, earliest first. S-011 adds checkpoints.
 17. **The checks run in this order:** the shape of the request, whether the fact exists,
     whether it is void, the version, and then those of recording.
 18. **A correction locks the transaction first, then every registered account named by the

@@ -623,6 +623,26 @@ pub trait Application: Send + Sync {
         &self,
         query: RecordedTransactions,
     ) -> BoxFuture<'_, Result<TransactionPage, Unavailable>>;
+    fn correct_transaction(
+        &self,
+        acting: MemberId,
+        command: CorrectTransaction,
+    ) -> BoxFuture<'_, Result<RecordedTransaction, CorrectTransactionError>>;
+    fn void_transaction(
+        &self,
+        acting: MemberId,
+        command: VoidTransaction,
+    ) -> BoxFuture<'_, Result<(), VoidTransactionError>>;
+    fn correct_opening_balance(
+        &self,
+        acting: MemberId,
+        command: CorrectOpeningBalance,
+    ) -> BoxFuture<'_, Result<RegisteredAccount, CorrectOpeningBalanceError>>;
+    fn void_opening_balance(
+        &self,
+        acting: MemberId,
+        command: VoidOpeningBalance,
+    ) -> BoxFuture<'_, Result<RegisteredAccount, VoidOpeningBalanceError>>;
 }
 
 /// The application layer on PostgreSQL. Each command is one transaction across the
@@ -2311,5 +2331,37 @@ impl Application for PgApp {
         query: RecordedTransactions,
     ) -> BoxFuture<'_, Result<TransactionPage, Unavailable>> {
         Box::pin(PgApp::transactions_recorded_by(self, query))
+    }
+
+    fn correct_transaction(
+        &self,
+        acting: MemberId,
+        command: CorrectTransaction,
+    ) -> BoxFuture<'_, Result<RecordedTransaction, CorrectTransactionError>> {
+        Box::pin(PgApp::correct_transaction(self, acting, command))
+    }
+
+    fn void_transaction(
+        &self,
+        acting: MemberId,
+        command: VoidTransaction,
+    ) -> BoxFuture<'_, Result<(), VoidTransactionError>> {
+        Box::pin(PgApp::void_transaction(self, acting, command))
+    }
+
+    fn correct_opening_balance(
+        &self,
+        acting: MemberId,
+        command: CorrectOpeningBalance,
+    ) -> BoxFuture<'_, Result<RegisteredAccount, CorrectOpeningBalanceError>> {
+        Box::pin(PgApp::correct_opening_balance(self, acting, command))
+    }
+
+    fn void_opening_balance(
+        &self,
+        acting: MemberId,
+        command: VoidOpeningBalance,
+    ) -> BoxFuture<'_, Result<RegisteredAccount, VoidOpeningBalanceError>> {
+        Box::pin(PgApp::void_opening_balance(self, acting, command))
     }
 }

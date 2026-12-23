@@ -121,6 +121,32 @@ pub const SAME_ACCOUNT: &str = "/problems/same-account";
 /// 422: a transaction with no flow on a household account (ADR-0072, decision 5).
 pub const NO_HOUSEHOLD_ACCOUNT: &str = "/problems/no-household-account";
 
+/// 409: a correction or void of a version that is not the current one (ADR-0031;
+/// ADR-0075, decision 9). Shows the current one in `current`.
+pub const VERSION_NOT_CURRENT: &str = "/problems/version-not-current";
+
+/// 409: a correction or void of a fact that is void (ADR-0010).
+pub const ALREADY_VOID: &str = "/problems/already-void";
+
+/// 404: no transaction has the ID in the path, or it is an opening balance's (ADR-0015,
+/// decision 3).
+pub const UNKNOWN_TRANSACTION: &str = "/problems/unknown-transaction";
+
+/// 404: no opening balance has the ID in the path.
+pub const UNKNOWN_OPENING_BALANCE: &str = "/problems/unknown-opening-balance";
+
+/// 422: a correction continues a flow that the version it replaces does not have, or one
+/// twice (ADR-0075, decision 12).
+pub const UNKNOWN_FLOW: &str = "/problems/unknown-flow";
+
+/// 422: facts on the account are before the first day given to its opening balance
+/// (ADR-0015, decision 5). Names them in `transactions`.
+pub const FACTS_BEFORE_FIRST_DAY: &str = "/problems/facts-before-first-day";
+
+/// 409: an opening balance that other facts on the account need is not voided (ADR-0015,
+/// decision 6). Names them in `transactions`.
+pub const OPENING_BALANCE_IN_USE: &str = "/problems/opening-balance-in-use";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
