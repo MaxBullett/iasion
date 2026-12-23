@@ -1116,7 +1116,9 @@ async fn a_rejected_recording_writes_nothing(pool: PgPoolOptions, connect: PgCon
 }
 
 /// Recording money in changes no party, no account's registration and no opening
-/// balance: the accounts list is as before, the opening balance included.
+/// balance: the accounts list is as before, the opening balance included. Only that the
+/// joint account's opening balance can be voided ends with its first flow (ADR-0015,
+/// decision 6; S-008).
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn recording_money_in_leaves_other_facts_unchanged(
     pool: PgPoolOptions,
@@ -1124,7 +1126,7 @@ async fn recording_money_in_leaves_other_facts_unchanged(
 ) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
-    let accounts = app.accounts().await.unwrap();
+    let mut accounts = app.accounts().await.unwrap();
     let counterparties = app.counterparties().await.unwrap();
     let members = app.members().await.unwrap();
     let opening_balance = app.opening_balance(household.joint).await.unwrap();
@@ -1133,6 +1135,12 @@ async fn recording_money_in_leaves_other_facts_unchanged(
         .await
         .unwrap();
 
+    let joint = accounts
+        .iter_mut()
+        .find(|account| account.id == household.joint)
+        .unwrap();
+    assert!(joint.can_void_opening_balance);
+    joint.can_void_opening_balance = false;
     assert_eq!(app.accounts().await.unwrap(), accounts);
     assert_eq!(app.counterparties().await.unwrap(), counterparties);
     assert_eq!(app.members().await.unwrap(), members);

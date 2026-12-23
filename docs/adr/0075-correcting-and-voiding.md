@@ -90,8 +90,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
     replaced, or is named twice, is rejected (`unknown-flow`).
 13. **A version stores the order of its flows.** Until now they were read in the order of
     their IDs, which is the order of the movements only in a first version: turning money
-    in into money out would list `to` before `from`. Existing flows get the order of their
-    IDs.
+    in into money out would list `to` before `from`. Flows stored without an order are
+    first versions and keep the order of their IDs.
 
 ### The recent entries
 
@@ -174,8 +174,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 
 ## Consequences
 
-- A migration adds the order of flows within a version, and the index behind the recent
-  entries serves first versions instead of all.
+- A migration adds the order of flows within a version. The index behind the recent
+  entries serves first versions as it is.
 - `UiDialog` gains the detour. Escape has to go back a step instead of closing the
   dialog; how reliably each browser lets a native `<dialog>` do that is to be checked
   while building, and this decision amended if it does not hold.

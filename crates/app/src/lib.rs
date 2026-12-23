@@ -489,6 +489,8 @@ pub struct RecordedTransactions {
 /// ID for ties. The API hands it out opaque.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordedCursor {
+    /// When its first version was recorded, whatever corrected it since (ADR-0075,
+    /// decision 14).
     pub recorded_at: jiff::Timestamp,
     pub transaction: TransactionId,
 }
@@ -980,48 +982,9 @@ impl PgApp {
     /// their owners and institution. Implicit accounts are not among them (ADR-0013).
     pub async fn accounts(&self) -> Result<Vec<RegisteredAccount>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
-        let accounts = ledger::registered_accounts(&mut connection)
+        registered_accounts(&mut connection)
             .await
-            .map_err(unavailable)?;
-        let parties = household::current_parties(&mut connection)
-            .await
-            .map_err(unavailable)?;
-        let mut opening_balances = ledger::opening_balances(&mut connection)
-            .await
-            .map_err(unavailable)?;
-        let name_of = |id: PartyId| {
-            parties
-                .iter()
-                .find(|party| party.id == id)
-                .and_then(|party| party.name.clone())
-                .unwrap_or_default()
-        };
-        Ok(accounts
-            .into_iter()
-            .map(|account| RegisteredAccount {
-                id: account.id,
-                name: account.name.unwrap_or_default(),
-                owners: account
-                    .owners
-                    .into_iter()
-                    .map(|owner| AccountOwner {
-                        party: owner.party,
-                        name: name_of(owner.party),
-                        share: owner.share,
-                    })
-                    .collect(),
-                institution: account.institution.map(|party| AccountInstitution {
-                    party,
-                    name: name_of(party),
-                }),
-                opening_balance: opening_balances
-                    .iter()
-                    .position(|opening| opening.account == account.id)
-                    .map(|index| opening_balances.swap_remove(index)),
-                can_void_opening_balance: false,
-                version: account.version,
-            })
-            .collect())
+            .map_err(unavailable)
     }
 
     /// Records an account's opening balance, recorded by `acting` (S-004, ADR-0028): a
@@ -1107,6 +1070,7 @@ impl PgApp {
             &mut transaction,
             command.valid_time,
             &command.movements,
+            &[],
             today,
         )
         .await?;
@@ -1114,11 +1078,7 @@ impl PgApp {
             // They net to zero by construction (ADR-0013); never written otherwise.
             return Err(RecordTransactionError::Unavailable);
         }
-        let note = command
-            .note
-            .as_deref()
-            .map(str::trim)
-            .filter(|note| !note.is_empty());
+        let note = stored_note(command.note.as_deref());
         let id = TransactionId::from_uuid(Uuid::now_v7());
         let flows: Vec<(FlowId, AccountId, Money)> = flows
             .into_iter()
@@ -1142,25 +1102,14 @@ impl PgApp {
         else {
             return Err(RecordTransactionError::Unavailable);
         };
-        let mut named = Vec::with_capacity(stored.flows.len());
-        for flow in stored.flows {
-            named.push(RecordedFlow {
-                id: flow.id,
-                account: transaction_account(&mut transaction, flow.account).await?,
-                amount: flow.amount,
-            });
-        }
+        let recorded = named_transaction(&mut transaction, stored)
+            .await
+            .map_err(|Unavailable| RecordTransactionError::Unavailable)?;
         transaction
             .commit()
             .await
             .map_err(transaction_unavailable)?;
-        Ok(RecordedTransaction {
-            id: stored.id,
-            valid_time: stored.valid_time,
-            note: stored.note,
-            flows: named,
-            version: stored.version,
-        })
+        Ok(recorded)
     }
 
     /// The transactions `query.recorded_by` recorded, latest first, as recording answers
@@ -1189,88 +1138,264 @@ impl PgApp {
         let next = more
             .then(|| stored.last())
             .flatten()
-            .map(|last| RecordedCursor {
-                recorded_at: last.version.recorded_at,
+            .map(|(recorded_at, last)| RecordedCursor {
+                recorded_at: *recorded_at,
                 transaction: last.id,
             });
         let mut transactions = Vec::with_capacity(stored.len());
-        for found in stored {
-            let mut flows = Vec::with_capacity(found.flows.len());
-            for flow in found.flows {
-                flows.push(RecordedFlow {
-                    id: flow.id,
-                    account: transaction_account(&mut connection, flow.account)
-                        .await
-                        .map_err(|_| Unavailable)?,
-                    amount: flow.amount,
-                });
-            }
-            transactions.push(RecordedTransaction {
-                id: found.id,
-                valid_time: found.valid_time,
-                note: found.note,
-                flows,
-                version: found.version,
-            });
+        for (_, found) in stored {
+            transactions.push(named_transaction(&mut connection, found).await?);
         }
         Ok(TransactionPage { transactions, next })
     }
 
-    /// Corrects a transaction (S-008). Not built yet.
+    /// Corrects a transaction (S-008): a new version of the whole of it (ADR-0010), with
+    /// the checks in the order of [`CorrectTransactionError`]. A flow that a movement
+    /// continues keeps its ID; every other one is new (ADR-0016; ADR-0075, decisions 11
+    /// and 12). One that changes nothing stores nothing and answers with the current
+    /// version (decision 8). Under the lock of the transaction, then those of the accounts
+    /// of both versions (decision 18).
     pub async fn correct_transaction(
         &self,
-        _acting: MemberId,
-        _command: CorrectTransaction,
+        acting: MemberId,
+        command: CorrectTransaction,
     ) -> Result<RecordedTransaction, CorrectTransactionError> {
-        Err(CorrectTransactionError::Unavailable)
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let Some(household) = household::household(&mut transaction)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Err(CorrectTransactionError::Unavailable);
+        };
+        let replaced =
+            replaced_transaction(&mut transaction, command.transaction, command.version).await?;
+        let replaced_flows: Vec<FlowId> = replaced.flows.iter().map(|flow| flow.id).collect();
+        let continues: Vec<Option<[FlowId; 2]>> = command
+            .movements
+            .iter()
+            .map(|movement| movement.continues.map(|flows| [flows.from, flows.to]))
+            .collect();
+        if let Some((movement, side, flow)) =
+            iasion_ledger::not_continued(&replaced_flows, &continues)
+        {
+            let end = if side == 0 { End::From } else { End::To };
+            return Err(CorrectTransactionError::UnknownFlow {
+                at: Place { movement, end },
+                flow,
+            });
+        }
+        let accounts = registered_accounts_of(&mut transaction, &replaced).await?;
+        let movements: Vec<Movement> = command
+            .movements
+            .into_iter()
+            .map(|corrected| corrected.movement)
+            .collect();
+        let today = self.today_in(&household.time_zone);
+        let (valid_time, flows) = movement_flows(
+            &mut transaction,
+            command.valid_time,
+            &movements,
+            &accounts,
+            today,
+        )
+        .await
+        .map_err(|error| match error {
+            RecordTransactionError::Unavailable => CorrectTransactionError::Unavailable,
+            rejected => CorrectTransactionError::Rejected(rejected),
+        })?;
+        if iasion_ledger::check_flows(&flows).is_err() {
+            // They net to zero by construction (ADR-0013); never written otherwise.
+            return Err(CorrectTransactionError::Unavailable);
+        }
+        // Two flows per movement, `from` then `to` (ADR-0072, decision 3).
+        let ids = continues.iter().flat_map(|flows| match flows {
+            Some([from, to]) => [Some(*from), Some(*to)],
+            None => [None, None],
+        });
+        let flows: Vec<(FlowId, AccountId, Money)> = flows
+            .into_iter()
+            .zip(ids)
+            .map(|((on, money), id)| {
+                let id = id.unwrap_or_else(|| FlowId::from_uuid(Uuid::now_v7()));
+                (id, on, money)
+            })
+            .collect();
+        let note = stored_note(command.note.as_deref());
+        let unchanged = valid_time == replaced.valid_time
+            && note == replaced.note.as_deref()
+            && flows.iter().copied().eq(replaced
+                .flows
+                .iter()
+                .map(|flow| (flow.id, flow.account, flow.amount)));
+        if unchanged {
+            return Ok(named_transaction(&mut transaction, replaced).await?);
+        }
+        ledger::correct_transaction(
+            &mut transaction,
+            ledger::NewTransaction {
+                id: replaced.id,
+                valid_time,
+                note,
+                flows: &flows,
+                recorded_by: acting,
+            },
+            replaced.version.number,
+        )
+        .await
+        .map_err(unavailable)?;
+        let stored = ledger::transaction(&mut transaction, replaced.id)
+            .await
+            .map_err(unavailable)?
+            .ok_or(CorrectTransactionError::Unavailable)?;
+        let corrected = named_transaction(&mut transaction, stored).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(corrected)
     }
 
-    /// Voids a transaction (S-008). Not built yet.
+    /// Voids a transaction (S-008): a final version (ADR-0010), under the same locks as a
+    /// correction (ADR-0075, decision 18).
     pub async fn void_transaction(
         &self,
-        _acting: MemberId,
-        _command: VoidTransaction,
+        acting: MemberId,
+        command: VoidTransaction,
     ) -> Result<(), VoidTransactionError> {
-        Err(VoidTransactionError::Unavailable)
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let replaced =
+            replaced_transaction(&mut transaction, command.transaction, command.version).await?;
+        let accounts = registered_accounts_of(&mut transaction, &replaced).await?;
+        ledger::lock_accounts(&mut transaction, &accounts)
+            .await
+            .map_err(unavailable)?;
+        ledger::void_transaction(
+            &mut transaction,
+            replaced.id,
+            replaced.version.number,
+            acting,
+        )
+        .await
+        .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(())
     }
 
-    /// Corrects an opening balance (S-008). Not built yet.
+    /// Corrects an opening balance (S-008), its checkpoint and its transaction with it
+    /// (ADR-0015), under its account's lock. The balance may always change, the first day
+    /// only so that no flow on the account is before it. One that changes nothing stores
+    /// nothing (ADR-0075, decision 8). Answers with the account as it is then.
     pub async fn correct_opening_balance(
         &self,
-        _acting: MemberId,
-        _command: CorrectOpeningBalance,
+        acting: MemberId,
+        command: CorrectOpeningBalance,
     ) -> Result<RegisteredAccount, CorrectOpeningBalanceError> {
-        Err(CorrectOpeningBalanceError::Unavailable)
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let Some(household) = household::household(&mut transaction)
+            .await
+            .map_err(unavailable)?
+        else {
+            return Err(CorrectOpeningBalanceError::Unavailable);
+        };
+        let replaced =
+            replaced_opening_balance(&mut transaction, command.opening_balance, command.version)
+                .await?;
+        let opening = opening_of(command.starting_point).map_err(|error| match error {
+            MoneyError::NotWholeMinorUnits => CorrectOpeningBalanceError::NotWholeMinorUnits,
+            MoneyError::OutOfRange => CorrectOpeningBalanceError::AmountOutOfRange,
+        })?;
+        let today = self.today_in(&household.time_zone);
+        let Some(date) = opening.date_by(today) else {
+            return Err(CorrectOpeningBalanceError::AfterToday { today });
+        };
+        let before: Vec<(TransactionId, Date)> =
+            ledger::transactions_on(&mut transaction, replaced.account)
+                .await
+                .map_err(unavailable)?
+                .into_iter()
+                .map(|(id, valid_time)| (id, valid_time.first()))
+                .filter(|(_, first)| *first < opening.entered)
+                .collect();
+        if !before.is_empty() {
+            return Err(CorrectOpeningBalanceError::FactsBeforeFirstDay {
+                transactions: before,
+            });
+        }
+        if date != replaced.date || opening.balance != replaced.balance {
+            let stored = ledger::transaction(&mut transaction, replaced.transaction)
+                .await
+                .map_err(unavailable)?
+                .ok_or(CorrectOpeningBalanceError::Unavailable)?;
+            let [on_account, on_opening] = stored.flows.as_slice() else {
+                return Err(CorrectOpeningBalanceError::Unavailable);
+            };
+            let flows = iasion_ledger::opening_flows(
+                on_account.account,
+                on_opening.account,
+                opening.balance,
+            );
+            let flows = [
+                (on_account.id, flows[0].0, flows[0].1),
+                (on_opening.id, flows[1].0, flows[1].1),
+            ];
+            ledger::correct_opening_balance(
+                &mut transaction,
+                &replaced,
+                date,
+                &flows,
+                opening.balance,
+                acting,
+            )
+            .await
+            .map_err(unavailable)?;
+        }
+        let account = registered_account(&mut transaction, replaced.account)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(account)
     }
 
-    /// Voids an opening balance (S-008). Not built yet.
+    /// Voids an opening balance (S-008), its checkpoint and its transaction with it, while
+    /// no other fact on the account needs it (ADR-0015, decision 6), under its account's
+    /// lock. Answers with the account as it is then.
     pub async fn void_opening_balance(
         &self,
-        _acting: MemberId,
-        _command: VoidOpeningBalance,
+        acting: MemberId,
+        command: VoidOpeningBalance,
     ) -> Result<RegisteredAccount, VoidOpeningBalanceError> {
-        Err(VoidOpeningBalanceError::Unavailable)
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let replaced =
+            replaced_opening_balance(&mut transaction, command.opening_balance, command.version)
+                .await?;
+        let transactions: Vec<(TransactionId, Date)> =
+            ledger::transactions_on(&mut transaction, replaced.account)
+                .await
+                .map_err(unavailable)?
+                .into_iter()
+                .map(|(id, valid_time)| (id, valid_time.first()))
+                .collect();
+        if !transactions.is_empty() {
+            return Err(VoidOpeningBalanceError::InUse { transactions });
+        }
+        ledger::void_opening_balance(&mut transaction, &replaced, acting)
+            .await
+            .map_err(unavailable)?;
+        let account = registered_account(&mut transaction, replaced.account)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(account)
     }
 
     /// The transaction as known on `known_on`: its latest version recorded at or before
-    /// it, `None` if there was none or it was void (ADR-0010, OQ-031). Not built yet.
+    /// it, `None` if there was none or it was void (ADR-0010, OQ-031).
     pub async fn transaction_as_known_on(
         &self,
-        _id: TransactionId,
-        _known_on: Timestamp,
+        id: TransactionId,
+        known_on: Timestamp,
     ) -> Result<Option<Transaction>, Unavailable> {
-        Err(Unavailable)
-    }
-
-    /// The derived position on `as_of` as known on `known_on` (S-008, OQ-031). Not built
-    /// yet.
-    pub async fn position_as_known_on(
-        &self,
-        _account: AccountId,
-        _as_of: Date,
-        _known_on: Timestamp,
-    ) -> Result<Option<Position>, Unavailable> {
-        Err(Unavailable)
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        ledger::transaction_known_on(&mut connection, id, Some(known_on))
+            .await
+            .map_err(unavailable)
     }
 
     /// The current, non-void opening balance of `account`, if it has one.
@@ -1323,6 +1448,26 @@ impl PgApp {
         account: AccountId,
         as_of: Date,
     ) -> Result<Option<Position>, Unavailable> {
+        self.position_known_on(account, as_of, None).await
+    }
+
+    /// [`position`](Self::position) as known on `known_on`: from the versions recorded at
+    /// or before it (S-008, OQ-031).
+    pub async fn position_as_known_on(
+        &self,
+        account: AccountId,
+        as_of: Date,
+        known_on: Timestamp,
+    ) -> Result<Option<Position>, Unavailable> {
+        self.position_known_on(account, as_of, Some(known_on)).await
+    }
+
+    async fn position_known_on(
+        &self,
+        account: AccountId,
+        as_of: Date,
+        known_on: Option<Timestamp>,
+    ) -> Result<Option<Position>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
         match ledger::account_kind(&mut connection, account)
             .await
@@ -1330,7 +1475,7 @@ impl PgApp {
         {
             None => return Ok(None),
             Some(ledger::AccountKind::Registered) => {
-                let opening = ledger::opening_balance(&mut connection, account)
+                let opening = ledger::opening_balance_known_on(&mut connection, account, known_on)
                     .await
                     .map_err(unavailable)?;
                 if !opening.is_some_and(|opening| opening.date <= as_of) {
@@ -1339,7 +1484,7 @@ impl PgApp {
             }
             Some(ledger::AccountKind::Implicit { .. }) => {}
         }
-        let flows = ledger::flows_on(&mut connection, account)
+        let flows = ledger::flows_on(&mut connection, account, known_on)
             .await
             .map_err(unavailable)?;
         Ok(Some(iasion_ledger::position(&flows, as_of, Unit::Eur)))
@@ -1552,6 +1697,268 @@ fn register_unavailable(error: sqlx::Error) -> RegisterCounterpartyError {
     RegisterCounterpartyError::Unavailable
 }
 
+/// The registered accounts as [`PgApp::accounts`] lists them.
+async fn registered_accounts(
+    connection: &mut PgConnection,
+) -> sqlx::Result<Vec<RegisteredAccount>> {
+    let accounts = ledger::registered_accounts(connection).await?;
+    let parties = household::current_parties(connection).await?;
+    let mut opening_balances = ledger::opening_balances(connection).await?;
+    let in_use = ledger::accounts_with_transactions(connection).await?;
+    let name_of = |id: PartyId| {
+        parties
+            .iter()
+            .find(|party| party.id == id)
+            .and_then(|party| party.name.clone())
+            .unwrap_or_default()
+    };
+    Ok(accounts
+        .into_iter()
+        .map(|account| {
+            let opening_balance = opening_balances
+                .iter()
+                .position(|opening| opening.account == account.id)
+                .map(|index| opening_balances.swap_remove(index));
+            RegisteredAccount {
+                id: account.id,
+                name: account.name.unwrap_or_default(),
+                owners: account
+                    .owners
+                    .into_iter()
+                    .map(|owner| AccountOwner {
+                        party: owner.party,
+                        name: name_of(owner.party),
+                        share: owner.share,
+                    })
+                    .collect(),
+                institution: account.institution.map(|party| AccountInstitution {
+                    party,
+                    name: name_of(party),
+                }),
+                can_void_opening_balance: opening_balance.is_some()
+                    && !in_use.contains(&account.id),
+                opening_balance,
+                version: account.version,
+            }
+        })
+        .collect())
+}
+
+/// The registered account `id` as the list shows it.
+async fn registered_account(
+    connection: &mut PgConnection,
+    id: AccountId,
+) -> sqlx::Result<RegisteredAccount> {
+    registered_accounts(connection)
+        .await?
+        .into_iter()
+        .find(|account| account.id == id)
+        .ok_or(sqlx::Error::RowNotFound)
+}
+
+/// `stored` with the accounts of its flows named, as recording answers it (ADR-0061,
+/// decision 5).
+async fn named_transaction(
+    connection: &mut PgConnection,
+    stored: Transaction,
+) -> Result<RecordedTransaction, Unavailable> {
+    let mut flows = Vec::with_capacity(stored.flows.len());
+    for flow in stored.flows {
+        flows.push(RecordedFlow {
+            id: flow.id,
+            account: transaction_account(connection, flow.account).await?,
+            amount: flow.amount,
+        });
+    }
+    Ok(RecordedTransaction {
+        id: stored.id,
+        valid_time: stored.valid_time,
+        note: stored.note,
+        flows,
+        version: stored.version,
+    })
+}
+
+/// A note as stored: trimmed, and none if it is empty then (ADR-0061, decision 7).
+fn stored_note(note: Option<&str>) -> Option<&str> {
+    note.map(str::trim).filter(|note| !note.is_empty())
+}
+
+/// Why a correction or void of a transaction does not get as far as its content.
+enum Replaced {
+    Unknown,
+    AlreadyVoid,
+    NotCurrent(Box<RecordedTransaction>),
+    Unavailable,
+}
+
+impl From<Unavailable> for Replaced {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl From<Replaced> for CorrectTransactionError {
+    fn from(error: Replaced) -> Self {
+        match error {
+            Replaced::Unknown => Self::UnknownTransaction,
+            Replaced::AlreadyVoid => Self::AlreadyVoid,
+            Replaced::NotCurrent(current) => Self::VersionNotCurrent { current },
+            Replaced::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl From<Replaced> for VoidTransactionError {
+    fn from(error: Replaced) -> Self {
+        match error {
+            Replaced::Unknown => Self::UnknownTransaction,
+            Replaced::AlreadyVoid => Self::AlreadyVoid,
+            Replaced::NotCurrent(current) => Self::VersionNotCurrent { current },
+            Replaced::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl From<Unavailable> for CorrectTransactionError {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl From<Unavailable> for VoidTransactionError {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
+/// Locks transaction `id` and reads the version a command replaces, `version`, if it is
+/// the current one (ADR-0031; ADR-0075, decisions 17 and 18).
+async fn replaced_transaction(
+    connection: &mut PgConnection,
+    id: TransactionId,
+    version: u32,
+) -> Result<Transaction, Replaced> {
+    ledger::lock_transaction(connection, id)
+        .await
+        .map_err(unavailable)?;
+    let latest = ledger::latest_transaction_version(connection, id)
+        .await
+        .map_err(unavailable)?
+        .ok_or(Replaced::Unknown)?;
+    if latest.voids {
+        return Err(Replaced::AlreadyVoid);
+    }
+    let current = ledger::transaction(connection, id)
+        .await
+        .map_err(unavailable)?
+        .ok_or(Replaced::Unavailable)?;
+    if latest.number != version {
+        let current = named_transaction(connection, current).await?;
+        return Err(Replaced::NotCurrent(Box::new(current)));
+    }
+    Ok(current)
+}
+
+/// The registered accounts `transaction` has flows on.
+async fn registered_accounts_of(
+    connection: &mut PgConnection,
+    transaction: &Transaction,
+) -> Result<Vec<AccountId>, Unavailable> {
+    let mut registered = Vec::new();
+    for flow in &transaction.flows {
+        let kind = ledger::account_kind(connection, flow.account)
+            .await
+            .map_err(unavailable)?;
+        if kind == Some(ledger::AccountKind::Registered) {
+            registered.push(flow.account);
+        }
+    }
+    Ok(registered)
+}
+
+/// Why a correction or void of an opening balance does not get as far as its content.
+enum ReplacedOpening {
+    Unknown,
+    AlreadyVoid,
+    NotCurrent(Box<RegisteredAccount>),
+    Unavailable,
+}
+
+impl From<Unavailable> for ReplacedOpening {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl From<ReplacedOpening> for CorrectOpeningBalanceError {
+    fn from(error: ReplacedOpening) -> Self {
+        match error {
+            ReplacedOpening::Unknown => Self::UnknownOpeningBalance,
+            ReplacedOpening::AlreadyVoid => Self::AlreadyVoid,
+            ReplacedOpening::NotCurrent(current) => Self::VersionNotCurrent { current },
+            ReplacedOpening::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl From<ReplacedOpening> for VoidOpeningBalanceError {
+    fn from(error: ReplacedOpening) -> Self {
+        match error {
+            ReplacedOpening::Unknown => Self::UnknownOpeningBalance,
+            ReplacedOpening::AlreadyVoid => Self::AlreadyVoid,
+            ReplacedOpening::NotCurrent(current) => Self::VersionNotCurrent { current },
+            ReplacedOpening::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl From<Unavailable> for CorrectOpeningBalanceError {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl From<Unavailable> for VoidOpeningBalanceError {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
+/// Locks the account of opening balance `id` and reads the version a command replaces,
+/// `version`, if it is the current one (ADR-0031; ADR-0075, decisions 17 and 18).
+async fn replaced_opening_balance(
+    connection: &mut PgConnection,
+    id: OpeningBalanceId,
+    version: u32,
+) -> Result<OpeningBalance, ReplacedOpening> {
+    let account = ledger::opening_balance_account(connection, id)
+        .await
+        .map_err(unavailable)?
+        .ok_or(ReplacedOpening::Unknown)?;
+    ledger::lock_account(connection, account)
+        .await
+        .map_err(unavailable)?;
+    let latest = ledger::latest_opening_balance_version(connection, id)
+        .await
+        .map_err(unavailable)?
+        .ok_or(ReplacedOpening::Unknown)?;
+    if latest.voids {
+        return Err(ReplacedOpening::AlreadyVoid);
+    }
+    if latest.number != version {
+        let current = registered_account(connection, account)
+            .await
+            .map_err(unavailable)?;
+        return Err(ReplacedOpening::NotCurrent(Box::new(current)));
+    }
+    // An account has at most one that is not void (ADR-0015), so this is `id`.
+    ledger::opening_balance(connection, account)
+        .await
+        .map_err(unavailable)?
+        .ok_or(ReplacedOpening::Unavailable)
+}
+
 /// The opening balance a starting point gives (ADR-0069, decision 3): its balance at
 /// the end of the day before the first day.
 struct Opening {
@@ -1646,12 +2053,14 @@ fn transaction_unavailable(error: sqlx::Error) -> RecordTransactionError {
 /// `crates/ledger/SPEC.md` (ADR-0072): the shape of the command first (every amount, a
 /// household account, each movement's sides differing), under the locks of the
 /// registered accounts named, then what each movement names, then the dates of every
-/// registered account in the order first named. Returns the valid time as stored: an
-/// interval of one day is a date.
+/// registered account in the order first named. `replaced` are the registered accounts of
+/// the version a correction replaces, locked with them (ADR-0075, decision 18). Returns
+/// the valid time as stored: an interval of one day is a date.
 async fn movement_flows(
     connection: &mut PgConnection,
     valid_time: ValidTime,
     movements: &[Movement],
+    replaced: &[AccountId],
     today: Date,
 ) -> Result<(ValidTime, Vec<(AccountId, Money)>), RecordTransactionError> {
     if movements.is_empty() {
@@ -1682,7 +2091,11 @@ async fn movement_flows(
     {
         return Err(RecordTransactionError::SameAccount { movement: n });
     }
-    let ids: Vec<AccountId> = accounts.iter().map(|(account, _)| *account).collect();
+    let ids: Vec<AccountId> = accounts
+        .iter()
+        .map(|(account, _)| *account)
+        .chain(replaced.iter().copied())
+        .collect();
     ledger::lock_accounts(connection, &ids)
         .await
         .map_err(transaction_unavailable)?;
@@ -1805,22 +2218,22 @@ async fn check_dates(
 async fn transaction_account(
     connection: &mut PgConnection,
     id: AccountId,
-) -> Result<TransactionAccount, RecordTransactionError> {
+) -> Result<TransactionAccount, Unavailable> {
     match ledger::account_kind(connection, id)
         .await
-        .map_err(transaction_unavailable)?
+        .map_err(unavailable)?
     {
         Some(ledger::AccountKind::Implicit { party }) => {
             let name = household::party(connection, party)
                 .await
-                .map_err(transaction_unavailable)?
+                .map_err(unavailable)?
                 .and_then(|party| party.name);
             Ok(TransactionAccount::Implicit { id, party, name })
         }
         _ => {
             let name = ledger::account(connection, id)
                 .await
-                .map_err(transaction_unavailable)?
+                .map_err(unavailable)?
                 .and_then(|registered| registered.name)
                 .unwrap_or_default();
             Ok(TransactionAccount::Registered { id, name })

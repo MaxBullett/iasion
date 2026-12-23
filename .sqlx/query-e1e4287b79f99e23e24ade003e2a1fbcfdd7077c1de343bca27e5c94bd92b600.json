@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.opening_balance_versions\n             (opening_balance_id, version, recorded_by, voids)\n         VALUES ($1, $2, $3, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e1e4287b79f99e23e24ade003e2a1fbcfdd7077c1de343bca27e5c94bd92b600"
+}

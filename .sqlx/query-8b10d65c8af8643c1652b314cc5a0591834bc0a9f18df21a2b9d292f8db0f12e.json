@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ledger.checkpoint_versions\n             (checkpoint_id, version, recorded_by, voids, date, balance, unit)\n         VALUES ($1, $2, $3, true, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid",
+        "Date",
+        "Numeric",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b10d65c8af8643c1652b314cc5a0591834bc0a9f18df21a2b9d292f8db0f12e"
+}

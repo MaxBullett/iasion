@@ -140,8 +140,8 @@ each in its current version, latest first by when the first was recorded, ties b
 given place (when recorded and the ID) if one is given. Opening balances are not among
 them; they are recorded in the accounts section. A place marks where a page ended, so a
 transaction recorded or corrected between two pages neither repeats a row nor skips one.
-An index on who recorded a first version, when, and the transaction keeps the query to
-the member's.
+An index on who recorded a version, when, and the transaction keeps the query to the
+member's versions.
 
 A transaction is corrected as a whole (S-008; ADR-0010, ADR-0075): the movements, valid
 time and note of the new version, each movement naming the flows of the replaced version
