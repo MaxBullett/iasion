@@ -12,9 +12,11 @@ import type {
   NewMember,
   NewOpeningBalance,
   NewTransaction,
+  OpeningBalanceCorrection,
   Problem,
   Session,
   Transaction,
+  TransactionCorrection,
   TransactionPage,
 } from '../api/client'
 
@@ -386,4 +388,67 @@ export function recordedTransactionsHandler(
 
 export function recordedTransactionsUnreachableHandler(baseUrl: string) {
   return http.get(`${baseUrl}/api/transactions`, () => HttpResponse.error())
+}
+
+/** Correcting answers `answer`; `received` sees the transaction and each request body. */
+export function correctTransactionHandler(
+  baseUrl: string,
+  answer: Transaction,
+  received?: (id: string, body: TransactionCorrection) => void,
+) {
+  return http.post<{ id: string }, TransactionCorrection, Transaction>(
+    `${baseUrl}/api/transactions/:id/correction`,
+    async ({ request, params }) => {
+      received?.(params.id, await request.json())
+      return HttpResponse.json(answer)
+    },
+  )
+}
+
+/** Voiding succeeds; `received` sees the transaction and each request body. */
+export function voidTransactionHandler(
+  baseUrl: string,
+  received?: (id: string, body: { version: number }) => void,
+) {
+  return http.post<{ id: string }, { version: number }>(
+    `${baseUrl}/api/transactions/:id/void`,
+    async ({ request, params }) => {
+      received?.(params.id, await request.json())
+      return new HttpResponse(null, { status: 204 })
+    },
+  )
+}
+
+/** Correcting or voiding an opening balance answers `answer`. */
+export function changeOpeningBalanceHandler(
+  baseUrl: string,
+  command: 'correction' | 'void',
+  answer: Account,
+  received?: (id: string, body: OpeningBalanceCorrection | { version: number }) => void,
+) {
+  return http.post<{ id: string }, OpeningBalanceCorrection | { version: number }, Account>(
+    `${baseUrl}/api/opening-balances/:id/${command}`,
+    async ({ request, params }) => {
+      received?.(params.id, await request.json())
+      return HttpResponse.json(answer)
+    },
+  )
+}
+
+/** Correcting or voiding a fact of either kind is refused with `body`. */
+export function changeProblemHandler(
+  baseUrl: string,
+  facts: 'transactions' | 'opening-balances',
+  command: 'correction' | 'void',
+  body: Problem,
+) {
+  return http.post(`${baseUrl}/api/${facts}/:id/${command}`, () => problem(body))
+}
+
+export function changeUnreachableHandler(
+  baseUrl: string,
+  facts: 'transactions' | 'opening-balances',
+  command: 'correction' | 'void',
+) {
+  return http.post(`${baseUrl}/api/${facts}/:id/${command}`, () => HttpResponse.error())
 }

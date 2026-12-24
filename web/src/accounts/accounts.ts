@@ -5,7 +5,7 @@
 // starting point is sent the same way both times.
 // The rules are the backend's; this only turns the form into a request and the answers
 // into what the section shows.
-import type { Account, ApiClient, NewOpeningBalance } from '../api/client'
+import type { Account, ApiClient, FactVersion, NewOpeningBalance } from '../api/client'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
 import { dateLabel, readDate } from '../ui/readDate'
 
@@ -24,7 +24,18 @@ export type AccountRow = {
    * at the start of `firstDay`, the day after, from which it is tracked (ADR-0069); or
    * `null` without a starting point: unknown, never zero (S-004).
    */
-  openingBalance: { date: string; firstDay: string; amount: string } | null
+  openingBalance: AccountOpeningBalance | null
+}
+
+export type AccountOpeningBalance = {
+  /** Its own ID and version number, which a correction and a void name (ADR-0075). */
+  id: string
+  version: number
+  date: string
+  firstDay: string
+  amount: string
+  /** Whether it can be voided: while the account has no flow (ADR-0015, decision 6). */
+  canVoid: boolean
 }
 
 export type AccountsResult =
@@ -129,9 +140,12 @@ function row(account: Account): AccountRow {
     owners: account.owners.map(({ party, name, share }) => ({ id: party, name, share })),
     openingBalance: account.opening_balance
       ? {
+          id: account.opening_balance.id,
+          version: account.opening_balance.version.number,
           date: account.opening_balance.date,
           firstDay: account.opening_balance.first_day,
           amount: account.opening_balance.balance.amount,
+          canVoid: account.opening_balance.can_void,
         }
       : null,
   }
@@ -349,4 +363,41 @@ export async function recordOpeningBalance(
   } catch {
     return { kind: 'unreachable' }
   }
+}
+
+/* eslint-disable @typescript-eslint/no-unused-vars -- until S-008 is built */
+// --- Correcting and voiding a starting point (S-008, ADR-0075). Not built yet. ----------
+
+/** What a correction or a void meets when the starting point changed meanwhile. */
+export type StartingPointChanged =
+  /** The account as it is now, and who recorded that version, when (ADR-0031). */
+  { kind: 'not-current'; account: AccountRow; version: FactVersion } | { kind: 'void' }
+
+export type CorrectOpeningBalanceResult =
+  | { kind: 'corrected'; account: AccountRow }
+  | { kind: 'unchanged' }
+  | StartingPointChanged
+  | { kind: 'invalid'; field: StartingPointField; message: string }
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+export function correctOpeningBalance(
+  _client: ApiClient,
+  _replaced: AccountOpeningBalance,
+  _form: OpeningBalanceForm,
+): Promise<CorrectOpeningBalanceResult> {
+  throw new Error('S-008 is not built yet')
+}
+
+export type VoidOpeningBalanceResult =
+  | { kind: 'voided'; account: AccountRow }
+  | StartingPointChanged
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+export function voidOpeningBalance(
+  _client: ApiClient,
+  _replaced: AccountOpeningBalance,
+): Promise<VoidOpeningBalanceResult> {
+  throw new Error('S-008 is not built yet')
 }

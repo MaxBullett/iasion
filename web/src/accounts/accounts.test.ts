@@ -77,7 +77,14 @@ describe('loadAccounts', () => {
             { id: alex, name: 'Alex', share: { numerator: 1, denominator: 2 } },
             { id: sam, name: 'Sam', share: { numerator: 1, denominator: 2 } },
           ],
-          openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
+          openingBalance: {
+            id: '019acb3e-0000-7000-b000-000000000001',
+            version: 1,
+            date: '2026-09-30',
+            firstDay: '2026-10-01',
+            amount: '2450.00',
+            canVoid: true,
+          },
         },
         {
           id: householdAccounts[1]!.id,
@@ -399,7 +406,7 @@ describe('registerAccount with a starting point', () => {
     })
 
     if (result.kind !== 'registered') throw new Error('not registered')
-    expect(result.account.openingBalance).toEqual({
+    expect(result.account.openingBalance).toMatchObject({
       date: '2026-09-30',
       firstDay: '2026-10-01',
       amount: '2450.00',
@@ -468,7 +475,14 @@ const walletRow: AccountRow = {
 /** An opening balance at the end of `date`, tracked from `firstDay`, the day after. */
 const withOpeningBalance = (date: string, firstDay: string, amount: string): AccountRow => ({
   ...walletRow,
-  openingBalance: { date, firstDay, amount },
+  openingBalance: {
+    id: '019acb3e-0000-7000-b000-000000000001',
+    version: 1,
+    date,
+    firstDay,
+    amount,
+    canVoid: true,
+  },
 })
 
 describe('startTracking', () => {
@@ -563,9 +577,9 @@ describe('AccountRow.openingBalance', () => {
     if (loaded.kind !== 'loaded') throw new Error('not loaded')
 
     expect(loaded.accounts.map((account) => account.openingBalance)).toEqual([
-      { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
+      expect.objectContaining({ date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' }),
       null,
-      { date: '2026-10-14', firstDay: '2026-10-15', amount: '-120.50' },
+      expect.objectContaining({ date: '2026-10-14', firstDay: '2026-10-15', amount: '-120.50' }),
     ])
   })
 })

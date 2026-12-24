@@ -28,8 +28,10 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 
 1. **Each fact's row has two icon-only buttons: a pencil that corrects it and a trash
    can that voids it.** They are always visible, neutral in colour, and named after what
-   they do to which fact ("Correct EUR 54.20 to Corner Grocer, 20 Oct"), with that name
-   as a tooltip on hover and focus.
+   they do to which fact, in the words the status region uses for it ("Correct EUR 54.20
+   to Corner Grocer from Joint current account, Wed 14 Oct 2026"), with that name as a
+   tooltip on hover and focus. A transaction with movements the form has no fields for,
+   recorded through the API, has no pencil.
 2. **For a transaction, the row is its recent entry** (ADR-0074). The list holds what the
    signed-in member recorded, so in the UI a member corrects their own entries until
    S-016 lists an account's transactions. The API lets any member correct or void any
@@ -48,7 +50,9 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    field filled with the current version, "Save correction" and "Cancel". It does not
    void. The trash can opens a confirmation that names the fact, says that it will no
    longer count in any figure and that this cannot be reversed, with "Void transaction"
-   (or "Void opening balance") and "Keep it".
+   (or "Void starting point") and "Keep it", where focus starts, so that pressing Enter
+   twice voids nothing. The UI calls an opening balance a starting point, as it does when
+   recording one (ADR-0069).
 6. **Creating a party from a picker is a detour in the same dialog,** never a second one.
    The dialog's content changes to the party's form, with the task it belongs to on a
    line above its title. "Register" registers the party at once and returns with it

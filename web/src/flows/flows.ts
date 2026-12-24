@@ -487,3 +487,55 @@ export async function lastRecorded(
     return { kind: 'unreachable' }
   }
 }
+
+/* eslint-disable @typescript-eslint/no-unused-vars -- until S-008 is built */
+// --- Correcting and voiding (S-008, ADR-0075). Not built yet. ---------------------------
+
+/** A flow as a sentence names it: "EUR 54.20 to Corner Grocer from …, Wed 14 Oct 2026". */
+export function flowText(_transaction: Transaction): string {
+  throw new Error('S-008 is not built yet')
+}
+
+/**
+ * What the form shows for a recorded transaction, to correct it, or `null` for one it
+ * cannot hold: the form has one movement and money out's fee.
+ */
+export function enteredFlow(
+  _transaction: Transaction,
+): { kind: FlowKind; entry: FlowEntry } | null {
+  throw new Error('S-008 is not built yet')
+}
+
+/** What a correction or a void meets when the fact changed meanwhile (ADR-0031). */
+export type ChangedMeanwhile = { kind: 'not-current'; current: Transaction } | { kind: 'void' }
+
+export type CorrectFlowResult =
+  | { kind: 'corrected'; transaction: Transaction }
+  /** Nothing was changed, so nothing was stored (ADR-0075, decision 8). */
+  | { kind: 'unchanged' }
+  | ChangedMeanwhile
+  | { kind: 'invalid'; field: FlowField; message: string }
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+/** Corrects `replaced` to what was entered; each flow continues by its role. */
+export function correctFlow(
+  _client: ApiClient,
+  _replaced: Transaction,
+  _kind: FlowKind,
+  _entry: FlowEntry,
+  _today: string,
+): Promise<CorrectFlowResult> {
+  throw new Error('S-008 is not built yet')
+}
+
+export type VoidFlowResult =
+  | { kind: 'voided' }
+  | ChangedMeanwhile
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+/** Voids `replaced`, in the version shown. */
+export function voidFlow(_client: ApiClient, _replaced: Transaction): Promise<VoidFlowResult> {
+  throw new Error('S-008 is not built yet')
+}
