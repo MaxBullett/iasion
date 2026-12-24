@@ -551,6 +551,7 @@ describe('AccountRow.openingBalance', () => {
         {
           ...householdAccounts[1]!,
           opening_balance: {
+            ...householdAccounts[0]!.opening_balance!,
             date: '2026-10-14',
             first_day: '2026-10-15',
             balance: { amount: '-120.50', unit: 'EUR' },

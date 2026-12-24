@@ -153,6 +153,17 @@ export const exampleBank: Counterparty = {
   party_kind: 'institution',
 }
 
+/** What every opening balance here has: its ID, Alex's first version, and no flow yet. */
+const recordedOpeningBalance = {
+  id: '019acb3e-0000-7000-b000-000000000001',
+  version: {
+    number: 1,
+    recorded_at: '2026-11-29T03:00:00Z',
+    recorded_by: householdMembers[0]!.id,
+  },
+  can_void: true,
+}
+
 /** The reference household's accounts, in the order they were registered. */
 export const householdAccounts: Account[] = [
   {
@@ -165,6 +176,7 @@ export const householdAccounts: Account[] = [
     institution: { party: exampleBank.id, name: 'Example Bank' },
     units: ['EUR'],
     opening_balance: {
+      ...recordedOpeningBalance,
       date: '2026-09-30',
       first_day: '2026-10-01',
       balance: { amount: '2450.00', unit: 'EUR' },
@@ -232,7 +244,12 @@ function dayBefore(date: string): string {
  * day, at the end of the day before (ADR-0069, decision 3).
  */
 function openingBalanceOf(body: OpeningBalanceBody): NonNullable<Account['opening_balance']> {
-  return { date: dayBefore(body.first_day), first_day: body.first_day, balance: body.balance }
+  return {
+    ...recordedOpeningBalance,
+    date: dayBefore(body.first_day),
+    first_day: body.first_day,
+    balance: body.balance,
+  }
 }
 
 const openingBalancePath = (baseUrl: string) => `${baseUrl}/api/accounts/:id/opening-balance`

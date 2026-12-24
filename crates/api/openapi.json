@@ -498,6 +498,174 @@
         }
       }
     },
+    "/api/opening-balances/{id}/correction": {
+      "post": {
+        "summary": "Corrects an opening balance, recorded by the signed-in member (S-008, ADR-0028), with\nits checkpoint and its transaction (ADR-0015). One that changes nothing stores nothing\n(ADR-0075, decision 8).",
+        "operationId": "correct_opening_balance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The opening balance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalanceCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account with its corrected opening balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a correction: no version, or what recording an opening balance refuses to read (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No opening balance has this ID (`unknown-opening-balance`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`); or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Transactions on the account are before the first day (`facts-before-first-day`, naming them in `transactions`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/{id}/void": {
+      "post": {
+        "summary": "Voids an opening balance, recorded by the signed-in member (S-008, ADR-0028), while no\nother fact on the account needs it (ADR-0015, decision 6). A new one can be recorded\nthen.",
+        "operationId": "void_opening_balance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The opening balance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidedVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account, without an opening balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No version (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No opening balance has this ID (`unknown-opening-balance`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`); transactions on the account need it (`opening-balance-in-use`, naming them in `transactions`); or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/session": {
       "get": {
         "summary": "Who is signed in, and the state of the installation.",
@@ -690,6 +858,167 @@
           }
         }
       }
+    },
+    "/api/transactions/{id}/correction": {
+      "post": {
+        "summary": "Corrects a transaction, recorded by the signed-in member (S-008, ADR-0028): a new\nversion of the whole of it (ADR-0010). One that changes nothing stores nothing and\nanswers with the current version (ADR-0075, decision 8).",
+        "operationId": "correct_transaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transaction",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The transaction in its new version, as recording answers it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transaction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a correction: no version, a `continues` without both flows, or what recording refuses to read (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No transaction has this ID, or it is an opening balance's (`unknown-transaction`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`); or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A flow continued that the version replaced does not have, or that is continued twice (`unknown-flow`, with a `pointer` such as `/movements/0/continues/from`), or a rejection of recording",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/transactions/{id}/void": {
+      "post": {
+        "summary": "Voids a transaction, recorded by the signed-in member (S-008, ADR-0028): no figure uses\nit any more, its versions stay stored, and none can follow (ADR-0010).",
+        "operationId": "void_transaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The transaction",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidedVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The transaction is void"
+          },
+          "400": {
+            "description": "No version (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No transaction has this ID, or it is an opening balance's (`unknown-transaction`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`); or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -769,13 +1098,20 @@
         "type": "object",
         "description": "An account's positions at the end of `date`, taken as given (S-004, ADR-0014): the\nbalance at the start of `first_day`, the day after, from which the account is\ntracked (ADR-0069).",
         "required": [
+          "id",
+          "version",
           "date",
           "first_day",
-          "balance"
+          "balance",
+          "can_void"
         ],
         "properties": {
           "balance": {
             "$ref": "#/components/schemas/Money"
+          },
+          "can_void": {
+            "type": "boolean",
+            "description": "Whether it can be voided: only while no other fact on the account needs it\n(ADR-0015, decision 6)."
           },
           "date": {
             "type": "string",
@@ -784,6 +1120,13 @@
           "first_day": {
             "type": "string",
             "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "description": "What its correction and void name (S-008), not the account: a new one after a void\nstarts again at version 1 (ADR-0075, decision 15)."
+          },
+          "version": {
+            "$ref": "#/components/schemas/FactVersion"
           }
         }
       },
@@ -803,6 +1146,56 @@
           },
           "share": {
             "$ref": "#/components/schemas/Share"
+          }
+        }
+      },
+      "Continues": {
+        "type": "object",
+        "description": "The flows of the replaced version that a movement's two flows continue, keeping their\nIDs (ADR-0016; ADR-0075, decision 12).",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The flow that was on the movement's `from`."
+          },
+          "to": {
+            "type": "string",
+            "description": "The flow that was on its `to`."
+          }
+        }
+      },
+      "CorrectionMovement": {
+        "type": "object",
+        "description": "A movement of a correction: as in a recording, with the flows it continues.",
+        "required": [
+          "from",
+          "to",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "No sign, more than zero."
+          },
+          "continues": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Continues",
+                "description": "`null` or missing for a new movement."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Endpoint"
           }
         }
       },
@@ -838,6 +1231,35 @@
           "aggregate"
         ]
       },
+      "Current": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Transaction"
+          },
+          {
+            "$ref": "#/components/schemas/Account"
+          }
+        ],
+        "description": "A fact as its own routes answer it, in its current version."
+      },
+      "DatedTransaction": {
+        "type": "object",
+        "description": "A transaction in the way of an opening balance's correction or void.",
+        "required": [
+          "id",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Its date, or its interval's first day, `YYYY-MM-DD`."
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
       "Endpoint": {
         "oneOf": [
           {
@@ -864,6 +1286,32 @@
           }
         ],
         "description": "One side of a movement: exactly one of `account`, a registered account, and\n`counterparty`, a current party outside the boundary that is not a system party,\nstanding for its implicit account (ADR-0072, decision 2)."
+      },
+      "FactVersion": {
+        "type": "object",
+        "description": "One version of a fact (ADR-0010, ADR-0028).",
+        "required": [
+          "number",
+          "recorded_at",
+          "recorded_by"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 for the first version.",
+            "minimum": 0
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was recorded, an RFC 3339 instant in UTC."
+          },
+          "recorded_by": {
+            "type": "string",
+            "description": "The member who recorded it."
+          }
+        }
       },
       "FirstSetup": {
         "type": "object",
@@ -1218,6 +1666,32 @@
           }
         }
       },
+      "OpeningBalanceCorrection": {
+        "type": "object",
+        "description": "A correction (S-008): the starting point as it should be, in the shape of recording it\n(ADR-0069), and the version it replaces.",
+        "required": [
+          "version",
+          "first_day",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The balance at the start of `first_day`."
+          },
+          "first_day": {
+            "type": "string",
+            "format": "date",
+            "description": "Today at the latest, and no later than the first flow on the account."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of the version it replaces, which must be the current one (ADR-0031).",
+            "minimum": 0
+          }
+        }
+      },
       "PartyKindName": {
         "type": "string",
         "description": "What sort of party it is.",
@@ -1248,6 +1722,17 @@
               "type": "string"
             },
             "description": "`same-name` for an account: the accounts that have the name (ADR-0055). The\nproblems about one account of a recording: that account (ADR-0072, decision 7)."
+          },
+          "current": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Current",
+                "description": "`version-not-current` only: the fact in its current version, a transaction, or for\nan opening balance its account (ADR-0075, decision 9)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "first_day": {
             "type": [
@@ -1319,6 +1804,16 @@
             "format": "date",
             "description": "`after-today` only: today in the household's time zone, `YYYY-MM-DD`."
           },
+          "transactions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DatedTransaction"
+            },
+            "description": "`facts-before-first-day` and `opening-balance-in-use`: the transactions in the way,\nearliest first (ADR-0075, decision 16)."
+          },
           "type": {
             "$ref": "#/components/schemas/ProblemType"
           }
@@ -1360,7 +1855,14 @@
           "/problems/zero-amount",
           "/problems/ends-before-it-starts",
           "/problems/same-account",
-          "/problems/no-household-account"
+          "/problems/no-household-account",
+          "/problems/version-not-current",
+          "/problems/already-void",
+          "/problems/unknown-transaction",
+          "/problems/unknown-opening-balance",
+          "/problems/unknown-flow",
+          "/problems/facts-before-first-day",
+          "/problems/opening-balance-in-use"
         ]
       },
       "RecordedPage": {
@@ -1532,7 +2034,56 @@
             "$ref": "#/components/schemas/TransactionValidTime"
           },
           "version": {
-            "$ref": "#/components/schemas/TransactionVersion"
+            "$ref": "#/components/schemas/FactVersion"
+          }
+        }
+      },
+      "TransactionCorrection": {
+        "type": "object",
+        "description": "A correction (S-008): the whole transaction as it should be, in the shape of recording\nit, and the version it replaces (ADR-0075, decision 15).",
+        "required": [
+          "version",
+          "movements"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "As in a recording: `date` or `interval`, never both and never neither."
+          },
+          "interval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectionMovement"
+            },
+            "description": "At least one, in the order their flows are built.",
+            "minItems": 1
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As in a recording; left out, the new version has none."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of the version it replaces, which must be the current one (ADR-0031).",
+            "minimum": 0
           }
         }
       },
@@ -1590,38 +2141,26 @@
         ],
         "description": "A transaction's valid time (ADR-0065, decision 5): a civil date, `YYYY-MM-DD`\n(ADR-0014), or for an aggregate flow an interval whose first and last day both count\n(ADR-0009)."
       },
-      "TransactionVersion": {
-        "type": "object",
-        "description": "One version of a fact (ADR-0010, ADR-0028).",
-        "required": [
-          "number",
-          "recorded_at",
-          "recorded_by"
-        ],
-        "properties": {
-          "number": {
-            "type": "integer",
-            "format": "int32",
-            "description": "1 for the first version.",
-            "minimum": 0
-          },
-          "recorded_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When it was recorded, an RFC 3339 instant in UTC."
-          },
-          "recorded_by": {
-            "type": "string",
-            "description": "The member who recorded it."
-          }
-        }
-      },
       "UnitCode": {
         "type": "string",
         "description": "The units of R1: EUR only.",
         "enum": [
           "EUR"
         ]
+      },
+      "VoidedVersion": {
+        "type": "object",
+        "description": "The version a void replaces, which must be the current one (ADR-0031).",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       }
     },
     "securitySchemes": {

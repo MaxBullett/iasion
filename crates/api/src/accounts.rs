@@ -1,6 +1,7 @@
 //! The accounts (S-003): `GET` and `POST /api/accounts`; their opening balances
 //! (S-004): with the account in `POST /api/accounts`, or later in
-//! `POST /api/accounts/{id}/opening-balance`. The rules are the application
+//! `POST /api/accounts/{id}/opening-balance`. Correcting and voiding one is in
+//! `opening_balances`. The rules are the application
 //! layer's; this maps its answers to responses and its errors to problem types
 //! (ADR-0036, decision 9).
 
@@ -23,6 +24,7 @@ use utoipa::ToSchema;
 
 use crate::household::{acting_member, empty_name, first_setup_pending, invalid_body};
 use crate::problem::{self, ProblemType};
+use crate::transactions::FactVersion;
 use crate::{AppState, Caller};
 
 /// What every account holds in R1: EUR only (ADR-0055, decision 4). Not stored; until
@@ -51,11 +53,18 @@ pub(crate) struct Account {
 /// tracked (ADR-0069).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct AccountOpeningBalance {
+    /// What its correction and void name (S-008), not the account: a new one after a void
+    /// starts again at version 1 (ADR-0075, decision 15).
+    id: String,
+    version: FactVersion,
     #[schema(format = Date)]
     date: String,
     #[schema(format = Date)]
     first_day: String,
     balance: Money,
+    /// Whether it can be voided: only while no other fact on the account needs it
+    /// (ADR-0015, decision 6).
+    can_void: bool,
 }
 
 /// An exact amount of a unit (`docs/conventions.md`). The amount is a decimal string,
@@ -81,8 +90,8 @@ pub(crate) enum UnitCode {
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct NewOpeningBalance {
     #[schema(format = Date)]
-    first_day: String,
-    balance: Money,
+    pub(crate) first_day: String,
+    pub(crate) balance: Money,
 }
 
 /// Why a body is not a command: malformed, or an amount not even a `Decimal` can hold.
@@ -92,7 +101,7 @@ pub(crate) enum AmountError {
 }
 
 impl NewOpeningBalance {
-    fn starting_point(self) -> Result<StartingPoint, AmountError> {
+    pub(crate) fn starting_point(self) -> Result<StartingPoint, AmountError> {
         Ok(StartingPoint {
             first_day: civil_date(&self.first_day).ok_or(AmountError::Malformed)?,
             balance: amount(&self.balance.amount)?,
@@ -129,15 +138,18 @@ pub(crate) fn amount(text: &str) -> Result<Decimal, AmountError> {
     Decimal::from_str_exact(text).map_err(|_| AmountError::OutOfRange)
 }
 
-impl From<OpeningBalance> for AccountOpeningBalance {
-    fn from(opening: OpeningBalance) -> Self {
+impl AccountOpeningBalance {
+    fn new(opening: OpeningBalance, can_void: bool) -> Self {
         Self {
+            id: opening.id.to_string(),
             date: opening.date.to_string(),
             first_day: opening.first_day().to_string(),
             balance: Money {
                 amount: opening.balance.amount().to_string(),
                 unit: UnitCode::Eur,
             },
+            can_void,
+            version: opening.version.into(),
         }
     }
 }
@@ -194,6 +206,7 @@ pub(crate) struct NewOwner {
 
 impl From<RegisteredAccount> for Account {
     fn from(account: RegisteredAccount) -> Self {
+        let can_void = account.can_void_opening_balance;
         Self {
             id: account.id.to_string(),
             name: account.name,
@@ -214,7 +227,9 @@ impl From<RegisteredAccount> for Account {
                 name: institution.name,
             }),
             units: R1_UNITS.iter().map(ToString::to_string).collect(),
-            opening_balance: account.opening_balance.map(AccountOpeningBalance::from),
+            opening_balance: account
+                .opening_balance
+                .map(|opening| AccountOpeningBalance::new(opening, can_void)),
         }
     }
 }

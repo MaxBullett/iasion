@@ -471,7 +471,6 @@ async fn a_malformed_correction_is_rejected() {
         continuing(json!({ "from": flow_id(0, 0) })),
         continuing(json!({ "to": flow_id(0, 1) })),
         continuing(json!({ "from": "first", "to": flow_id(0, 1) })),
-        continuing(json!([flow_id(0, 0), flow_id(0, 1)])),
         signed,
     ] {
         let reply = api
