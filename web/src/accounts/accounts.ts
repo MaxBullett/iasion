@@ -5,7 +5,7 @@
 // starting point is sent the same way both times.
 // The rules are the backend's; this only turns the form into a request and the answers
 // into what the section shows.
-import type { Account, ApiClient, FactVersion, NewOpeningBalance } from '../api/client'
+import type { Account, ApiClient, FactVersion, NewOpeningBalance, Problem } from '../api/client'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
 import { dateLabel, readDate } from '../ui/readDate'
 
@@ -178,6 +178,11 @@ export function openingBalanceText(account: AccountRow): string | null {
   const opening = account.openingBalance
   if (!opening) return null
   return `Tracked from ${dateLabel(opening.firstDay)}, starting at EUR ${amountText(opening.amount)}`
+}
+
+/** The same within a sentence: "tracked from Thu 1 Oct 2026, starting at …". */
+export function startingPointInText(account: AccountRow): string {
+  return openingBalanceText(account)?.replace(/^T/, 't') ?? 'without a starting point'
 }
 
 /** The owners with their shares: "Alex 50% · Sam 50%". */
@@ -365,39 +370,146 @@ export async function recordOpeningBalance(
   }
 }
 
-/* eslint-disable @typescript-eslint/no-unused-vars -- until S-008 is built */
-// --- Correcting and voiding a starting point (S-008, ADR-0075). Not built yet. ----------
+// --- Correcting and voiding a starting point (S-008, ADR-0075) --------------------------
+
+/** What the form shows for a recorded starting point, to correct it. */
+export function enteredStartingPoint(recorded: AccountOpeningBalance): StartTrackingEntry {
+  return {
+    answer: 'from-day',
+    firstDay: dateLabel(recorded.firstDay),
+    balance: amountText(recorded.amount),
+  }
+}
+
+/**
+ * Whether what was entered differs from `replaced`, so that there is something to save
+ * (ADR-0075, decision 8). What cannot be read differs: saving says what is wrong.
+ */
+export function startingPointChanged(
+  replaced: AccountOpeningBalance,
+  entry: StartTrackingEntry,
+  today: string,
+): boolean {
+  const form = startTracking(entry, today)
+  if (form === null || form === 'later' || 'kind' in form) return true
+  const balance = balanceAmount(form.balance)
+  if (balance === null) return true
+  // "02450" and "2,450.00" are one value: without leading and trailing zeros.
+  const value = (amount: string) =>
+    amount.replace(/^(-?)0+(?=\d)/, '$1').replace(/\.0*$|(\.\d*?)0+$/, '$1')
+  return form.firstDay !== replaced.firstDay || value(balance) !== value(replaced.amount)
+}
 
 /** What a correction or a void meets when the starting point changed meanwhile. */
-export type StartingPointChanged =
+export type StartingPointConflict =
   /** The account as it is now, and who recorded that version, when (ADR-0031). */
   { kind: 'not-current'; account: AccountRow; version: FactVersion } | { kind: 'void' }
 
+function startingPointConflict(error: Problem | undefined): StartingPointConflict | null {
+  switch (error?.type) {
+    case '/problems/version-not-current':
+      return error.current && 'opening_balance' in error.current && error.current.opening_balance
+        ? {
+            kind: 'not-current',
+            account: row(error.current),
+            version: error.current.opening_balance.version,
+          }
+        : null
+    case '/problems/already-void':
+      return { kind: 'void' }
+  }
+  return null
+}
+
+/**
+ * The flows before a first day (ADR-0075, decision 16): "3 flows are before 15 Oct 2026,
+ * the first on 2 Oct. Void them or choose an earlier day." The first one's year shows
+ * only when it is another one.
+ */
+function flowsBeforeText(firstDay: string, dates: readonly string[]): string {
+  const [first = firstDay] = dates
+  const day = dateText(first)
+  const on = first.slice(0, 4) === firstDay.slice(0, 4) ? day.replace(/ \d+$/, '') : day
+  return dates.length === 1
+    ? `1 flow is before ${dateText(firstDay)}, on ${on}. Void it or choose an earlier day.`
+    : `${dates.length} flows are before ${dateText(firstDay)}, the first on ${on}. Void them or choose an earlier day.`
+}
+
+function refused(status: number, title: string | undefined) {
+  return { kind: 'refused' as const, status, title: title ?? `The server answered ${status}` }
+}
+
 export type CorrectOpeningBalanceResult =
   | { kind: 'corrected'; account: AccountRow }
+  /** Nothing was changed, so nothing was stored. */
   | { kind: 'unchanged' }
-  | StartingPointChanged
-  | { kind: 'invalid'; field: StartingPointField; message: string }
+  | StartingPointConflict
+  | StartingPointRefusal
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
 
-export function correctOpeningBalance(
-  _client: ApiClient,
-  _replaced: AccountOpeningBalance,
-  _form: OpeningBalanceForm,
+/** Corrects the starting point `replaced`, in the version shown. */
+export async function correctOpeningBalance(
+  client: ApiClient,
+  replaced: AccountOpeningBalance,
+  form: OpeningBalanceForm,
 ): Promise<CorrectOpeningBalanceResult> {
-  throw new Error('S-008 is not built yet')
+  const body = openingBalanceBody(form)
+  if (body === null) return unreadableBalance
+  try {
+    const { data, error, response } = await client.POST('/api/opening-balances/{id}/correction', {
+      params: { path: { id: replaced.id } },
+      body: { ...body, version: replaced.version },
+    })
+    if (data) {
+      const account = row(data)
+      return account.openingBalance?.version === replaced.version
+        ? { kind: 'unchanged' }
+        : { kind: 'corrected', account }
+    }
+    if (error?.type === '/problems/facts-before-first-day' && error.transactions?.length) {
+      const dates = error.transactions.map(({ date }) => date)
+      return {
+        kind: 'invalid',
+        field: 'firstDay',
+        message: flowsBeforeText(form.firstDay, dates),
+      }
+    }
+    return (
+      startingPointConflict(error) ??
+      startingPointRefusal(error?.type) ??
+      refused(response.status, error?.title)
+    )
+  } catch {
+    return { kind: 'unreachable' }
+  }
 }
 
 export type VoidOpeningBalanceResult =
   | { kind: 'voided'; account: AccountRow }
-  | StartingPointChanged
+  | StartingPointConflict
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
 
-export function voidOpeningBalance(
-  _client: ApiClient,
-  _replaced: AccountOpeningBalance,
+/** Voids the starting point `replaced`, in the version shown. */
+export async function voidOpeningBalance(
+  client: ApiClient,
+  replaced: AccountOpeningBalance,
 ): Promise<VoidOpeningBalanceResult> {
-  throw new Error('S-008 is not built yet')
+  try {
+    const { data, error, response } = await client.POST('/api/opening-balances/{id}/void', {
+      params: { path: { id: replaced.id } },
+      body: { version: replaced.version },
+    })
+    if (data) return { kind: 'voided', account: row(data) }
+    if (error?.type === '/problems/opening-balance-in-use') {
+      return refused(
+        response.status,
+        'This account has flows now, so its starting point cannot be voided.',
+      )
+    }
+    return startingPointConflict(error) ?? refused(response.status, error?.title)
+  } catch {
+    return { kind: 'unreachable' }
+  }
 }

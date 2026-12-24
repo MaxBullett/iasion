@@ -22,6 +22,8 @@ import {
 import {
   correctFlow,
   enteredFlow,
+  flowChanged,
+  flowName,
   flowText,
   voidFlow,
   type FlowEntry,
@@ -92,7 +94,7 @@ function nextVersion(transaction: Transaction): Transaction {
 }
 
 describe('flowText', () => {
-  /** One wording for the status line, the dialogs and the row buttons' names. */
+  /** One wording for the status line and the dialogs. */
   it('names money in, money out and a move with a fee', () => {
     expect(flowText(salary)).toBe(
       'EUR 3,800.00 from ACME GmbH into Joint current account, Wed 28 Oct 2026',
@@ -103,6 +105,50 @@ describe('flowText', () => {
     expect(flowText(withdrawal)).toBe(
       "EUR 200.00 from Joint current account to Alex's cash wallet, fee EUR 2.00 to Example Bank, Sat 10 Oct 2026",
     )
+  })
+})
+
+describe('flowName', () => {
+  /** Decision 1: which flow a row's button is about, without the account and the fee. */
+  it('names the amount, the other side and the date', () => {
+    expect(flowName(salary)).toBe('EUR 3,800.00 from ACME GmbH, Wed 28 Oct 2026')
+    expect(flowName(groceries)).toBe('EUR 54.20 to Grocery merchants, Wed 14 Oct 2026')
+    expect(flowName(withdrawal)).toBe("EUR 200.00 to Alex's cash wallet, Sat 10 Oct 2026")
+  })
+})
+
+describe('flowChanged', () => {
+  const changed = (transaction: Transaction, change: Partial<FlowEntry>, kind?: FlowKind) => {
+    const shown = entered(transaction, change)
+    return flowChanged(transaction, kind ?? shown.kind, shown.entry, today)
+  }
+
+  /** Decision 8: values are compared, not how they are written. */
+  it('is not changed by another way to write the same value', () => {
+    expect(changed(salary, {})).toBe(false)
+    expect(changed(salary, { amount: '3800' })).toBe(false)
+    expect(changed(salary, { amount: ' 3,800.0 ' })).toBe(false)
+    expect(changed(salary, { date: '28.10.2026' })).toBe(false)
+    expect(changed(salary, { note: ' October salary, includes bonus ' })).toBe(false)
+    expect(changed(withdrawal, { fee: '2' })).toBe(false)
+  })
+
+  it('is changed by any value that differs, and by the direction', () => {
+    expect(changed(salary, { amount: '3800.01' })).toBe(true)
+    expect(changed(salary, { date: '27.10.2026' })).toBe(true)
+    expect(changed(salary, { note: '' })).toBe(true)
+    expect(changed(salary, { account: wallet.account })).toBe(true)
+    expect(changed(salary, { other: merchants })).toBe(true)
+    expect(changed(salary, {}, 'money_out')).toBe(true)
+    expect(changed(withdrawal, { fee: '' })).toBe(true)
+    expect(changed(withdrawal, { chargedBy: acme.counterparty })).toBe(true)
+  })
+
+  /** It can be saved, so that saving says at the field what is wrong. */
+  it('is changed by what cannot be read or is missing', () => {
+    expect(changed(groceries, { amount: '54,2' })).toBe(true)
+    expect(changed(groceries, { date: 'soon' })).toBe(true)
+    expect(changed(groceries, { other: null })).toBe(true)
   })
 })
 

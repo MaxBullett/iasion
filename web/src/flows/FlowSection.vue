@@ -1,12 +1,7 @@
 <script setup lang="ts">
-// Recording a flow (S-005 to S-007): one form, chosen with the "Recording" toggle at its
-// top, Money in or Money out, each with help text once chosen (ADR-0060, ADR-0072).
-// Before a choice the form has only the toggle and Record; choosing shows that kind's
-// fields (ADR-0073). Money in comes from a counterparty, "From"; money out goes to "To",
-// a counterparty or another of the household's accounts, in two groups. A move between
-// the household's accounts is money out. Money out asks for a fee, with "Charged by"
-// once a fee is entered: institutions only, prefilled with the account's institution
-// (ADR-0072, decisions 9 and 10). "When" takes a date or a period (ADR-0064). In a
+// Recording a flow (S-005 to S-007), and correcting or voiding one (S-008): one form with
+// the fields of FlowFields, chosen with the "Recording" toggle at its top. Before a
+// choice the form has only the toggle and Record (ADR-0073). In a
 // section of its own on the page until the app shell exists (OQ-049); the form does not
 // depend on where it sits. It offers the accounts with a starting point and every
 // counterparty, with a way to register a new one in a dialog. After a save the form
@@ -15,41 +10,39 @@
 // Record says what its request is doing, and what was saved shows at the top of "Last
 // recorded" under the form and is said to screen readers (ADR-0059, ADR-0060, ADR-0073,
 // ADR-0074). "Last recorded" is what the signed-in member recorded, read from the API:
-// three at first, ten more per "Show more".
+// three at first, ten more per "Show more". Each row corrects or voids its flow in a
+// dialog (ADR-0075); a corrected row keeps its place and flashes, a void one goes. What
+// changed goes out, as whether a starting point can be voided depends on the flows.
 // A failed save clears nothing. A refusal shows at the field it is about, a failure of
 // the whole request above the button.
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
-import type { ApiClient } from '../api/client'
+import type { ApiClient, Transaction } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { usePartyDirectory } from '../household/directory'
 import UiButton from '../ui/UiButton.vue'
-import UiCombobox from '../ui/UiCombobox.vue'
-import UiDateField from '../ui/UiDateField.vue'
 import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
-import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiRecentEntries from '../ui/UiRecentEntries.vue'
-import UiToggleGroup from '../ui/UiToggleGroup.vue'
-import { addedEntry, type RecentEntry } from '../ui/recentEntries'
+import UiRowActions from '../ui/UiRowActions.vue'
+import { addedEntry } from '../ui/recentEntries'
+import FlowCorrection from './FlowCorrection.vue'
+import FlowFields from './FlowFields.vue'
+import FlowVoiding from './FlowVoiding.vue'
 import {
-  chargedByOptions,
-  endpointOf,
-  endpointValue,
-  fromOptions,
+  enteredFlow,
+  flowName,
+  flowText,
   initialEntry,
-  kindHint,
-  prefilledChargedBy,
   lastRecorded,
   recentEntry,
   recordFlow,
   rememberAccount,
   rememberedAccount,
   statusText,
-  switchKind,
-  toOptions,
   trackedAccounts,
+  type FlowEntry,
   type FlowField,
   type FlowKind,
 } from './flows'
@@ -62,34 +55,31 @@ const props = defineProps<{
   accounts: AccountRow[] | null
   /** The signed-in member, whose last recorded the recent entries show (ADR-0074). */
   member: string
+  /** The household's time zone, in which a conflict says when it happened (ADR-0030). */
+  timeZone: string
 }>()
+
+/** A flow was recorded, corrected or voided. */
+const emit = defineEmits<{ changed: [] }>()
 
 type Message = { field: FlowField; text: string } | { field: null; text: string }
 
 const directory = usePartyDirectory()
 const tracked = computed(() => trackedAccounts(props.accounts ?? []))
-const entry = reactive(initialEntry(props.today, [], null))
+const entry = ref<FlowEntry>(initialEntry(props.today, [], null))
 /** What is recorded: nothing chosen at first nor after a save (ADR-0060, decision 4). */
 const kind = ref<FlowKind | null>(null)
-const kindOptions = [
-  { value: 'money_in', label: 'Money in' },
-  { value: 'money_out', label: 'Money out' },
-] as const
-const moneyOut = computed(() => kind.value === 'money_out')
-/** "Charged by" is asked once a fee is entered (ADR-0072, decision 9). */
-const feeEntered = computed(() => moneyOut.value && entry.fee.trim() !== '')
-/** The other side: where money in comes from, or where money out goes. */
-const otherLabel = computed(() => (moneyOut.value ? 'To' : 'From'))
 const message = ref<Message | null>(null)
 const status = ref<string | null>(null)
-const recent = ref<RecentEntry[]>([])
+const recent = ref<Transaction[]>([])
+const recentEntries = computed(() => recent.value.map(recentEntry))
 /** The recent entries as read from the API (ADR-0074, decisions 2 and 8). */
 const recentState = ref<'loading' | 'listed' | 'failed'>('loading')
 const recentMore = ref<'none' | 'more' | 'loading' | 'failed'>('none')
 const recentFailure = ref<string | null>(null)
 const recentNext = ref<string | null>(null)
-/** The row the last save added, to flash once. */
-const arrived = ref<string | null>(null)
+/** The row the last save added or corrected, to flash once. */
+const arrived = ref<{ id: string } | null>(null)
 
 function failureText(result: { kind: 'refused'; title: string } | { kind: 'unreachable' }) {
   return result.kind === 'refused' ? result.title : 'The server cannot be reached.'
@@ -104,8 +94,8 @@ async function loadRecent() {
     recentState.value = 'failed'
     return
   }
-  const read = new Set(result.entries.map((each) => each.id))
-  recent.value = [...recent.value.filter((each) => !read.has(each.id)), ...result.entries]
+  const read = new Set(result.transactions.map((each) => each.id))
+  recent.value = [...recent.value.filter((each) => !read.has(each.id)), ...result.transactions]
   recentNext.value = result.next
   recentMore.value = result.next === null ? 'none' : 'more'
   recentState.value = 'listed'
@@ -121,7 +111,7 @@ async function showMoreRecent() {
     recentMore.value = 'failed'
     return
   }
-  recent.value = [...recent.value, ...result.entries]
+  recent.value = [...recent.value, ...result.transactions]
   recentNext.value = result.next
   recentMore.value = result.next === null ? 'none' : 'more'
 }
@@ -140,37 +130,9 @@ const newName = ref('')
 const counterpartyDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 const institutionDialog = ref<InstanceType<typeof UiDialog> | null>(null)
 
-const accountOptions = computed(() =>
-  tracked.value.map((account) => ({ value: account.id, label: account.name })),
-)
-
-const counterparties = computed(() => directory.counterparties.value ?? [])
-
-/** From, counterparties only, for money in; To, with the accounts, for money out. */
-const otherOptions = computed(() =>
-  moneyOut.value
-    ? toOptions(counterparties.value, tracked.value)
-    : fromOptions(counterparties.value),
-)
-
-/** The other side as the combobox holds it. */
-const other = computed<string | null>({
-  get: () => endpointValue(entry.other),
-  set: (value) => {
-    entry.other = endpointOf(value)
-  },
-})
-
-const institutionOptions = computed(() => chargedByOptions(counterparties.value))
-
-function fieldMessage(field: FlowField): FieldMessage | null {
-  const current = message.value
-  return current?.field === field ? { level: 'error', text: current.text } : null
-}
-
 /** Every field back to its default (ADR-0059, decision 2), nothing chosen (ADR-0060). */
 function reset() {
-  Object.assign(entry, initialEntry(props.today, tracked.value, rememberedAccount(localStorage)))
+  entry.value = initialEntry(props.today, tracked.value, rememberedAccount(localStorage))
   kind.value = null
 }
 
@@ -178,18 +140,22 @@ function reset() {
 watch(
   tracked,
   (accounts, before) => {
-    if (entry.account === null && (before === undefined || before.length === 0)) {
-      entry.account = initialEntry(props.today, accounts, rememberedAccount(localStorage)).account
+    const chosen = entry.value.account
+    if (chosen === null && (before === undefined || before.length === 0)) {
+      entry.value.account = initialEntry(
+        props.today,
+        accounts,
+        rememberedAccount(localStorage),
+      ).account
     }
+    // Its starting point was voided meanwhile (S-008).
+    if (chosen !== null && !accounts.some(({ id }) => id === chosen)) entry.value.account = null
   },
   { immediate: true },
 )
 
-// What both kinds share is kept when the choice changes, but not an account as money
-// in's From (ADR-0060, decision 2).
+// The next entry has started: Record is ready again.
 watch(kind, (chosen) => {
-  if (chosen) Object.assign(entry, switchKind({ ...entry }, chosen))
-  // The next entry has started: Record is ready again.
   if (chosen) done.value = false
 })
 
@@ -200,15 +166,16 @@ async function submit() {
     return
   }
   busy.value = true
-  const result = await recordFlow(props.client, kind.value, { ...entry }, props.today)
+  const result = await recordFlow(props.client, kind.value, { ...entry.value }, props.today)
   busy.value = false
   switch (result.kind) {
     case 'recorded':
-      if (entry.account) rememberAccount(localStorage, entry.account)
+      if (entry.value.account) rememberAccount(localStorage, entry.value.account)
       reset()
       status.value = statusText(result.transaction)
-      recent.value = addedEntry(recent.value, recentEntry(result.transaction))
-      arrived.value = result.transaction.id
+      recent.value = addedEntry(recent.value, result.transaction)
+      arrived.value = { id: result.transaction.id }
+      emit('changed')
       showDone()
       // Resetting is a change; what was said about the last entry no longer holds.
       await nextTick()
@@ -240,35 +207,62 @@ function createInstitution(text: string, field: HTMLElement) {
 
 function counterpartyRegistered(counterparty: CounterpartyRow) {
   directory.counterpartyRegistered(counterparty)
-  entry.other = { counterparty: counterparty.id }
+  entry.value.other = { counterparty: counterparty.id }
   counterpartyDialog.value?.close()
 }
 
 function institutionRegistered(institution: CounterpartyRow) {
   directory.counterpartyRegistered(institution)
-  entry.chargedBy = institution.id
+  entry.value.chargedBy = institution.id
   institutionDialog.value?.close()
 }
 
-// "Charged by" starts with the account's institution when it appears, and follows the
-// account while it still holds what was prefilled (ADR-0072, decision 9).
-let prefilled: string | null = null
-watch([feeEntered, () => entry.account], ([entered]) => {
-  if (!entered) {
-    entry.chargedBy = null
-    prefilled = null
-    return
-  }
-  if (entry.chargedBy === null || entry.chargedBy === prefilled) {
-    prefilled = prefilledChargedBy(entry.account, tracked.value)
-    entry.chargedBy = prefilled
-  }
-})
-
 // Changing what was entered clears what was said about it: it may no longer hold.
-watch([entry, kind], () => {
-  message.value = null
-})
+watch(
+  [entry, kind],
+  () => {
+    message.value = null
+  },
+  { deep: true },
+)
+
+// --- Correcting and voiding (ADR-0075) ---
+
+const correction = ref<InstanceType<typeof FlowCorrection> | null>(null)
+const voiding = ref<InstanceType<typeof FlowVoiding> | null>(null)
+
+function transactionOf(id: string): Transaction {
+  return recent.value.find((each) => each.id === id)!
+}
+
+/** The current version of a flow, in its place (decision 14). */
+function replace(current: Transaction) {
+  recent.value = recent.value.map((each) => (each.id === current.id ? current : each))
+  emit('changed')
+}
+
+function corrected(transaction: Transaction) {
+  replace(transaction)
+  arrived.value = { id: transaction.id }
+  status.value = `Corrected ${flowText(transaction)}`
+}
+
+function voided(transaction: Transaction) {
+  status.value = `Voided ${flowText(transaction)}`
+  void remove(transaction)
+}
+
+/** The row goes, and focus with it to the next one, or as decision 7 says. */
+async function remove({ id }: Transaction) {
+  const at = recent.value.findIndex((each) => each.id === id)
+  if (at < 0) return
+  recent.value = recent.value.filter((each) => each.id !== id)
+  emit('changed')
+  await nextTick()
+  const near = recent.value[at] ?? recent.value[at - 1]
+  const focus = near ? `recent-flow-${near.id}-void` : 'record-flow-kind-money_in'
+  document.getElementById(focus)?.focus()
+}
 
 void directory.load()
 </script>
@@ -286,80 +280,16 @@ void directory.load()
       novalidate
       @submit.prevent="submit"
     >
-      <UiToggleGroup
-        id="record-flow-kind"
-        v-model="kind"
-        label="Recording"
-        :options="kindOptions"
-        :hint="kindHint(kind)"
-        :message="fieldMessage('kind')"
+      <FlowFields
+        id="record-flow"
+        v-model:kind="kind"
+        v-model:entry="entry"
+        :today="today"
+        :tracked="tracked"
+        :message="message"
+        @create-counterparty="createCounterparty"
+        @create-institution="createInstitution"
       />
-      <template v-if="kind">
-        <UiCombobox
-          id="record-flow-account"
-          v-model="entry.account"
-          label="Account"
-          :options="accountOptions"
-          :message="fieldMessage('account')"
-        />
-        <UiCombobox
-          id="record-flow-from"
-          v-model="other"
-          :label="otherLabel"
-          :options="otherOptions"
-          create-label="New counterparty…"
-          create-group="Counterparties"
-          :message="fieldMessage('other')"
-          @create="createCounterparty"
-        />
-        <UiDateField
-          id="record-flow-date"
-          v-model="entry.date"
-          label="When"
-          mode="interval"
-          :today="today"
-          :message="fieldMessage('date')"
-        />
-        <UiField
-          id="record-flow-amount"
-          v-model="entry.amount"
-          label="Amount"
-          type="text"
-          inputmode="decimal"
-          autocomplete="off"
-          suffix="EUR"
-          :message="fieldMessage('amount')"
-        />
-        <template v-if="moneyOut">
-          <UiField
-            id="record-flow-fee"
-            v-model="entry.fee"
-            label="Fee"
-            type="text"
-            inputmode="decimal"
-            autocomplete="off"
-            suffix="EUR"
-            :message="fieldMessage('fee')"
-          />
-          <UiCombobox
-            v-if="feeEntered"
-            id="record-flow-charged-by"
-            v-model="entry.chargedBy"
-            label="Charged by"
-            :options="institutionOptions"
-            create-label="New institution…"
-            :message="fieldMessage('chargedBy')"
-            @create="createInstitution"
-          />
-        </template>
-        <UiField
-          id="record-flow-note"
-          v-model="entry.note"
-          label="Note"
-          type="text"
-          autocomplete="off"
-        />
-      </template>
       <UiErrorBox v-if="message && message.field === null">{{ message.text }}</UiErrorBox>
       <div class="actions">
         <UiButton class="save" variant="primary" size="lg" type="submit" :busy="busy || done">
@@ -386,7 +316,7 @@ void directory.load()
     <UiRecentEntries
       id="record-flow-recent"
       heading="Last recorded"
-      :entries="recent"
+      :entries="recentEntries"
       :state="recentState"
       :more="recentMore"
       :failure="recentFailure"
@@ -394,6 +324,36 @@ void directory.load()
       :announcement="status"
       @more="showMoreRecent"
       @retry="loadRecent"
+    >
+      <template #actions="{ entry: { id } }">
+        <UiRowActions
+          :id="`recent-flow-${id}`"
+          :name="flowName(transactionOf(id))"
+          :correctable="enteredFlow(transactionOf(id)) !== null"
+          voidable
+          @correct="correction?.show(transactionOf(id), $event)"
+          @void="voiding?.show(transactionOf(id), $event)"
+        />
+      </template>
+    </UiRecentEntries>
+    <FlowCorrection
+      ref="correction"
+      :client="client"
+      :today="today"
+      :time-zone="timeZone"
+      :tracked="tracked"
+      @corrected="corrected"
+      @current="replace"
+      @gone="remove"
+    />
+    <FlowVoiding
+      ref="voiding"
+      :client="client"
+      :today="today"
+      :time-zone="timeZone"
+      @voided="voided"
+      @current="replace"
+      @gone="remove"
     />
     <UiDialog id="new-counterparty" ref="counterpartyDialog" title="New counterparty">
       <template #default="{ titleId }">

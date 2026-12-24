@@ -29,6 +29,8 @@ const props = defineProps<{
   kind?: CounterpartyKindName
   /** Shows Cancel at all times, for a dialog. */
   cancellable?: boolean
+  /** What Cancel is called: "Back" in a detour, where it does not close the dialog. */
+  cancelLabel?: string
   /** The name to start with, such as what was typed in a picker. */
   initialName?: string
 }>()
@@ -152,7 +154,7 @@ function cancel() {
         :disabled="busy && !cancellable"
         @click="cancel"
       >
-        Cancel
+        {{ cancelLabel ?? 'Cancel' }}
       </UiButton>
     </div>
   </form>

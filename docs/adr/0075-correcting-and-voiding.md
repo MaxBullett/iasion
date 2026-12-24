@@ -28,10 +28,10 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 
 1. **Each fact's row has two icon-only buttons: a pencil that corrects it and a trash
    can that voids it.** They are always visible, neutral in colour, and named after what
-   they do to which fact, in the words the status region uses for it ("Correct EUR 54.20
-   to Corner Grocer from Joint current account, Wed 14 Oct 2026"), with that name as a
-   tooltip on hover and focus. A transaction with movements the form has no fields for,
-   recorded through the API, has no pencil.
+   they do to which fact ("Correct EUR 54.20 to Corner Grocer, Wed 14 Oct 2026"). The
+   tooltip on hover and focus says only "Correct" or "Void": the row says the rest, and a
+   sentence does not fit a small screen. A transaction with movements the form has no
+   fields for, recorded through the API, has no pencil.
 2. **For a transaction, the row is its recent entry** (ADR-0074). The list holds what the
    signed-in member recorded, so in the UI a member corrects their own entries until
    S-016 lists an account's transactions. The API lets any member correct or void any
@@ -65,8 +65,11 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    left to the form's first control. Voiding an opening balance puts "No starting point"
    and "Record starting point" back, with focus on that button. Either is said once in the
    visually hidden status region (ADR-0074, decision 4).
-8. **A correction that changes nothing stores nothing:** the backend answers with the
-   current version, and the dialog closes.
+8. **A correction that changes nothing cannot be saved:** "Save correction" is disabled
+   until a value differs from the current version. Values are compared, not how they are
+   written: "54.2" is 54.20. Input that cannot be read counts as a change, so that saving
+   says at the field what is wrong. The backend stores nothing for such a correction
+   either and answers with the current version.
 
 ### Conflicts
 
@@ -187,9 +190,11 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 
 - A migration adds the order of flows within a version. The index behind the recent
   entries serves first versions as it is.
-- `UiDialog` gains the detour. Escape has to go back a step instead of closing the
-  dialog; how reliably each browser lets a native `<dialog>` do that is to be checked
-  while building, and this decision amended if it does not hold.
+- `UiDialog` gains the detour. Escape goes back a step by preventing the key press, not
+  the dialog's `cancel` event: a browser may close a dialog on a second Escape whatever
+  `cancel` says. Tested in Chromium and Firefox; Safari is not.
+- The accounts are read again after a flow is recorded, corrected or voided, so that an
+  opening balance's trash can comes and goes with the account's flows.
 - The form can hold one movement and a fee. That is all the UI records; a transaction
   recorded through the API with other movements needs a form of its own.
 - Purposes do not exist before S-009 and S-010. S-008 stores what lets them follow their

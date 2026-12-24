@@ -2,7 +2,8 @@
 // The start screen: who is signed in, first setup while no household exists (S-001),
 // and afterwards the household's members (S-001), counterparties (S-002) and accounts
 // with their starting points (S-003, S-004), and recording a flow on them (S-005). The
-// sections share one party directory; the flow form takes the accounts as listed.
+// sections share one party directory; the flow form takes the accounts as listed, and a
+// flow that changed has them read again (S-008).
 import { onMounted, ref } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
 import AccountsSection from '../accounts/AccountsSection.vue'
@@ -20,6 +21,7 @@ const client = createApiClient()
 providePartyDirectory(createPartyDirectory(client))
 const state = ref<SessionState>({ kind: 'loading' })
 const accounts = ref<AccountRow[] | null>(null)
+const accountsSection = ref<InstanceType<typeof AccountsSection> | null>(null)
 
 async function load() {
   state.value = await loadSession(client)
@@ -41,8 +43,10 @@ onMounted(load)
         <MembersSection :client="client" />
         <CounterpartiesSection :client="client" />
         <AccountsSection
+          ref="accountsSection"
           :client="client"
           :today="state.household.today"
+          :time-zone="state.household.timeZone"
           @accounts="accounts = $event"
         />
         <FlowSection
@@ -50,6 +54,8 @@ onMounted(load)
           :today="state.household.today"
           :accounts="accounts"
           :member="state.member.id"
+          :time-zone="state.household.timeZone"
+          @changed="accountsSection?.reload()"
         />
       </template>
       <template v-else>

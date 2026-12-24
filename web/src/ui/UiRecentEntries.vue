@@ -7,8 +7,9 @@
 // cannot be read, an error box with "Try again". Not shown while empty. A row a save
 // adds flashes once: its `surface-3` fill fades out over about 1.5 seconds, or under
 // reduced motion holds for two and goes without fading. Each save is said once to
-// screen readers by a visually hidden status region; the list is not live.
-import { computed, ref, watch } from 'vue'
+// screen readers by a visually hidden status region; the list is not live. A row ends in
+// the `actions` slot, its row actions (ADR-0075).
+import { computed, nextTick, ref, watch } from 'vue'
 import UiButton from './UiButton.vue'
 import UiErrorBox from './UiErrorBox.vue'
 import type { RecentEntry } from './recentEntries'
@@ -31,8 +32,11 @@ const props = defineProps<{
   more: 'none' | 'more' | 'loading' | 'failed'
   /** What failed, in plain words, when the list or more of it could not be read. */
   failure: string | null
-  /** The row a save just added, to flash once; rows read with the page never are. */
-  arrived: string | null
+  /**
+   * The row a save just added or corrected, to flash once, a new object each time; rows
+   * read with the page never are.
+   */
+  arrived: { id: string } | null
   /** The sentence a screen reader hears for the last save; nothing before the first. */
   announcement: string | null
 }>()
@@ -49,10 +53,13 @@ const marked = ref<string | null>(null)
 let unmark: ReturnType<typeof setTimeout> | undefined
 watch(
   () => props.arrived,
-  (arrived) => {
+  async (arrived) => {
     if (arrived === null) return
     clearTimeout(unmark)
-    marked.value = arrived
+    // A row still marked flashes again.
+    marked.value = null
+    await nextTick()
+    marked.value = arrived.id
     unmark = setTimeout(() => (marked.value = null), 2000)
   },
 )
@@ -101,6 +108,7 @@ watch(
         <span class="amount">
           <span class="figure">{{ entry.amount }}</span> <span class="unit">{{ entry.unit }}</span>
         </span>
+        <span class="actions"><slot name="actions" :entry="entry" /></span>
       </li>
       <li v-for="n in skeletons" :key="`skeleton-${n}`" class="row skeleton" aria-hidden="true">
         <span class="bar direction-bar" />
@@ -109,6 +117,7 @@ watch(
           <span class="bar detail-bar" />
         </span>
         <span class="bar amount-bar" />
+        <span class="actions" />
       </li>
     </ul>
     <button v-if="more === 'more'" type="button" class="more" @click="$emit('more')">
@@ -166,6 +175,44 @@ watch(
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-3) var(--space-4);
+}
+
+/* Room for two buttons, also in a skeleton row, so loading moves nothing. They reach into
+   the row's padding: the icons, not the buttons' edges, line up with it. */
+.actions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  min-inline-size: calc(2 * var(--control-lg) + var(--space-1));
+  min-block-size: var(--control-lg);
+  margin-block: calc(-1 * var(--space-1));
+  margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
+}
+
+/* On phone the buttons go under the amount, leaving the words their width. */
+@media (width < 35rem) {
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+
+  .direction,
+  .direction-bar,
+  .what {
+    grid-row: 1 / span 2;
+  }
+
+  .amount,
+  .amount-bar {
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  .actions {
+    grid-column: 3;
+    margin-inline-start: 0;
+  }
 }
 
 .row + .row {

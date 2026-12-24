@@ -35,8 +35,8 @@ Use:
 - Row actions: a pencil that corrects the row's fact and a trash can that voids it, in
   that order at the row's end, icon-only, 44px square on every screen, `space-1` apart
   (ADR-0075). The icon in `ink-2`, never `error`. Always visible, not on hover only. The
-  `aria-label` names the fact ("Correct EUR 54.20 to Corner Grocer from Joint current
-  account, Wed 14 Oct 2026"), and a tooltip says the same on hover and focus.
+  `aria-label` names the fact ("Correct EUR 54.20 to Corner Grocer, Wed 14 Oct 2026"); a
+  tooltip on hover and focus says only the act ("Correct"), as the row says the rest.
 - Large (`control-lg`): on phone, and for the save button of a form.
 - A form's save button says what its request is doing: while it runs ("Recording…"),
   and for about two seconds after it succeeds, with a check ("Recorded"), or until the
@@ -508,8 +508,9 @@ Use:
   of the window less `space-4` on each side.
 - On success, it closes and the new value is chosen in the picker that opened it.
 - To correct a fact: the form it was recorded with, filled with the current version,
-  opened from the row's pencil, with "Save correction" and "Cancel". One dialog serves
-  one intent: it does not void (ADR-0075).
+  opened from the row's pencil, with "Save correction" and "Cancel". The save button is
+  disabled until a value differs. One dialog serves one intent: it does not void
+  (ADR-0075).
 - To confirm a void: a title that asks ("Void this transaction?"), what the fact is, what
   follows and that it cannot be reversed, then a button named after the act ("Void
   transaction") and "Keep it", where focus starts.

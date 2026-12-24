@@ -12,6 +12,7 @@ import {
 import {
   correctOpeningBalance,
   loadAccounts,
+  startingPointChanged,
   voidOpeningBalance,
   type AccountOpeningBalance,
 } from './accounts'
@@ -54,6 +55,25 @@ describe('AccountRow.openingBalance', () => {
 
     if (loaded.kind !== 'loaded') throw new Error('not loaded')
     expect(loaded.accounts[0]!.openingBalance).toEqual(shown)
+  })
+})
+
+describe('startingPointChanged', () => {
+  const today = '2026-11-29'
+  const changed = (firstDay: string, balance: string) =>
+    startingPointChanged(shown, { answer: 'from-day', firstDay, balance }, today)
+
+  /** Decision 8: values are compared, not how they are written. */
+  it('compares the first day and the balance as values', () => {
+    expect(changed('Thu 1 Oct 2026', '2,450.00')).toBe(false)
+    expect(changed('1.10.2026', '2450')).toBe(false)
+    expect(changed('2.10.2026', '2450')).toBe(true)
+    expect(changed('1.10.2026', '-2450')).toBe(true)
+  })
+
+  it('is changed by what cannot be read', () => {
+    expect(changed('soon', '2450')).toBe(true)
+    expect(changed('1.10.2026', '2450,00')).toBe(true)
   })
 })
 

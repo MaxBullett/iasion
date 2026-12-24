@@ -113,8 +113,12 @@ function announced(page: Page) {
   return section(page).getByRole('status')
 }
 
+/** The groceries as the dialogs and the status region name them. */
 const groceriesText = (amount: string) =>
   `EUR ${amount} to Corner Grocer from Joint current account, Wed 14 Oct 2026`
+
+/** The groceries as their row's buttons name them, without the account. */
+const groceriesName = (amount: string) => `EUR ${amount} to Corner Grocer, Wed 14 Oct 2026`
 
 /** A row's pencil and trash can, by the flow they name (ADR-0075, decision 1). */
 function pencil(page: Page, flow: string) {
@@ -186,27 +190,27 @@ async function overflow(page: Page) {
 
 /**
  * Decision 1: a pencil and a trash can on each row, always visible, named after what they
- * do to which flow, with that name as a tooltip on hover and focus, 44px square on every
- * screen. The page does not scroll sideways for them.
+ * do to which flow, with what they do as a tooltip on hover and focus, 44px square on
+ * every screen. The page does not scroll sideways for them.
  */
 test('offers to correct and to void each row', async ({ page, request }) => {
   await recordGroceries(request)
   await page.goto('/')
 
   for (const [button, name] of [
-    [pencil(page, groceriesText('54.20')), `Correct ${groceriesText('54.20')}`],
-    [trash(page, groceriesText('54.20')), `Void ${groceriesText('54.20')}`],
+    [pencil(page, groceriesName('54.20')), 'Correct'],
+    [trash(page, groceriesName('54.20')), 'Void'],
   ] as const) {
     await expect(button).toBeVisible()
     const box = (await button.boundingBox())!
     expect(box.width).toBeGreaterThanOrEqual(44)
     expect(box.height).toBeGreaterThanOrEqual(44)
     await button.focus()
-    await expect(page.getByRole('tooltip', { name })).toBeVisible()
+    await expect(page.getByRole('tooltip', { name, exact: true })).toBeVisible()
     await button.blur()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     await button.hover()
-    await expect(page.getByRole('tooltip', { name })).toBeVisible()
+    await expect(page.getByRole('tooltip', { name, exact: true })).toBeVisible()
     await page.mouse.move(0, 0)
   }
   expect(await overflow(page)).toBe(0)
@@ -242,9 +246,10 @@ test('corrects the amount of a flow', async ({ page, request }) => {
   await recordGroceries(request)
   await page.goto('/')
 
-  await pencil(page, groceriesText('54.20')).click()
+  await pencil(page, groceriesName('54.20')).click()
   const dialog = correction(page)
   await expect(dialog.getByRole('radio', { name: 'Money out' })).toBeChecked()
+  await expect(dialog.getByRole('radio', { name: 'Money out' })).toBeFocused()
   await expect(dialog.getByRole('combobox', { name: 'Account' })).toHaveValue(joint)
   await expect(dialog.getByRole('combobox', { name: 'To' })).toHaveValue('Corner Grocer')
   await expect(dialog.getByRole('textbox', { name: 'When' })).toHaveValue('Wed 14 Oct 2026')
@@ -256,7 +261,7 @@ test('corrects the amount of a flow', async ({ page, request }) => {
   await expect(rows(page)).toHaveCount(1)
   await expect(rows(page).first()).toContainText('−45.20')
   expect(await flashes(rows(page).first())).toBeGreaterThan(0)
-  await expect(pencil(page, groceriesText('45.20'))).toBeFocused()
+  await expect(pencil(page, groceriesName('45.20'))).toBeFocused()
   await expect(announced(page)).toHaveText(`Corrected ${groceriesText('45.20')}`)
 })
 
@@ -268,7 +273,7 @@ test('keeps a corrected flow in its place', async ({ page, request }) => {
   for (const each of ['1.00', '2.00', '3.00']) await recordGroceries(request, each)
   await page.goto('/')
 
-  await pencil(page, groceriesText('1.00')).click()
+  await pencil(page, groceriesName('1.00')).click()
   await amount(correction(page)).fill('1.50')
   await save(correction(page)).click()
 
@@ -288,7 +293,7 @@ test('corrects the account and the direction, keeping the flows', async ({ page,
   const before = await recordGroceries(request)
   await page.goto('/')
 
-  await pencil(page, groceriesText('54.20')).click()
+  await pencil(page, groceriesName('54.20')).click()
   const dialog = correction(page)
   await choose(page, dialog.getByRole('combobox', { name: 'Account' }), wallet)
   await dialog.getByRole('radio', { name: 'Money in' }).check()
@@ -302,17 +307,29 @@ test('corrects the account and the direction, keeping the flows', async ({ page,
   expect(after!.flows.map(({ id }) => id)).toEqual([before.flows[1]!.id, before.flows[0]!.id])
 })
 
-/** S-008: "when I save a correction that changes nothing, then no new version is stored". */
-test('closes without a new version when nothing changed', async ({ page, request }) => {
+/**
+ * S-008: "when I save a correction that changes nothing, then no new version is stored".
+ * Decision 8: there is nothing to save until a value differs, however it is written; what
+ * cannot be read can be saved, so that the field says what is wrong with it.
+ */
+test('saves only what changed', async ({ page, request }) => {
   await recordGroceries(request)
   await page.goto('/')
 
-  await pencil(page, groceriesText('54.20')).click()
-  await save(correction(page)).click()
+  await pencil(page, groceriesName('54.20')).click()
+  const dialog = correction(page)
+  await expect(save(dialog)).toBeDisabled()
+  await amount(dialog).fill('45.20')
+  await expect(save(dialog)).toBeEnabled()
+  await amount(dialog).fill('54.2')
+  await expect(save(dialog)).toBeDisabled()
+  await amount(dialog).press('Enter')
+  await expect(dialog).toBeVisible()
+  await amount(dialog).fill('54,2')
+  await save(dialog).click()
+  await expect(dialog.getByText('Enter the amount as a number, like 3800.00.')).toBeVisible()
 
-  await expect(correction(page)).toBeHidden()
-  await expect(pencil(page, groceriesText('54.20'))).toBeFocused()
-  await expect(announced(page)).toHaveText('')
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect((await recorded(request))[0]!.version.number).toBe(1)
 })
 
@@ -324,7 +341,7 @@ test('says a refusal at its field and leaves the flow alone on Cancel', async ({
   await recordGroceries(request)
   await page.goto('/')
 
-  await pencil(page, groceriesText('54.20')).click()
+  await pencil(page, groceriesName('54.20')).click()
   const dialog = correction(page)
   await dialog.getByRole('textbox', { name: 'When' }).fill('30.9.2026')
   await save(dialog).click()
@@ -332,7 +349,7 @@ test('says a refusal at its field and leaves the flow alone on Cancel', async ({
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
 
   await expect(dialog).toBeHidden()
-  await expect(pencil(page, groceriesText('54.20'))).toBeFocused()
+  await expect(pencil(page, groceriesName('54.20'))).toBeFocused()
   expect((await recorded(request))[0]!.version.number).toBe(1)
 })
 
@@ -344,7 +361,7 @@ test('leaves a flow being entered on the page as it was', async ({ page, request
   await form.getByRole('radio', { name: 'Money in' }).check()
   await form.getByRole('textbox', { name: 'Amount' }).fill('3800')
 
-  await pencil(page, groceriesText('54.20')).click()
+  await pencil(page, groceriesName('54.20')).click()
   await amount(correction(page)).fill('45.20')
   await save(correction(page)).click()
 
@@ -357,7 +374,7 @@ test('leaves a flow being entered on the page as it was', async ({ page, request
 
 /** Opens the correction, changes the amount, and goes to "New counterparty" from To. */
 async function detour(page: Page, typed: string) {
-  await pencil(page, groceriesText('54.20')).click()
+  await pencil(page, groceriesName('54.20')).click()
   await amount(correction(page)).fill('45.20')
   await correction(page).getByRole('combobox', { name: 'To' }).fill(typed)
   await page.getByRole('option', { name: 'New counterparty…' }).click()
@@ -417,7 +434,26 @@ test('goes back from the detour with Back and with Escape', async ({ page, reque
 
   await page.keyboard.press('Escape')
   await expect(correction(page)).toBeHidden()
-  await expect(pencil(page, groceriesText('54.20'))).toBeFocused()
+  await expect(pencil(page, groceriesName('54.20'))).toBeFocused()
+})
+
+/** Decision 6: who charged the fee is registered on a detour too, as an institution. */
+test('registers who charged the fee on a detour', async ({ page, request }) => {
+  await recordGroceries(request)
+  await page.goto('/')
+
+  await pencil(page, groceriesName('54.20')).click()
+  await correction(page).getByRole('textbox', { name: 'Fee' }).fill('1.00')
+  await correction(page).getByRole('combobox', { name: 'Charged by' }).fill('Other Bank')
+  await page.getByRole('option', { name: 'New institution…' }).click()
+  const step = page.getByRole('dialog', { name: 'New institution' })
+  await step.getByRole('button', { name: 'Register', exact: true }).click()
+
+  await expect(correction(page).getByRole('combobox', { name: 'Charged by' })).toHaveValue(
+    'Other Bank',
+  )
+  await save(correction(page)).click()
+  await expect(rows(page).first()).toContainText('fee 1.00 to Other Bank')
 })
 
 // --- Voiding a flow ------------------------------------------------------------------------------
@@ -432,7 +468,7 @@ test('voids a flow after asking once', async ({ page, request }) => {
   for (const each of ['1.00', '2.00', '3.00']) await recordGroceries(request, each)
   await page.goto('/')
 
-  await trash(page, groceriesText('2.00')).click()
+  await trash(page, groceriesName('2.00')).click()
   const dialog = voiding(page)
   await expect(dialog).toContainText(groceriesText('2.00'))
   await expect(dialog).toContainText('It will no longer count in any figure.')
@@ -443,13 +479,13 @@ test('voids a flow after asking once', async ({ page, request }) => {
   await expect(dialog).toBeHidden()
   await expect(rows(page)).toHaveCount(2)
   await expect(announced(page)).toHaveText(`Voided ${groceriesText('2.00')}`)
-  await expect(trash(page, groceriesText('1.00'))).toBeFocused()
+  await expect(trash(page, groceriesName('1.00'))).toBeFocused()
 
-  await trash(page, groceriesText('1.00')).click()
+  await trash(page, groceriesName('1.00')).click()
   await dialog.getByRole('button', { name: 'Void transaction', exact: true }).click()
-  await expect(trash(page, groceriesText('3.00'))).toBeFocused()
+  await expect(trash(page, groceriesName('3.00'))).toBeFocused()
 
-  await trash(page, groceriesText('3.00')).click()
+  await trash(page, groceriesName('3.00')).click()
   await dialog.getByRole('button', { name: 'Void transaction', exact: true }).click()
   await expect(section(page).getByRole('radio', { name: 'Money in' })).toBeFocused()
   await expect(rows(page)).toHaveCount(0)
@@ -461,11 +497,11 @@ test('keeps a flow', async ({ page, request }) => {
   await recordGroceries(request)
   await page.goto('/')
 
-  await trash(page, groceriesText('54.20')).click()
+  await trash(page, groceriesName('54.20')).click()
   await voiding(page).getByRole('button', { name: 'Keep it', exact: true }).click()
   await expect(voiding(page)).toBeHidden()
-  await expect(trash(page, groceriesText('54.20'))).toBeFocused()
-  await trash(page, groceriesText('54.20')).click()
+  await expect(trash(page, groceriesName('54.20'))).toBeFocused()
+  await trash(page, groceriesName('54.20')).click()
   await page.keyboard.press('Escape')
   await expect(voiding(page)).toBeHidden()
 
@@ -483,7 +519,7 @@ test('keeps a flow', async ({ page, request }) => {
 test('shows the current version when a correction comes too late', async ({ page, request }) => {
   const transaction = await recordGroceries(request)
   await page.goto('/')
-  await pencil(page, groceriesText('54.20')).click()
+  await pencil(page, groceriesName('54.20')).click()
   await correctElsewhere(request, transaction, '45.20')
 
   const dialog = correction(page)
@@ -499,7 +535,7 @@ test('shows the current version when a correction comes too late', async ({ page
 
   await dialog.getByRole('button', { name: 'Use current version', exact: true }).click()
   await expect(amount(dialog)).toHaveValue('45.20')
-  await expect(save(dialog)).toBeEnabled()
+  await expect(save(dialog)).toBeDisabled()
   await amount(dialog).fill('44.20')
   await save(dialog).click()
   await expect(dialog).toBeHidden()
@@ -514,7 +550,7 @@ test('shows the current version when a correction comes too late', async ({ page
 test('asks again when a void comes too late', async ({ page, request }) => {
   const transaction = await recordGroceries(request)
   await page.goto('/')
-  await trash(page, groceriesText('54.20')).click()
+  await trash(page, groceriesName('54.20')).click()
   await correctElsewhere(request, transaction, '45.20')
 
   const dialog = voiding(page)
@@ -536,9 +572,10 @@ test('says when the flow was voided meanwhile', async ({ page, request }) => {
   ] as const) {
     const transaction = await recordGroceries(request)
     await page.goto('/')
-    await open(page, groceriesText('54.20')).click()
+    await open(page, groceriesName('54.20')).click()
     await voidElsewhere(request, transaction)
 
+    if (dialog === correction) await amount(dialog(page)).fill('45.20')
     await dialog(page).getByRole('button', { name: act, exact: true }).click()
     await expect(dialog(page).getByText('This transaction was voided meanwhile.')).toBeVisible()
     await expect(dialog(page).getByRole('button')).toHaveText(['Close'])
@@ -563,6 +600,7 @@ test('corrects a starting point', async ({ page }) => {
   const balance = dialog.getByRole('textbox', { name: 'Balance at its start' })
   await expect(firstDay).toHaveValue('Thu 1 Oct 2026')
   await expect(balance).toHaveValue('2,450.00')
+  await expect(save(dialog)).toBeDisabled()
   await firstDay.fill('15.9.2026')
   await balance.fill('2,540.00')
   await save(dialog).click()
@@ -637,7 +675,39 @@ test('offers to void a starting point only while the account has no flow', async
   await expect(startPencil(page, joint)).toBeVisible()
   await expect(startTrash(page, wallet)).toBeVisible()
 
-  await trash(page, groceriesText('54.20')).click()
+  await trash(page, groceriesName('54.20')).click()
   await voiding(page).getByRole('button', { name: 'Void transaction', exact: true }).click()
   await expect(startTrash(page, joint)).toBeVisible()
+})
+
+/** Decisions 9 and 10 for a starting point: corrected and then voided in another tab. */
+test('shows the current starting point when a change comes too late', async ({ page, request }) => {
+  type Account = { name: string; opening_balance: { id: string } }
+  const accounts = (await (await request.get('/api/accounts')).json()) as Account[]
+  const { id } = accounts.find(({ name }) => name === wallet)!.opening_balance
+  const elsewhere = async (path: string, body: object) => {
+    const response = await command(request, `/api/opening-balances/${id}/${path}`, body)
+    expect(response.status(), await response.text()).toBe(200)
+  }
+  await page.goto('/')
+
+  await startPencil(page, wallet).click()
+  const dialog = startCorrection(page)
+  const balance = dialog.getByRole('textbox', { name: 'Balance at its start' })
+  await elsewhere('correction', { version: 1, first_day: '2026-10-01', balance: eur('30.00') })
+  await balance.fill('40.00')
+  await save(dialog).click()
+  await expect(dialog.getByText(/It is now tracked from .* starting at EUR 30\.00/)).toBeVisible()
+  await expect(save(dialog)).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Use current version', exact: true }).click()
+  await expect(balance).toHaveValue('30.00')
+
+  await elsewhere('void', { version: 2 })
+  await balance.fill('40.00')
+  await save(dialog).click()
+  await expect(dialog.getByText('This starting point was voided meanwhile.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: `Record starting point for ${wallet}` }),
+  ).toBeFocused()
 })

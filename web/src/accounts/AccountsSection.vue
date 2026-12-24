@@ -11,8 +11,10 @@
 // form asks when to start tracking the account, with no answer chosen, and records its
 // starting point with it (S-004, ADR-0015). Each account shows its opening balance, or
 // that it has no starting point, not zero, with a button that records one in the
-// "Starting point" dialog. The list goes out as it changes, for the flow form (S-005).
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+// "Starting point" dialog. The line with the starting point ends in a pencil that corrects
+// it and, while the account has no flow, a trash can that voids it (S-008, ADR-0075); what
+// either did is said once to screen readers. The list goes out as it changes, for the flow form (S-005).
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
@@ -25,18 +27,22 @@ import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
 import UiOwnershipSplit from '../ui/UiOwnershipSplit.vue'
 import UiPill from '../ui/UiPill.vue'
+import UiRowActions from '../ui/UiRowActions.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import {
   loadAccounts,
   openingBalanceText,
   ownersText,
   registerAccount,
+  startingPointInText,
   startTracking,
   type AccountRow,
   type StartingPointField,
   type StartTrackingEntry,
 } from './accounts'
 import OpeningBalanceForm from './OpeningBalanceForm.vue'
+import StartingPointCorrection from './StartingPointCorrection.vue'
+import StartingPointVoiding from './StartingPointVoiding.vue'
 import StartTracking from './StartTracking.vue'
 import { allocation, allocationText, equalShares, parseShare, shareValue } from './shares'
 import { dateLabel } from '../ui/readDate'
@@ -45,6 +51,8 @@ const props = defineProps<{
   client: ApiClient
   /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
   today: string
+  /** The household's time zone, in which a conflict says when it happened (ADR-0030). */
+  timeZone: string
 }>()
 
 const emit = defineEmits<{
@@ -157,6 +165,27 @@ function fieldMessage(field: 'name' | 'owners' | 'shares'): FieldMessage | null 
   return null
 }
 
+/** Counts what changed the list, so that an answer read before it is not used. */
+let changes = 0
+
+function setAccounts(rows: AccountRow[]) {
+  changes += 1
+  accounts.value = rows
+}
+
+/**
+ * Reads the list again after a flow changed: whether a starting point can be voided
+ * depends on the flows (ADR-0075, decision 4). The list stays as it is meanwhile, and
+ * when it cannot be read; the backend checks again anyway.
+ */
+async function reload() {
+  const before = ++changes
+  const result = await loadAccounts(props.client)
+  if (result.kind === 'loaded' && before === changes) accounts.value = result.accounts
+}
+
+defineExpose({ reload })
+
 async function load() {
   const result = await loadAccounts(props.client)
   if (result.kind === 'loaded') {
@@ -183,7 +212,7 @@ async function submit(despiteSameName: boolean) {
   busy.value = false
   switch (result.kind) {
     case 'registered':
-      accounts.value = [...(accounts.value ?? []), result.account]
+      setAccounts([...(accounts.value ?? []), result.account])
       reset()
       break
     case 'same-name':
@@ -244,8 +273,45 @@ function recordStartingPoint(account: AccountRow, button: EventTarget | null) {
 }
 
 function startingPointRecorded(account: AccountRow) {
-  accounts.value = (accounts.value ?? []).map((row) => (row.id === account.id ? account : row))
+  replaceAccount(account)
   startingPointDialog.value?.close()
+}
+
+// --- Correcting and voiding a starting point (S-008, ADR-0075) ---
+
+const correction = ref<InstanceType<typeof StartingPointCorrection> | null>(null)
+const voiding = ref<InstanceType<typeof StartingPointVoiding> | null>(null)
+/** What a screen reader hears after a starting point was corrected or voided. */
+const status = ref('')
+
+function replaceAccount(account: AccountRow) {
+  setAccounts((accounts.value ?? []).map((row) => (row.id === account.id ? account : row)))
+}
+
+function startingPointCorrected(account: AccountRow) {
+  replaceAccount(account)
+  status.value = `Corrected starting point for ${account.name}: ${startingPointInText(account)}`
+}
+
+/** The account has no starting point again, with focus on the button that records one. */
+async function startingPointVoided(account: AccountRow) {
+  replaceAccount(account)
+  status.value = `Voided starting point for ${account.name}`
+  await focusStartingPoint(account.id)
+}
+
+/** It was voided elsewhere, and maybe recorded again since: the list knows. */
+async function startingPointGone(account: AccountRow) {
+  await reload()
+  await focusStartingPoint(account.id)
+}
+
+async function focusStartingPoint(account: string) {
+  await nextTick()
+  const button =
+    document.getElementById(`starting-point-${account}-record`) ??
+    document.getElementById(`starting-point-${account}-correct`)
+  button?.focus()
 }
 
 function institutionAdded(counterparty: CounterpartyRow) {
@@ -276,6 +342,7 @@ onMounted(() => {
 <template>
   <section class="accounts" aria-labelledby="accounts-heading">
     <h2 id="accounts-heading">Accounts</h2>
+    <p class="announcement" role="status">{{ status }}</p>
     <UiErrorBox v-if="loadError">{{ loadError }}</UiErrorBox>
     <template v-else-if="accounts">
       <p v-if="accounts.length === 0" class="empty">No accounts yet.</p>
@@ -284,12 +351,21 @@ onMounted(() => {
           <span class="name">{{ account.name }}</span>
           <span v-if="account.institution" class="detail">{{ account.institution }}</span>
           <span class="detail">{{ ownersText(account) }}</span>
-          <span v-if="account.openingBalance" class="detail">
-            {{ openingBalanceText(account) }}
+          <span v-if="account.openingBalance" class="starting-point tracked">
+            <span class="detail">{{ openingBalanceText(account) }}</span>
+            <UiRowActions
+              :id="`starting-point-${account.id}`"
+              :name="`starting point for ${account.name}`"
+              correctable
+              :voidable="account.openingBalance.canVoid"
+              @correct="correction?.show(account, $event)"
+              @void="voiding?.show(account, $event)"
+            />
           </span>
           <span v-else class="starting-point">
             <UiPill level="info">No starting point</UiPill>
             <UiButton
+              :id="`starting-point-${account.id}-record`"
               :aria-label="`Record starting point for ${account.name}`"
               @click="recordStartingPoint(account, $event.currentTarget)"
             >
@@ -408,6 +484,24 @@ onMounted(() => {
         @cancel="startingPointDialog?.close()"
       />
     </UiDialog>
+    <StartingPointCorrection
+      ref="correction"
+      :client="client"
+      :today="today"
+      :time-zone="timeZone"
+      @corrected="startingPointCorrected"
+      @current="replaceAccount"
+      @gone="startingPointGone"
+    />
+    <StartingPointVoiding
+      ref="voiding"
+      :client="client"
+      :today="today"
+      :time-zone="timeZone"
+      @voided="startingPointVoided"
+      @current="replaceAccount"
+      @gone="startingPointGone"
+    />
     <UiDialog id="new-institution" ref="institutionDialog" title="New institution">
       <template #default="{ titleId }">
         <CounterpartyForm
@@ -430,6 +524,18 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+/* Visually hidden, still read (ADR-0074, decision 4). */
+.announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .empty {
@@ -468,6 +574,12 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
+}
+
+/* The buttons keep to the line of the words, whose first and last line stay beside them. */
+.tracked {
+  flex: 1 0 100%;
+  flex-wrap: nowrap;
 }
 
 .form {

@@ -3,11 +3,20 @@
 // as registering a party from a picker, that leaves what was entered beneath it as it
 // was. A native modal <dialog>: it traps focus, Escape closes it and the page behind is
 // inert. Its content is made afresh each time it opens, and focus goes back to the
-// control that opened it when it closes.
-import { nextTick, ref } from 'vue'
+// control that opened it when it closes. A detour (ADR-0075, decision 6) is a step aside
+// in the same dialog: the `detour` slot under its own title, with the dialog's title on a
+// line above. What was entered stays, out of sight, and Escape goes back to it, with
+// focus on the control the detour started from.
+import { nextTick, ref, watch } from 'vue'
 
-const props = defineProps<{ id: string; title: string }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{
+  id: string
+  title: string
+  /** The detour's title and the control it started from, while there is one. */
+  detour?: { title: string; from: HTMLElement } | null
+}>()
+/** `back`: Escape was pressed in the detour, which the parent then ends. */
+const emit = defineEmits<{ close: []; back: [] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const open = ref(false)
@@ -33,16 +42,60 @@ function closed() {
 }
 
 const titleId = `${props.id}-title`
+const detourContent = ref<HTMLElement | null>(null)
+
+watch(
+  () => props.detour,
+  async (detour, before) => {
+    await nextTick()
+    if (!open.value) return
+    if (detour) detourContent.value?.querySelector('input')?.focus()
+    else before?.from.focus()
+  },
+)
+
+// Prevented as a key press, not only as the dialog's `cancel` event: a browser may close
+// a dialog on a second Escape whatever `cancel` says. `cancel` alone comes from other
+// ways to go back, such as a phone's gesture.
+function onEscape(event: KeyboardEvent) {
+  if (!props.detour || event.defaultPrevented) return
+  event.preventDefault()
+  emit('back')
+}
+
+function onCancel(event: Event) {
+  if (!props.detour || event.target !== dialog.value) return
+  event.preventDefault()
+  emit('back')
+}
 
 defineExpose({ show, close })
 </script>
 
 <template>
-  <dialog :id="id" ref="dialog" class="dialog" :aria-labelledby="titleId" @close="closed">
-    <div v-if="open" class="content">
-      <h2 :id="titleId" class="title">{{ title }}</h2>
-      <slot :title-id="titleId" />
-    </div>
+  <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
+  <dialog
+    :id="id"
+    ref="dialog"
+    class="dialog"
+    :aria-labelledby="titleId"
+    @close="closed"
+    @cancel="onCancel"
+    @keydown.esc="onEscape"
+  >
+    <template v-if="open">
+      <div v-if="detour" ref="detourContent" class="content">
+        <div>
+          <p class="task">{{ title }}</p>
+          <h2 :id="titleId" class="title">{{ detour.title }}</h2>
+        </div>
+        <slot name="detour" :title-id="titleId" />
+      </div>
+      <div v-show="!detour" class="content">
+        <h2 v-if="!detour" :id="titleId" class="title">{{ title }}</h2>
+        <slot :title-id="titleId" />
+      </div>
+    </template>
   </dialog>
 </template>
 
@@ -67,6 +120,13 @@ defineExpose({ show, close })
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.task {
+  color: var(--ink-3);
+  font-size: var(--label-size);
+  line-height: var(--label-line);
+  font-weight: var(--label-weight);
 }
 
 .title {
