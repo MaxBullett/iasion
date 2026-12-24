@@ -3,7 +3,7 @@
 # The versions match .node-version, web/package.json and rust-toolchain.toml; the base
 # images are pinned by digest too, which Dependabot updates with the tag (ADR-0039).
 
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 # Node no longer ships corepack; pnpm at the version web/package.json pins (ADR-0043).
 ARG PNPM_VERSION=12.23.0
 RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
