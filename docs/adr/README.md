@@ -84,7 +84,7 @@ accepted one may hold rules that no spec has yet.
 | [0069](0069-start-tracking-from-a-day.md) | An account's tracking starts from a day, with the balance at its start | Accepted |
 | [0070](0070-faster-local-e2e-runs.md) | Local end-to-end runs use Chromium, and a passed test's database is dropped | Accepted |
 | [0071](0071-recording-a-transfer.md) | A transfer names two accounts and an optional fee, charged on the account it comes from | Superseded by ADR-0072 |
-| [0072](0072-recording-movements.md) | A transaction is recorded as movements, each from an account or a counterparty to another, making two flows | Accepted, decisions 1 to 7 replaced by ADR-0013: a movement is a flow now |
+| [0072](0072-recording-movements.md) | A transaction is recorded as a list of flows, and a fee is one of them | Accepted |
 | [0073](0073-recording-choice-first.md) | The flow form shows what is recorded first, and its fields once chosen | Accepted, the Status line in decisions 1 and 3 superseded by ADR-0074 |
 | [0074](0074-recent-entries.md) | A form shows what it saved as a recent entry, and its button the request | Accepted, decision 7 superseded by ADR-0075 |
-| [0075](0075-correcting-and-voiding.md) | Correcting and voiding start from the fact's row, one dialog per intent | Accepted, decisions 12 and 13 replaced by ADR-0013: a corrected flow names the one it continues |
+| [0075](0075-correcting-and-voiding.md) | Correcting and voiding start from the fact's row, one dialog per intent | Accepted |
