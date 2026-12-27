@@ -385,6 +385,26 @@ would start from the account's trash can (ADR-0075, decision 4). Open:
 
 Status: open, decide with S-015 or S-016
 
+## OQ-053: Versions of the API for other clients
+
+Raised while building ADR-0013, which changed requests and answers without keeping the old
+shape. That works while the only client is our own frontend, which ships with the API
+(ADR-0036). A client we do not ship would break.
+
+Proposal: versions named by date, as Stripe does it. A client is pinned to a version and
+keeps it until it moves on by itself. The code knows only the newest shape. Every breaking
+change comes with a converter that turns a request of the version before into the new one, and
+an answer back. An older client's request passes through all converters since its version, and
+the answer passes back through them. Open:
+
+- Where is a client's version kept, and can a single request ask for another one, to try it?
+- What happens when the old shape can say something the new one cannot? A converter cannot
+  help there: ADR-0013 no longer takes a flow between two outsiders.
+- How long is a version served? Each converter needs its tests for that long.
+- Which changes count as breaking and need a version?
+
+Status: open, decide before the first client that we do not ship ourselves
+
 ## Answered
 
 | ID | Question | Answered in |

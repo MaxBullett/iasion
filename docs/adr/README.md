@@ -25,7 +25,7 @@ accepted one may hold rules that no spec has yet.
 | [0010](0010-corrections-as-versions.md) | Corrections as versions of a fact | Accepted |
 | [0011](0011-opening-balance-as-transaction.md) | Opening balance as a transaction against an opening party | Accepted |
 | [0012](0012-between-members-line.md) | Transfers between members appear on a separate line in member views | Accepted |
-| [0013](0013-signed-flows-on-accounts.md) | A flow goes from one account to another | Proposed |
+| [0013](0013-signed-flows-on-accounts.md) | A flow goes from one account to another | Accepted |
 | [0014](0014-end-of-day-positions-and-occurred-at.md) | Positions are end-of-day, and a transaction may carry an occurred-at time | Accepted |
 | [0015](0015-life-of-an-opening-balance.md) | An opening balance is one fact, comes first, and corrections never invalidate independent facts | Accepted, decision 2 superseded by ADR-0069 |
 | [0016](0016-purposes-on-counterparty-flows.md) | A purpose attaches to a flow that is in or out, and flows keep their identity across versions | Accepted |

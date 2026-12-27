@@ -1,7 +1,7 @@
 # 0013: A flow goes from one account to another
 
-- Status: proposed
-- Date: 2026-12-27
+- Status: accepted
+- Date: 2026-12-28
 
 Until this date the decision was that a flow is a signed change to one account, and a
 transaction a set of flows that nets to zero.
