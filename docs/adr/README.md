@@ -3,8 +3,13 @@
 Format: [MADR](https://adr.github.io/madr/), simplified. Copy
 [0000-template.md](0000-template.md) for new records.
 
-ADRs are immutable once accepted. To change a decision, write a new ADR that
-supersedes the old one and update the old one's status.
+An ADR says why a decision that is expensive to reverse was made. What is true now is in the
+specs. The rules are in `AGENTS.md` (rule 5): a decision that changes changes its ADR, and
+an ADR that no longer decides anything is deleted, leaving its line here with where its
+content went.
+
+Being sorted: most of the records below are older than these rules. Until they are sorted, an
+accepted one may hold rules that no spec has yet.
 
 | ADR | Title | Status |
 |---|---|---|
@@ -20,7 +25,7 @@ supersedes the old one and update the old one's status.
 | [0010](0010-corrections-as-versions.md) | Corrections as versions of a fact | Accepted |
 | [0011](0011-opening-balance-as-transaction.md) | Opening balance as a transaction against an opening party | Accepted |
 | [0012](0012-between-members-line.md) | Transfers between members appear on a separate line in member views | Accepted |
-| [0013](0013-signed-flows-on-accounts.md) | Flows are signed and one-sided, and every flow is on an account | Accepted |
+| [0013](0013-signed-flows-on-accounts.md) | Flows are signed and one-sided, and every flow is on an account | Accepted, decisions 3 and 4 narrowed by ADR-0056 (an outside party has its implicit account only) |
 | [0014](0014-end-of-day-positions-and-occurred-at.md) | Positions are end-of-day, and a transaction may carry an occurred-at time | Accepted |
 | [0015](0015-life-of-an-opening-balance.md) | An opening balance is one fact, comes first, and corrections never invalidate independent facts | Accepted, decision 2 superseded by ADR-0069 |
 | [0016](0016-purposes-on-counterparty-flows.md) | A purpose attaches to a counterparty-side flow, and flows keep their identity across versions | Accepted |
@@ -40,23 +45,23 @@ supersedes the old one and update the old one's status.
 | [0030](0030-limits-on-recorded-values.md) | Limits on recorded values: no future dates, no zero flows, one checkpoint per date | Accepted |
 | [0031](0031-corrections-name-the-version-they-replace.md) | A correction names the version it replaces | Accepted |
 | [0032](0032-r1-bounded-contexts.md) | R1 bounded contexts: Household, Access, Ledger, Classification and Views | Accepted |
-| [0033](0033-persistence-postgresql-versioned-facts.md) | Persistence: PostgreSQL only, a schema per context, versioned facts in append-only tables | Accepted |
-| [0034](0034-workspace-layout.md) | Workspace layout: one crate per context, persistence behind a feature | Accepted |
+| [0033](0033-persistence-postgresql-versioned-facts.md) | Persistence: PostgreSQL only, a schema per context, versioned facts in append-only tables | Accepted, decision 8 (how rows are locked) replaced by ADR-0051 |
+| [0034](0034-workspace-layout.md) | Workspace layout: one crate per context, persistence behind a feature | Accepted, decision 12 (specs point to ADRs) replaced by `AGENTS.md`, rule 5 |
 | [0035](0035-axum-web-framework.md) | axum is the web framework, used only in `api` and `server` | Accepted |
 | [0036](0036-api-contract.md) | API contract: OpenAPI generated from the code, a typed client, both committed | Accepted |
 | [0037](0037-authentication.md) | Authentication: verify the Cloudflare Access JWT, map its email to a member | Accepted |
-| [0038](0038-dev-environment.md) | Dev environment: Docker Compose and a devcontainer, cargo xtask as the entry point | Accepted |
-| [0039](0039-ci-and-secret-scanning.md) | CI and secret scanning: GitHub Actions, Betterleaks, local private-terms checks | Accepted |
+| [0038](0038-dev-environment.md) | Dev environment: Docker Compose and a devcontainer, cargo xtask as the entry point | Accepted, decision 12 (`seed`) not built |
+| [0039](0039-ci-and-secret-scanning.md) | CI and secret scanning: GitHub Actions, Betterleaks, local private-terms checks | Accepted, decisions 6 and 11 replaced by ADR-0047 and ADR-0041 |
 | [0040](0040-deployment.md) | Deployment: one image, Podman on a dedicated VM, pulled updates with rollback | Accepted |
 | [0041](0041-git-hooks-in-shell.md) | Git hooks are shell scripts that need only git, grep and Betterleaks or Docker | Accepted |
 | [0042](0042-license-agpl-3-or-later.md) | The license is AGPL-3.0-or-later | Accepted |
 | [0043](0043-frontend-tooling.md) | Frontend tooling: Vite, ESLint and Prettier, served by the backend | Accepted |
-| [0044](0044-dev-script.md) | `./dev up` runs the whole app in development and reloads it on change | Accepted |
+| [0044](0044-dev-script.md) | `./dev up` runs the whole app in development and reloads it on change | Accepted, decision 5 (the API reloads on change) replaced by ADR-0045 |
 | [0045](0045-api-restarts-on-demand.md) | In development the API rebuilds on `./dev restart`, not on every change | Accepted |
 | [0046](0046-markdown-only-pull-requests-skip-the-builds.md) | A pull request that changes only Markdown skips the build jobs in CI | Accepted |
 | [0047](0047-e2e-tests-get-an-instance-of-their-own.md) | Each end-to-end test gets a database and a server of its own | Accepted |
 | [0048](0048-member-names-and-system-parties.md) | Members' names warn like other parties'; system parties have no name | Accepted |
-| [0049](0049-ids-and-time-zones.md) | IDs are UUIDv7; dates and time zones use chrono with a built-in time zone database | Accepted |
+| [0049](0049-ids-and-time-zones.md) | IDs are UUIDv7; dates and time zones use chrono with a built-in time zone database | Accepted, decisions 2 to 4 (chrono) replaced by ADR-0052 |
 | [0050](0050-access-policy-stays-an-allowlist-kept-by-hand.md) | The Access policy stays an allowlist, kept by hand | Accepted |
 | [0051](0051-aggregates-are-locked-with-advisory-locks.md) | A command locks its aggregate with a transaction-level advisory lock | Accepted |
 | [0052](0052-dates-and-time-zones-use-jiff.md) | Dates, instants and time zones use jiff, with jiff-sqlx at the database | Accepted |
@@ -64,12 +69,12 @@ supersedes the old one and update the old one's status.
 | [0054](0054-third-party-license-notices.md) | Third-party license notices are generated at build time and served by the app | Accepted |
 | [0055](0055-registering-accounts.md) | Account names warn like party names; system parties own no registered account; no currency per account in R1 | Accepted |
 | [0056](0056-registered-accounts-are-owned-by-members.md) | Registered accounts are owned by members; implicit accounts take no opening balance | Accepted |
-| [0057](0057-date-field.md) | Dates are typed into a field that reads them, with a calendar for near dates | Accepted |
+| [0057](0057-date-field.md) | Dates are typed into a field that reads them, with a calendar for near dates | Accepted, parts of decisions 7 and 9 replaced by ADR-0058 |
 | [0058](0058-date-field-after-review.md) | The date field picks months and years, uses the system picker on touch, and an account opens today at the latest | Accepted, decision 4 superseded by ADR-0066 |
 | [0059](0059-flow-form-resets-after-save.md) | Flows are recorded in a form that stays after a save and resets for the next entry | Accepted, decision 3 superseded by ADR-0074 |
 | [0060](0060-one-form-for-flows.md) | Money in, money out and transfers are recorded in one form | Accepted, decisions 1 and 2 superseded by ADR-0072 |
 | [0061](0061-recording-a-transaction-api.md) | A flow is recorded with one request to the transactions, tagged with what is recorded | Accepted, decisions 1 to 4 superseded by ADR-0072 |
-| [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted |
+| [0062](0062-message-line-under-every-control.md) | Every control that can carry a message keeps one line for it | Accepted, decisions 1, 3 and 4 changed by ADR-0063 and ADR-0075 |
 | [0063](0063-message-line-closer-to-its-control.md) | The message line sits closer to its control than to the next one | Accepted |
 | [0064](0064-interval-in-two-steps.md) | An interval is picked in two steps, start then end, the same on every device | Accepted |
 | [0065](0065-interval-in-the-api.md) | A transaction is recorded with a date or an interval, and money out mirrors money in | Accepted, decision 1 superseded by ADR-0072 |

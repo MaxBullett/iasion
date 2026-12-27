@@ -63,7 +63,8 @@ Don't:
 
 - Two primary buttons in one view.
 - A pill or a coloured word that behaves like a button.
-- Disabled without a reason: say nearby why it can't be pressed yet.
+- Disabled without a reason: say nearby why it can't be pressed yet, unless it is obvious,
+  as in a correction in which nothing differs yet.
 
 ## Field
 
@@ -91,8 +92,7 @@ Use:
 Provide:
 
 - A visible label tied to the input, and `aria-describedby` pointing at the message.
-- The level and message from the API's answer, asked for as soon as the field is
-  complete.
+- The level and message from the API's answer (patterns.md, Validation).
 
 Don't:
 

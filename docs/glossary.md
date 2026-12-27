@@ -1,6 +1,7 @@
 # Glossary
 
-Ubiquitous language for Iasion. Use these terms exactly in specs, code and UI.
+Ubiquitous language for Iasion. Use these terms exactly in specs, code and UI. Where the UI
+uses a word of its own, its entry says so (starting point).
 Kernel primitives are defined in detail in `docs/primitives.md`.
 
 ## Kernel
@@ -96,6 +97,8 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   (ADR-0024). A household always has at least one (ADR-0026).
 - **Pool:** a dimension grouping positions and flows for a purpose, with an owner.
 - **Budget:** a constraint on a pool's flows.
+- **Member attribution:** dividing amounts among the members through the ownership shares
+  of the accounts they moved on, in whole minor units (ADR-0018, ADR-0019).
 - **Between members:** in a member view, what remains of the change in a member's
   attributed positions after in and out: change minus in plus out. It arises when units
   move between household accounts with different ownership. Never in or out. Sums to
@@ -109,6 +112,8 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **In and out (view):** the view of a period: in and out netted per purpose and listed
   as income and spending, with the reconciliation from opening to closing (ADR-0020,
   ADR-0022).
+- **Reconciliation:** in a view of a period, the lines that lead from opening to closing:
+  opening balances, in, out and between members (ADR-0020).
 - **Unclassified:** a flow that can carry a purpose and has no current purpose
   assignment.
 - **Income, spending:** view terms. A view by purpose nets in and out per purpose over
@@ -128,7 +133,7 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   time (a UTC instant), instead of current knowledge (ADR-0010).
 - **Today:** the current civil date in the household's time zone, an IANA time zone name
   set at first setup. No fact is dated after it (ADR-0030).
-- **As-of date:** the date separating reconciled facts from projections in a computation.
+- **As-of date:** the date separating recorded facts from projections in a computation.
 - **Version:** one recorded state of a fact. A fact has a stable ID and one or more
   versions, each with its recorded time (ADR-0010) and the member who recorded it
   (ADR-0028).
@@ -137,7 +142,8 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   fact, such as another transaction or a checkpoint (ADR-0015).
 - **Void:** a final version marking a fact as not having happened. Voided facts affect
   no current view.
-- **Reconciliation:** linking realized flows to the generator flows that predicted them.
+- **Matching:** linking a realized flow to the expected flow of the generator that
+  predicted it.
 
 ## Data quality
 
@@ -149,6 +155,8 @@ From [ADR-0007](adr/0007-onboarding-present-first.md).
   remain the sum of flows (ADR-0011). One fact with its own versions; a registered
   account has at most one non-void opening balance (ADR-0015), an implicit account
   none (ADR-0056).
+- **Starting point:** what the UI calls an opening balance, told by its first day: the day
+  after the opening balance's date, and the balance at its start (ADR-0069).
 - **Opening party:** the household's `system` party that is the counterparty of opening
   balances. Outside the boundary; flows on its account never count as in or out.
 - **System party:** a party that exists for bookkeeping, not in the world (opening
@@ -189,7 +197,7 @@ From [ADR-0007](adr/0007-onboarding-present-first.md).
 - **Projection:** derived future positions and flows for an as-of date, assumption set
   and seed.
 - **Strategy:** a policy generator whose outcomes can be compared against others.
-- **Attribution:** explaining a change in outcome by changes in facts vs. changes in
+- **Outcome attribution:** explaining a change in outcome by changes in facts vs. changes in
   assumptions.
 
 ## Plugins

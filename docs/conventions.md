@@ -1,9 +1,8 @@
 # Conventions
 
-Status: domain patterns are binding. Code conventions are deferred until code exists,
-to avoid guessing.
+All of these are binding.
 
-## Domain patterns (binding)
+## Domain patterns
 
 ### Naming
 
@@ -99,11 +98,10 @@ to avoid guessing.
 - The kernel knows nothing about plugins or jurisdictions.
 - Plugins depend on the kernel, never on each other unless explicitly declared.
 
-## Frontend (binding)
+## Frontend
 
 Follows from [ADR-0008](adr/0008-responsive-web-no-native.md). The goal is a frontend
 that agents can render, inspect and test without a human clicking through it.
-Tool choices marked _open_ are settled when the frontend is scaffolded.
 
 ### Where logic lives
 
@@ -113,15 +111,14 @@ Tool choices marked _open_ are settled when the frontend is scaffolded.
   TypeScript modules outside components, unit-tested with Vitest without rendering.
 - Components stay thin: props in, events out, minimal internal state.
 
-### Seeing components in isolation
+### Seeing states
 
-- Every reusable component and every screen has stories covering its relevant
-  states: empty, loading, error, typical data, edge cases (long names, negative
-  amounts, unknown or incomplete figures). Story tool: _open_ (Storybook or Histoire).
-- Stories and frontend tests run against a mocked API built from the same generated
-  API types as the real client, so they cannot drift. Mocking tool: MSW
-  ([ADR-0036](adr/0036-api-contract.md)).
-- Fixture data for stories is synthetic. No personal data, as for all fixtures.
+- There is no story tool. The end-to-end tests render the screens in their states: empty,
+  loading, error, typical data, edge cases (long names, negative amounts, unknown or
+  incomplete figures).
+- Unit tests that need an API run against MSW mocks built from the same generated types as
+  the real client, so they cannot drift ([ADR-0036](adr/0036-api-contract.md)).
+- Mock data is synthetic. No personal data, as for all fixtures.
 
 ### Testing interaction
 
@@ -173,13 +170,10 @@ Follows from [ADR-0053](adr/0053-css-approach.md).
   in the same piece of work, and changes worked out there take effect only once they
   land here by pull request.
 
-## Code conventions (deferred)
+## Code
 
-Workspace and crate layout, where tests live, and workspace lints are decided in
-[ADR-0034](adr/0034-workspace-layout.md); frontend build, structure, state, lint and
-formatting in [ADR-0043](adr/0043-frontend-tooling.md). To be written once the first
-crates exist:
-
-- Error handling libraries
-- Test naming and fixture loading
-- API design and versioning
+- Workspace and crate layout, where tests live, and workspace lints:
+  [ADR-0034](adr/0034-workspace-layout.md).
+- Frontend build, structure, state, lint and formatting:
+  [ADR-0043](adr/0043-frontend-tooling.md).
+- API design: [ADR-0036](adr/0036-api-contract.md).

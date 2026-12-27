@@ -1,14 +1,12 @@
 # Architecture
 
-Status: the contexts touched by R1 are derived from the
-[R1 event storming](docs/event-storming/r1.md) and recorded in
-[ADR-0032](docs/adr/0032-r1-bounded-contexts.md). Everything marked _provisional_ may
-change.
+The contexts touched by R1 are decided in [ADR-0032](docs/adr/0032-r1-bounded-contexts.md).
+Everything marked _provisional_ may change.
 
 ## Overview
 
 A Rust backend exposing an HTTP API, and a responsive Vue 3 + TypeScript web app
-(installable as a PWA, no native apps) that consumes a client generated from the
+(no native apps) that consumes a client generated from the
 backend's API description. Plugins are Rust crates compiled into the backend and do
 not ship UI.
 
@@ -106,18 +104,6 @@ Outside the contexts, and the only place that calls more than one of them in a c
   another context's storage. These rules live in the backend, not in the frontend
   (`docs/conventions.md`).
 
-### From the event storming
-
-| Event storming section | Context |
-|---|---|
-| 1. Household | Household; first setup through the application layer |
-| 2. Counterparties | Household, with the implicit account in Ledger |
-| 3. Accounts, 4. Opening balance, 5. Recording flows, 8. Checkpoints | Ledger |
-| 6. Corrections | Each context for its own data |
-| 7. Classification | Classification |
-| 9. Views | Views |
-| 10. Access | Access |
-
 ## Kernel
 
 See [docs/primitives.md](docs/primitives.md). Its primitives live in Household
@@ -145,9 +131,10 @@ live in Classification.
 | Frontend | Vue 3, TypeScript | [ADR-0003](docs/adr/0003-vue-frontend.md) |
 | Frontend tooling | Vite, vue-router, ESLint and Prettier, Vitest, Playwright (Chromium, Firefox); served by `iasion serve` | [ADR-0043](docs/adr/0043-frontend-tooling.md) |
 | Styling | Plain CSS, design tokens as custom properties, dark and light themes at WCAG 2.2 AA, Manrope served from the app's origin | [ADR-0053](docs/adr/0053-css-approach.md) |
-| Frontend delivery | Responsive web app, PWA, no native or WASM | [ADR-0008](docs/adr/0008-responsive-web-no-native.md) |
+| Frontend delivery | Responsive web app, no native or WASM. Installable as a PWA: decided, not built yet. | [ADR-0008](docs/adr/0008-responsive-web-no-native.md) |
 | Plugin mechanism | Compiled-in crates | [ADR-0005](docs/adr/0005-plugins-as-compiled-crates.md) |
 | Workspace layout | One crate per context, persistence behind a feature, edges checked against the context map | [ADR-0034](docs/adr/0034-workspace-layout.md) |
+| Dates and IDs | jiff, with its own time zone database; UUIDv7 | [ADR-0052](docs/adr/0052-dates-and-time-zones-use-jiff.md), [ADR-0049](docs/adr/0049-ids-and-time-zones.md) |
 | Persistence | PostgreSQL 18, one schema per context, sqlx | [ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md) |
 | Event sourcing scope | None in R1: versioned facts in append-only tables. Contract lifecycles open. | [ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md), OQ-003 |
 

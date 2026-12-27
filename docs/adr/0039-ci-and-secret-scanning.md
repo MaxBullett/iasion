@@ -96,7 +96,8 @@ against the providers' live APIs.
     so this list is the source to check them against:
 
     **Settings → General → Pull Requests**
-    - Allow squash merging: on. Allow rebase merging: on. Allow merge commits: off.
+    - Allow squash merging: on. Allow rebase merging: off, as GitHub cannot sign the
+      commits it writes (AGENTS.md). Allow merge commits: off.
     - Automatically delete head branches: on.
 
     **Settings → Rules → Rulesets:** one branch ruleset, active, targeting the default
@@ -105,7 +106,7 @@ against the providers' live APIs.
     - Block force pushes: on.
     - Require linear history: on.
     - Require a pull request before merging: on; required approvals: 0; all comments
-      must be resolved; allowed merge methods: squash and rebase.
+      must be resolved; allowed merge method: squash.
     - Require status checks to pass before merging: `secrets`, `rust`, `web`, `e2e`,
       `supply-chain`, `image`; "Require branches to be up to date before merging": on.
 

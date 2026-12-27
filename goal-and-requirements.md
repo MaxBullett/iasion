@@ -23,7 +23,7 @@ one of them.
 - **Stochastic by default.** Projections share one scenario engine so every module sees
   the same simulated world.
 - **Honest about time.** Facts are bitemporal (valid time and recorded time). The as-of
-  date separates reconciled actuals from projections.
+  date separates what was recorded from projections.
 - **Household, not individual.** Multiple members, individual and shared ownership,
   purpose-bound pools of money.
 
@@ -55,7 +55,7 @@ but must not shape the kernel.
 - Jurisdiction plugins (tax, benefits), including deduction tagging for tax preparation
 - Property and other asset valuation models
 - Goals and life-event planning
-- Monitoring: plan vs. actual, forecast error, drift alerts, attribution
+- Monitoring: plan vs. actual, forecast error, drift alerts, outcome attribution
 - Consolidation of related legal entities
 
 ### Out of scope for now
