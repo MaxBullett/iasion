@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT version, recorded_at AS \"recorded_at: jiff_sqlx::Timestamp\", recorded_by,\n                voids\n         FROM ledger.opening_balance_versions\n         WHERE opening_balance_id = $1\n         ORDER BY version DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "recorded_at: jiff_sqlx::Timestamp",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "recorded_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "recorded_by"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "voids",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "ledger.opening_balance_versions",
+            "name": "voids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "43692d56250ca57ddb0789647f5eaf457db28cbffbb103ea87c90a9d227d004e"
+}

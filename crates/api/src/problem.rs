@@ -125,7 +125,8 @@ pub const NO_HOUSEHOLD_ACCOUNT: &str = "/problems/no-household-account";
 /// ADR-0075, decision 9). Shows the current one in `current`.
 pub const VERSION_NOT_CURRENT: &str = "/problems/version-not-current";
 
-/// 409: a correction or void of a fact that is void (ADR-0010).
+/// 409: a correction or void of a fact that is void (ADR-0010). Says who voided it and
+/// when in `voided`.
 pub const ALREADY_VOID: &str = "/problems/already-void";
 
 /// 404: no transaction has the ID in the path, or it is an opening balance's (ADR-0015,
@@ -195,6 +196,10 @@ pub(crate) struct Problem {
     /// an opening balance its account (ADR-0075, decision 9).
     #[serde(skip_serializing_if = "Option::is_none")]
     current: Option<Current>,
+    /// `already-void` only: the version that voided the fact, with who recorded it and
+    /// when (ADR-0075, decision 10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voided: Option<crate::transactions::FactVersion>,
     /// `facts-before-first-day` and `opening-balance-in-use`: the transactions in the way,
     /// earliest first (ADR-0075, decision 16).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -511,6 +516,22 @@ pub(crate) fn version_not_current(current: Current) -> axum::response::Response 
     })
 }
 
+/// 409 `already-void`, saying who voided the fact and when (ADR-0010; ADR-0075, decision
+/// 10).
+pub(crate) fn already_void(
+    title: &'static str,
+    voided: iasion_app::Version,
+) -> axum::response::Response {
+    send(Problem {
+        voided: Some(voided.into()),
+        ..problem(
+            axum::http::StatusCode::CONFLICT,
+            ProblemType::AlreadyVoid,
+            title,
+        )
+    })
+}
+
 /// A problem about the transactions in the way of an opening balance's correction or void,
 /// naming each with its date (ADR-0075, decision 16).
 pub(crate) fn about_transactions(
@@ -609,6 +630,7 @@ fn problem(
         opening_balance_date: None,
         first_day: None,
         current: None,
+        voided: None,
         transactions: None,
     }
 }

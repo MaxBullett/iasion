@@ -315,11 +315,11 @@ pub async fn void_transaction(
     Ok(())
 }
 
-/// The latest version of a fact: its number, and whether it is a void, after which there
-/// is no other (ADR-0010).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The latest version of a fact, and whether it is a void, after which there is no other
+/// (ADR-0010).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Latest {
-    pub number: u32,
+    pub version: Version,
     pub voids: bool,
 }
 
@@ -330,24 +330,23 @@ pub async fn latest_transaction_version(
     id: TransactionId,
 ) -> sqlx::Result<Option<Latest>> {
     let row = sqlx::query!(
-        "SELECT version, voids
+        r#"SELECT version, recorded_at AS "recorded_at: jiff_sqlx::Timestamp", recorded_by,
+                voids
          FROM ledger.transaction_versions
          WHERE transaction_id = $1
            AND NOT EXISTS (SELECT 1 FROM ledger.opening_balances WHERE transaction_id = $1)
-         ORDER BY version DESC LIMIT 1",
+         ORDER BY version DESC LIMIT 1"#,
         id.as_uuid()
     )
     .fetch_optional(connection)
     .await?;
-    row.map(|row| latest(row.version, row.voids)).transpose()
-}
-
-fn latest(version: i32, voids: bool) -> sqlx::Result<Latest> {
-    Ok(Latest {
-        number: u32::try_from(version)
-            .map_err(|_| sqlx::Error::Decode("negative version".into()))?,
-        voids,
+    row.map(|row| {
+        Ok(Latest {
+            version: version(row.version, row.recorded_at, row.recorded_by)?,
+            voids: row.voids,
+        })
     })
+    .transpose()
 }
 
 /// The account of opening balance `id`, or `None` if there is no such opening balance.
@@ -370,15 +369,22 @@ pub async fn latest_opening_balance_version(
     id: OpeningBalanceId,
 ) -> sqlx::Result<Option<Latest>> {
     let row = sqlx::query!(
-        "SELECT version, voids
+        r#"SELECT version, recorded_at AS "recorded_at: jiff_sqlx::Timestamp", recorded_by,
+                voids
          FROM ledger.opening_balance_versions
          WHERE opening_balance_id = $1
-         ORDER BY version DESC LIMIT 1",
+         ORDER BY version DESC LIMIT 1"#,
         id.as_uuid()
     )
     .fetch_optional(connection)
     .await?;
-    row.map(|row| latest(row.version, row.voids)).transpose()
+    row.map(|row| {
+        Ok(Latest {
+            version: version(row.version, row.recorded_at, row.recorded_by)?,
+            voids: row.voids,
+        })
+    })
+    .transpose()
 }
 
 /// Corrects an opening balance (S-008) to `balance` at the end of `date`: the next

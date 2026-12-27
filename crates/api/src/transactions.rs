@@ -437,7 +437,8 @@ pub(crate) async fn record_transaction(
                 (`unknown-transaction`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Another version is current (`version-not-current`, with the \
-                transaction in `current`); the transaction is void (`already-void`); or no \
+                transaction in `current`); the transaction is void (`already-void`, with \
+                who voided it and when in `voided`); or no \
                 household exists yet (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "A flow continued that the version replaced does not have, or that is \
@@ -470,7 +471,7 @@ pub(crate) async fn correct_transaction(
         Ok(corrected) => Json(Transaction::from(corrected)).into_response(),
         Err(error) => match error {
             CorrectTransactionError::UnknownTransaction => unknown_transaction(),
-            CorrectTransactionError::AlreadyVoid => transaction_void(),
+            CorrectTransactionError::AlreadyVoid { voided } => transaction_void(voided),
             CorrectTransactionError::VersionNotCurrent { current } => {
                 transaction_not_current(*current)
             }
@@ -508,7 +509,8 @@ pub(crate) async fn correct_transaction(
                 (`unknown-transaction`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Another version is current (`version-not-current`, with the \
-                transaction in `current`); the transaction is void (`already-void`); or no \
+                transaction in `current`); the transaction is void (`already-void`, with \
+                who voided it and when in `voided`); or no \
                 household exists yet (`first-setup-pending`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
@@ -536,7 +538,7 @@ pub(crate) async fn void_transaction(
     match state.app.void_transaction(acting, command).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(VoidTransactionError::UnknownTransaction) => unknown_transaction(),
-        Err(VoidTransactionError::AlreadyVoid) => transaction_void(),
+        Err(VoidTransactionError::AlreadyVoid { voided }) => transaction_void(voided),
         Err(VoidTransactionError::VersionNotCurrent { current }) => {
             transaction_not_current(*current)
         }
@@ -552,12 +554,8 @@ fn unknown_transaction() -> Response {
     )
 }
 
-fn transaction_void() -> Response {
-    problem::response(
-        StatusCode::CONFLICT,
-        ProblemType::AlreadyVoid,
-        "The transaction is void",
-    )
+fn transaction_void(voided: Version) -> Response {
+    problem::already_void("The transaction is void", voided)
 }
 
 fn transaction_not_current(current: RecordedTransaction) -> Response {

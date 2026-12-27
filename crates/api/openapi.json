@@ -555,7 +555,7 @@
             }
           },
           "409": {
-            "description": "Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`); or no household exists yet (`first-setup-pending`)",
+            "description": "Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -644,7 +644,7 @@
             }
           },
           "409": {
-            "description": "Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`); transactions on the account need it (`opening-balance-in-use`, naming them in `transactions`); or no household exists yet (`first-setup-pending`)",
+            "description": "Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`, with who voided it and when in `voided`); transactions on the account need it (`opening-balance-in-use`, naming them in `transactions`); or no household exists yet (`first-setup-pending`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -916,7 +916,7 @@
             }
           },
           "409": {
-            "description": "Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`); or no household exists yet (`first-setup-pending`)",
+            "description": "Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -998,7 +998,7 @@
             }
           },
           "409": {
-            "description": "Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`); or no household exists yet (`first-setup-pending`)",
+            "description": "Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1816,6 +1816,17 @@
           },
           "type": {
             "$ref": "#/components/schemas/ProblemType"
+          },
+          "voided": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FactVersion",
+                "description": "`already-void` only: the version that voided the fact, with who recorded it and\nwhen (ADR-0075, decision 10)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

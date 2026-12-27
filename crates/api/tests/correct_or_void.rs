@@ -18,8 +18,8 @@ use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
     AccountId, Continues, CorrectOpeningBalanceError, CorrectTransactionError, CorrectedMovement,
     CounterpartyKind, End, Endpoint, FlowId, MemberId, Money, Movement, PartyId, Place,
-    RecordTransactionError, TransactionId, ValidTime, VoidOpeningBalance, VoidOpeningBalanceError,
-    VoidTransaction, VoidTransactionError,
+    RecordTransactionError, TransactionId, ValidTime, Version, VoidOpeningBalance,
+    VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
 };
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -41,6 +41,32 @@ fn get(email: &str, path: &str) -> Request<Body> {
         .header(TOKEN_HEADER, token(email))
         .body(Body::empty())
         .unwrap()
+}
+
+/// The version Sam voided a fact with, and how an answer shows it (ADR-0075, decision 10).
+fn voided_by_sam() -> Version {
+    Version {
+        number: 2,
+        recorded_at: "2026-11-29T05:32:00Z".parse().unwrap(),
+        recorded_by: member_id(1)
+            .parse::<PartyId>()
+            .map(MemberId::from_party)
+            .unwrap(),
+    }
+}
+
+fn voided_by_sam_shown() -> Value {
+    json!({
+        "number": 2,
+        "recorded_at": "2026-11-29T05:32:00Z",
+        "recorded_by": member_id(1),
+    })
+}
+
+/// Only a void fact's problem says who voided it.
+fn assert_voided_shown(problem: &Value, problem_type: &str) {
+    let shown = (problem_type == problem::ALREADY_VOID).then(voided_by_sam_shown);
+    assert_eq!(problem.get("voided"), shown.as_ref());
 }
 
 /// The path of the first transaction's `command`, `correction` or `void`.
@@ -299,7 +325,9 @@ async fn a_correction_of_an_old_version_answers_with_the_current_one() {
 async fn a_correction_of_no_current_transaction_is_a_problem() {
     for (error, status, problem_type, title) in [
         (
-            CorrectTransactionError::AlreadyVoid,
+            CorrectTransactionError::AlreadyVoid {
+                voided: voided_by_sam(),
+            },
             StatusCode::CONFLICT,
             problem::ALREADY_VOID,
             "The transaction is void",
@@ -333,6 +361,7 @@ async fn a_correction_of_no_current_transaction_is_a_problem() {
             assert_eq!(reply.json()["title"], title, "{error:?}");
         }
         assert_eq!(reply.json().get("current"), None, "{error:?}");
+        assert_voided_shown(&reply.json(), problem_type);
     }
 }
 
@@ -591,7 +620,9 @@ async fn a_void_of_an_old_version_answers_with_the_current_one() {
 async fn a_void_of_no_current_transaction_is_a_problem() {
     for (error, status, problem_type) in [
         (
-            VoidTransactionError::AlreadyVoid,
+            VoidTransactionError::AlreadyVoid {
+                voided: voided_by_sam(),
+            },
             StatusCode::CONFLICT,
             problem::ALREADY_VOID,
         ),
@@ -618,6 +649,7 @@ async fn a_void_of_no_current_transaction_is_a_problem() {
             .await;
 
         reply.assert_problem(status, problem_type);
+        assert_voided_shown(&reply.json(), problem_type);
     }
 }
 
@@ -796,7 +828,9 @@ async fn the_other_rejections_of_an_opening_balances_correction_are_problems() {
             problem::UNKNOWN_OPENING_BALANCE,
         ),
         (
-            CorrectOpeningBalanceError::AlreadyVoid,
+            CorrectOpeningBalanceError::AlreadyVoid {
+                voided: voided_by_sam(),
+            },
             StatusCode::CONFLICT,
             problem::ALREADY_VOID,
         ),
@@ -839,6 +873,7 @@ async fn the_other_rejections_of_an_opening_balances_correction_are_problems() {
         if problem_type == problem::AFTER_TODAY {
             assert_eq!(reply.json()["today"], "2026-11-29");
         }
+        assert_voided_shown(&reply.json(), problem_type);
     }
 }
 
@@ -968,7 +1003,9 @@ async fn a_void_of_no_current_opening_balance_is_a_problem() {
             problem::UNKNOWN_OPENING_BALANCE,
         ),
         (
-            VoidOpeningBalanceError::AlreadyVoid,
+            VoidOpeningBalanceError::AlreadyVoid {
+                voided: voided_by_sam(),
+            },
             StatusCode::CONFLICT,
             problem::ALREADY_VOID,
         ),
@@ -991,6 +1028,7 @@ async fn a_void_of_no_current_opening_balance_is_a_problem() {
             .await;
 
         reply.assert_problem(status, problem_type);
+        assert_voided_shown(&reply.json(), problem_type);
     }
 }
 

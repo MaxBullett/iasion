@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
     CorrectOpeningBalance, CorrectOpeningBalanceError, OpeningBalanceId, RegisteredAccount,
-    VoidOpeningBalance, VoidOpeningBalanceError,
+    Version, VoidOpeningBalance, VoidOpeningBalanceError,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -54,7 +54,8 @@ pub(crate) struct OpeningBalanceCorrection {
             description = "No opening balance has this ID (`unknown-opening-balance`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Another version is current (`version-not-current`, with the account \
-                in `current`); the opening balance is void (`already-void`); or no household \
+                in `current`); the opening balance is void (`already-void`, with \
+                who voided it and when in `voided`); or no household \
                 exists yet (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Transactions on the account are before the first day \
@@ -99,7 +100,7 @@ pub(crate) async fn correct_opening_balance(
         Ok(account) => Json(Account::from(account)).into_response(),
         Err(error) => match error {
             CorrectOpeningBalanceError::UnknownOpeningBalance => unknown_opening_balance(),
-            CorrectOpeningBalanceError::AlreadyVoid => opening_balance_void(),
+            CorrectOpeningBalanceError::AlreadyVoid { voided } => opening_balance_void(voided),
             CorrectOpeningBalanceError::VersionNotCurrent { current } => not_current(*current),
             CorrectOpeningBalanceError::FactsBeforeFirstDay { transactions } => {
                 problem::about_transactions(
@@ -135,7 +136,8 @@ pub(crate) async fn correct_opening_balance(
             description = "No opening balance has this ID (`unknown-opening-balance`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Another version is current (`version-not-current`, with the account \
-                in `current`); the opening balance is void (`already-void`); transactions on \
+                in `current`); the opening balance is void (`already-void`, with \
+                who voided it and when in `voided`); transactions on \
                 the account need it (`opening-balance-in-use`, naming them in \
                 `transactions`); or no household exists yet (`first-setup-pending`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
@@ -164,7 +166,7 @@ pub(crate) async fn void_opening_balance(
     match state.app.void_opening_balance(acting, command).await {
         Ok(account) => Json(Account::from(account)).into_response(),
         Err(VoidOpeningBalanceError::UnknownOpeningBalance) => unknown_opening_balance(),
-        Err(VoidOpeningBalanceError::AlreadyVoid) => opening_balance_void(),
+        Err(VoidOpeningBalanceError::AlreadyVoid { voided }) => opening_balance_void(voided),
         Err(VoidOpeningBalanceError::VersionNotCurrent { current }) => not_current(*current),
         Err(VoidOpeningBalanceError::InUse { transactions }) => problem::about_transactions(
             StatusCode::CONFLICT,
@@ -184,12 +186,8 @@ fn unknown_opening_balance() -> Response {
     )
 }
 
-fn opening_balance_void() -> Response {
-    problem::response(
-        StatusCode::CONFLICT,
-        ProblemType::AlreadyVoid,
-        "The opening balance is void",
-    )
+fn opening_balance_void(voided: Version) -> Response {
+    problem::already_void("The opening balance is void", voided)
 }
 
 fn not_current(current: RegisteredAccount) -> Response {

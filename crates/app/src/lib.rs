@@ -388,8 +388,11 @@ pub struct Continues {
 pub enum CorrectTransactionError {
     /// No transaction has this ID, or it is an opening balance's (ADR-0015, decision 3).
     UnknownTransaction,
-    /// The transaction is void; no version follows (ADR-0010).
-    AlreadyVoid,
+    /// The transaction is void; no version follows (ADR-0010). `voided` says who voided it,
+    /// when.
+    AlreadyVoid {
+        voided: Version,
+    },
     /// The version named is not the current one, which is `current` (ADR-0031;
     /// ADR-0075, decision 9).
     VersionNotCurrent {
@@ -417,7 +420,9 @@ pub struct VoidTransaction {
 pub enum VoidTransactionError {
     /// No transaction has this ID, or it is an opening balance's (ADR-0015, decision 3).
     UnknownTransaction,
-    AlreadyVoid,
+    AlreadyVoid {
+        voided: Version,
+    },
     VersionNotCurrent {
         current: Box<RecordedTransaction>,
     },
@@ -436,7 +441,9 @@ pub struct CorrectOpeningBalance {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CorrectOpeningBalanceError {
     UnknownOpeningBalance,
-    AlreadyVoid,
+    AlreadyVoid {
+        voided: Version,
+    },
     /// The version named is not the current one, which `current` shows.
     VersionNotCurrent {
         current: Box<RegisteredAccount>,
@@ -464,7 +471,9 @@ pub struct VoidOpeningBalance {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoidOpeningBalanceError {
     UnknownOpeningBalance,
-    AlreadyVoid,
+    AlreadyVoid {
+        voided: Version,
+    },
     VersionNotCurrent {
         current: Box<RegisteredAccount>,
     },
@@ -1807,7 +1816,7 @@ fn stored_note(note: Option<&str>) -> Option<&str> {
 /// Why a correction or void of a transaction does not get as far as its content.
 enum Replaced {
     Unknown,
-    AlreadyVoid,
+    AlreadyVoid { voided: Version },
     NotCurrent(Box<RecordedTransaction>),
     Unavailable,
 }
@@ -1822,7 +1831,7 @@ impl From<Replaced> for CorrectTransactionError {
     fn from(error: Replaced) -> Self {
         match error {
             Replaced::Unknown => Self::UnknownTransaction,
-            Replaced::AlreadyVoid => Self::AlreadyVoid,
+            Replaced::AlreadyVoid { voided } => Self::AlreadyVoid { voided },
             Replaced::NotCurrent(current) => Self::VersionNotCurrent { current },
             Replaced::Unavailable => Self::Unavailable,
         }
@@ -1833,7 +1842,7 @@ impl From<Replaced> for VoidTransactionError {
     fn from(error: Replaced) -> Self {
         match error {
             Replaced::Unknown => Self::UnknownTransaction,
-            Replaced::AlreadyVoid => Self::AlreadyVoid,
+            Replaced::AlreadyVoid { voided } => Self::AlreadyVoid { voided },
             Replaced::NotCurrent(current) => Self::VersionNotCurrent { current },
             Replaced::Unavailable => Self::Unavailable,
         }
@@ -1867,13 +1876,15 @@ async fn replaced_transaction(
         .map_err(unavailable)?
         .ok_or(Replaced::Unknown)?;
     if latest.voids {
-        return Err(Replaced::AlreadyVoid);
+        return Err(Replaced::AlreadyVoid {
+            voided: latest.version,
+        });
     }
     let current = ledger::transaction(connection, id)
         .await
         .map_err(unavailable)?
         .ok_or(Replaced::Unavailable)?;
-    if latest.number != version {
+    if latest.version.number != version {
         let current = named_transaction(connection, current).await?;
         return Err(Replaced::NotCurrent(Box::new(current)));
     }
@@ -1900,7 +1911,7 @@ async fn registered_accounts_of(
 /// Why a correction or void of an opening balance does not get as far as its content.
 enum ReplacedOpening {
     Unknown,
-    AlreadyVoid,
+    AlreadyVoid { voided: Version },
     NotCurrent(Box<RegisteredAccount>),
     Unavailable,
 }
@@ -1915,7 +1926,7 @@ impl From<ReplacedOpening> for CorrectOpeningBalanceError {
     fn from(error: ReplacedOpening) -> Self {
         match error {
             ReplacedOpening::Unknown => Self::UnknownOpeningBalance,
-            ReplacedOpening::AlreadyVoid => Self::AlreadyVoid,
+            ReplacedOpening::AlreadyVoid { voided } => Self::AlreadyVoid { voided },
             ReplacedOpening::NotCurrent(current) => Self::VersionNotCurrent { current },
             ReplacedOpening::Unavailable => Self::Unavailable,
         }
@@ -1926,7 +1937,7 @@ impl From<ReplacedOpening> for VoidOpeningBalanceError {
     fn from(error: ReplacedOpening) -> Self {
         match error {
             ReplacedOpening::Unknown => Self::UnknownOpeningBalance,
-            ReplacedOpening::AlreadyVoid => Self::AlreadyVoid,
+            ReplacedOpening::AlreadyVoid { voided } => Self::AlreadyVoid { voided },
             ReplacedOpening::NotCurrent(current) => Self::VersionNotCurrent { current },
             ReplacedOpening::Unavailable => Self::Unavailable,
         }
@@ -1964,9 +1975,11 @@ async fn replaced_opening_balance(
         .map_err(unavailable)?
         .ok_or(ReplacedOpening::Unknown)?;
     if latest.voids {
-        return Err(ReplacedOpening::AlreadyVoid);
+        return Err(ReplacedOpening::AlreadyVoid {
+            voided: latest.version,
+        });
     }
-    if latest.number != version {
+    if latest.version.number != version {
         let current = registered_account(connection, account)
             .await
             .map_err(unavailable)?;

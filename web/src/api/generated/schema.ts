@@ -566,6 +566,7 @@ export interface components {
              */
             transactions?: components["schemas"]["DatedTransaction"][] | null;
             type: components["schemas"]["ProblemType"];
+            voided?: components["schemas"]["FactVersion"] | null;
         };
         /**
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
@@ -1174,7 +1175,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`); or no household exists yet (`first-setup-pending`) */
+            /** @description Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1246,7 +1247,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`); transactions on the account need it (`opening-balance-in-use`, naming them in `transactions`); or no household exists yet (`first-setup-pending`) */
+            /** @description Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`, with who voided it and when in `voided`); transactions on the account need it (`opening-balance-in-use`, naming them in `transactions`); or no household exists yet (`first-setup-pending`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1470,7 +1471,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`); or no household exists yet (`first-setup-pending`) */
+            /** @description Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1540,7 +1541,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`); or no household exists yet (`first-setup-pending`) */
+            /** @description Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`) */
             409: {
                 headers: {
                     [name: string]: unknown;

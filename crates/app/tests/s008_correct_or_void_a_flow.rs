@@ -28,7 +28,8 @@ use iasion_app::{
     Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
     RecordTransaction, RecordTransactionError, RecordedTransaction, RecordedTransactions,
     RegisterAccount, RegisterCounterparty, RegisteredAccount, StartingPoint, TransactionId,
-    ValidTime, VoidOpeningBalance, VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
+    ValidTime, Version, VoidOpeningBalance, VoidOpeningBalanceError, VoidTransaction,
+    VoidTransactionError,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -960,40 +961,49 @@ async fn a_void_transaction_affects_no_view(pool: PgPoolOptions, connect: PgConn
     );
 }
 
+/// `voided` is the version after `original`, recorded by `member` no earlier.
+fn assert_voided_by(voided: &Version, member: MemberId, original: &Version) {
+    assert_eq!(voided.number, original.number + 1);
+    assert_eq!(voided.recorded_by, member);
+    assert!(voided.recorded_at >= original.recorded_at);
+}
+
 /// Given a void transaction, when I correct or void it, then it is rejected (ADR-0010),
-/// also when the command names the version before the void.
+/// also when the command names the version before the void. The error says who voided it
+/// and when (ADR-0075, decision 10).
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn nothing_follows_a_void(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
     let original = recorded_groceries(&app, &household).await;
-    app.void_transaction(household.alex, void(&original))
+    app.void_transaction(household.sam, void(&original))
         .await
         .unwrap();
 
     for version in [1, 2] {
-        assert_eq!(
-            app.correct_transaction(
+        let corrected = app
+            .correct_transaction(
                 household.alex,
                 CorrectTransaction {
                     version,
                     ..corrected_amount(&household, &original, "45.20")
-                }
+                },
             )
-            .await,
-            Err(CorrectTransactionError::AlreadyVoid)
-        );
-        assert_eq!(
-            app.void_transaction(
+            .await;
+        let Err(CorrectTransactionError::AlreadyVoid { voided }) = corrected else {
+            panic!("{corrected:?}");
+        };
+        assert_voided_by(&voided, household.sam, &original.version);
+        let again = app
+            .void_transaction(
                 household.alex,
                 VoidTransaction {
                     transaction: original.id,
                     version,
-                }
+                },
             )
-            .await,
-            Err(VoidTransactionError::AlreadyVoid)
-        );
+            .await;
+        assert_eq!(again, Err(VoidTransactionError::AlreadyVoid { voided }));
     }
 }
 
@@ -1534,18 +1544,20 @@ async fn a_void_opening_balance_makes_room_for_a_new_one(
         .await
         .unwrap();
     assert_ne!(id, original.id);
-    assert_eq!(
-        app.void_opening_balance(household.alex, void_opening(&original))
-            .await,
-        Err(VoidOpeningBalanceError::AlreadyVoid)
-    );
+    let again = app
+        .void_opening_balance(household.sam, void_opening(&original))
+        .await;
+    let Err(VoidOpeningBalanceError::AlreadyVoid { voided }) = again else {
+        panic!("{again:?}");
+    };
+    assert_voided_by(&voided, household.alex, &original.version);
     assert_eq!(
         app.correct_opening_balance(
-            household.alex,
+            household.sam,
             corrected_start(&original, october(1), "40.00")
         )
         .await,
-        Err(CorrectOpeningBalanceError::AlreadyVoid)
+        Err(CorrectOpeningBalanceError::AlreadyVoid { voided })
     );
     assert_eq!(
         app.position(household.wallet, october(5)).await.unwrap(),
