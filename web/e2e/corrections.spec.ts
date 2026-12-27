@@ -60,7 +60,7 @@ function eur(amount: string) {
 function groceries(amount: string) {
   return {
     date: '2026-10-14',
-    movements: [
+    flows: [
       { from: { account: ids.joint }, to: { counterparty: ids.grocer }, amount: eur(amount) },
     ],
   }
@@ -77,11 +77,10 @@ async function correctElsewhere(
   amount: string,
 ) {
   const body = groceries(amount)
-  const [from, to] = transaction.flows
   const response = await command(request, `/api/transactions/${transaction.id}/correction`, {
     ...body,
     version: transaction.version.number,
-    movements: [{ ...body.movements[0]!, continues: { from: from!.id, to: to!.id } }],
+    flows: [{ ...body.flows[0]!, continues: transaction.flows[0]!.id }],
   })
   expect(response.status(), await response.text()).toBe(200)
 }
@@ -210,7 +209,7 @@ test('offers to correct and to void each row', async ({ page, request }) => {
 })
 
 /**
- * ADR-0075, consequences: a transaction recorded through the API with movements the form
+ * ADR-0075, consequences: a transaction recorded through the API with flows the form
  * has no fields for can be voided, but not corrected here.
  */
 test('offers no correction the form cannot hold', async ({ page, request }) => {
@@ -220,7 +219,7 @@ test('offers no correction the form cannot hold', async ({ page, request }) => {
     to: { counterparty: ids.bank },
     amount: eur('1.00'),
   }
-  await create(request, '/api/transactions', { ...body, movements: [...body.movements, other] })
+  await create(request, '/api/transactions', { ...body, flows: [...body.flows, other] })
   await page.goto('/')
 
   await expect(rows(page).getByRole('button', { name: /^Void/ })).toHaveCount(1)
@@ -280,9 +279,9 @@ test('keeps a corrected flow in its place', async ({ page, request }) => {
 /**
  * S-008: "Given a flow recorded on Alex's current account, when I correct its account …",
  * here from the joint account to the wallet; and "Given money in recorded by mistake for
- * money out, when I correct it to money out, then each flow keeps its ID".
+ * money out, when I correct it to money out, then the flow keeps its ID".
  */
-test('corrects the account and the direction, keeping the flows', async ({ page, request }) => {
+test('corrects the account and the direction, keeping the flow', async ({ page, request }) => {
   const before = await recordGroceries(request)
   await page.goto('/')
 
@@ -297,7 +296,7 @@ test('corrects the account and the direction, keeping the flows', async ({ page,
   await expect(rows(page).first()).toContainText('+54.20')
   const [after] = await recorded(request)
   expect(after!.version.number).toBe(2)
-  expect(after!.flows.map(({ id }) => id)).toEqual([before.flows[1]!.id, before.flows[0]!.id])
+  expect(after!.flows.map(({ id }) => id)).toEqual([before.flows[0]!.id])
 })
 
 /**

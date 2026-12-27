@@ -1,5 +1,5 @@
 // Correcting and voiding a flow against a mocked API (S-008, ADR-0075): the recorded
-// transaction as the form shows it, the correction as movements that say which flows they
+// transaction as the form shows it, the correction as flows that say which one they
 // continue, and the answers as what the dialogs show. The rules are the backend's.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { setupServer } from 'msw/node'
@@ -45,8 +45,8 @@ const acme = { counterparty: householdCounterparties[0]!.id }
 const merchants = { counterparty: householdCounterparties[1]!.id }
 const bank = { counterparty: exampleBank.id }
 
-type Side = NewTransaction['movements'][number]['from']
-const movement = (from: Side, to: Side, amount: string) => ({
+type Side = NewTransaction['flows'][number]['from']
+const flow = (from: Side, to: Side, amount: string) => ({
   from,
   to,
   amount: { amount, unit: 'EUR' as const },
@@ -54,16 +54,16 @@ const movement = (from: Side, to: Side, amount: string) => ({
 
 const salary = transactionAnswer({
   date: '2026-10-28',
-  movements: [movement(acme, joint, '3800.00')],
+  flows: [flow(acme, joint, '3800.00')],
   note: 'October salary, includes bonus',
 })
 const groceries = transactionAnswer({
   date: '2026-10-14',
-  movements: [movement(joint, merchants, '54.20')],
+  flows: [flow(joint, merchants, '54.20')],
 })
 const withdrawal = transactionAnswer({
   date: '2026-10-10',
-  movements: [movement(joint, wallet, '200.00'), movement(joint, bank, '2.00')],
+  flows: [flow(joint, wallet, '200.00'), flow(joint, bank, '2.00')],
 })
 
 /** The recorded transaction as the form shows it, with `changed` entered. */
@@ -194,35 +194,41 @@ describe('enteredFlow', () => {
   it('fills the date field with a period', () => {
     const october = transactionAnswer({
       interval: { first: '2026-10-01', last: '2026-10-31' },
-      movements: [movement(joint, merchants, '640.00')],
+      flows: [flow(joint, merchants, '640.00')],
     })
 
     expect(enteredFlow(october)?.entry.date).toBe('Thu 1 Oct – Sat 31 Oct 2026')
   })
 
   /**
-   * ADR-0075, consequences: the form holds one movement and money out's fee. A
+   * ADR-0075, consequences: the form holds one flow and money out's fee. A
    * transaction recorded through the API with others is not squeezed into it.
    */
-  it('holds no transaction with movements it has no fields for', () => {
+  it('holds no transaction with flows it has no fields for', () => {
     const three = transactionAnswer({
       date: '2026-10-10',
-      movements: [
-        movement(joint, wallet, '200.00'),
-        movement(joint, bank, '2.00'),
-        movement(joint, merchants, '5.00'),
+      flows: [
+        flow(joint, wallet, '200.00'),
+        flow(joint, bank, '2.00'),
+        flow(joint, merchants, '5.00'),
       ],
     })
     const secondFromAnotherAccount = transactionAnswer({
       date: '2026-10-10',
-      movements: [movement(joint, merchants, '200.00'), movement(wallet, bank, '2.00')],
+      flows: [flow(joint, merchants, '200.00'), flow(wallet, bank, '2.00')],
     })
     const feeOnMoneyIn = transactionAnswer({
       date: '2026-10-10',
-      movements: [movement(acme, joint, '200.00'), movement(joint, bank, '2.00')],
+      flows: [flow(acme, joint, '200.00'), flow(joint, bank, '2.00')],
     })
 
-    for (const transaction of [three, secondFromAnotherAccount, feeOnMoneyIn]) {
+    // Kept from before ADR-0013, decision 6.
+    const betweenOutsiders = transactionAnswer({
+      date: '2026-10-10',
+      flows: [flow(acme, bank, '5.00')],
+    })
+
+    for (const transaction of [three, secondFromAnotherAccount, feeOnMoneyIn, betweenOutsiders]) {
       expect(enteredFlow(transaction)).toBeNull()
     }
   })
@@ -231,10 +237,10 @@ describe('enteredFlow', () => {
 describe('correctFlow', () => {
   /**
    * S-008: "Given a recorded flow of EUR 54.20, when I correct the amount to EUR 45.20".
-   * Decision 15: the whole transaction, the version it replaces, and the flows the
-   * movement continues.
+   * Decision 15: the whole transaction, the version it replaces, and the flow it
+   * continues.
    */
-  it('sends the whole transaction, naming the version and the flows it continues', async () => {
+  it('sends the whole transaction, naming the version and the flow it continues', async () => {
     const { kind, entry } = entered(groceries, { amount: '45.20' })
 
     expect(await sentFor(groceries, kind, entry)).toEqual({
@@ -242,10 +248,10 @@ describe('correctFlow', () => {
       body: {
         version: 1,
         date: '2026-10-14',
-        movements: [
+        flows: [
           {
-            ...movement(joint, merchants, '45.20'),
-            continues: { from: groceries.flows[0]!.id, to: groceries.flows[1]!.id },
+            ...flow(joint, merchants, '45.20'),
+            continues: groceries.flows[0]!.id,
           },
         ],
         note: null,
@@ -255,34 +261,34 @@ describe('correctFlow', () => {
 
   /**
    * S-008: "Given money in recorded by mistake for money out, when I correct it to money
-   * out, then each flow keeps its ID": the account's flow is now the one it leaves.
+   * out, then the flow keeps its ID" and its sides are swapped.
    */
-  it('keeps each flow on its side when the direction changes', async () => {
+  it('keeps the flow when the direction changes', async () => {
     const { entry } = entered(salary)
     const { body } = await sentFor(salary, 'money_out', entry)
 
-    expect(body.movements).toEqual([
+    expect(body.flows).toEqual([
       {
-        ...movement(joint, acme, '3800.00'),
-        continues: { from: salary.flows[1]!.id, to: salary.flows[0]!.id },
+        ...flow(joint, acme, '3800.00'),
+        continues: salary.flows[0]!.id,
       },
     ])
   })
 
-  /** S-008: "when I correct the fee's amount, then its flows keep their IDs". */
+  /** S-008: "when I correct the fee's amount, then its flow keeps its ID". */
   it('continues the fee with the fee', async () => {
     const { kind, entry } = entered(withdrawal, { fee: '3.00' })
     const { body } = await sentFor(withdrawal, kind, entry)
 
-    expect(body.movements[1]).toEqual({
-      ...movement(joint, bank, '3.00'),
-      continues: { from: withdrawal.flows[2]!.id, to: withdrawal.flows[3]!.id },
+    expect(body.flows[1]).toEqual({
+      ...flow(joint, bank, '3.00'),
+      continues: withdrawal.flows[1]!.id,
     })
   })
 
   /**
-   * S-008: "when I remove the fee, then its flows are not in the new version; when I add
-   * a fee again, then its flows have new IDs".
+   * S-008: "when I remove the fee, then its flow is not in the new version; when I add
+   * a fee again, then its flow has a new ID".
    */
   it('leaves out a fee removed and continues nothing for one added', async () => {
     const removed = entered(withdrawal, { fee: '', chargedBy: null })
@@ -291,10 +297,10 @@ describe('correctFlow', () => {
     const without = await sentFor(withdrawal, removed.kind, removed.entry)
     const withFee = await sentFor(groceries, added.kind, added.entry)
 
-    expect(without.body.movements).toHaveLength(1)
-    expect(withFee.body.movements).toHaveLength(2)
-    expect(withFee.body.movements[0]!.continues).toBeTruthy()
-    expect(withFee.body.movements[1]!.continues ?? null).toBeNull()
+    expect(without.body.flows).toHaveLength(1)
+    expect(withFee.body.flows).toHaveLength(2)
+    expect(withFee.body.flows[0]!.continues).toBe(groceries.flows[0]!.id)
+    expect(withFee.body.flows[1]!.continues ?? null).toBeNull()
   })
 
   it('answers with the new version', async () => {
@@ -353,7 +359,7 @@ describe('correctFlow', () => {
         type: '/problems/zero-amount',
         title: 'The amount is zero',
         status: 422,
-        pointer: '/movements/0/amount',
+        pointer: '/flows/0/amount',
       }),
     )
 

@@ -1,5 +1,5 @@
 // Recording a flow against a mocked API (S-005 to S-007, ADR-0059, ADR-0060, ADR-0072).
-// The rules are the backend's; this only turns the form into movements, the answers into
+// The rules are the backend's; this only turns the form into flows, the answers into
 // what the form shows at its fields, and the recorded transaction into the status line.
 // The form resets to its defaults after a save: today, the account used last, the
 // rest empty (ADR-0059). The account used last is remembered in the browser, per
@@ -204,7 +204,7 @@ type When = { date: string } | { interval: { first: string; last: string } }
 function moneyIn(counterparty: string, amount: string, when: When) {
   return {
     ...when,
-    movements: [
+    flows: [
       {
         from: { counterparty },
         to: { account: joint },
@@ -224,7 +224,7 @@ function moneyOut(
 ) {
   return {
     ...when,
-    movements: [
+    flows: [
       { from: { account: joint }, to, amount: { amount, unit: 'EUR' as const } },
       ...(fee
         ? [
@@ -330,15 +330,15 @@ describe('Charged by', () => {
 describe('recordMoneyIn', () => {
   /**
    * S-005: "when I record income of EUR 3,800.00 from ACME GmbH into the account at
-   * 2026-10-28" (ADR-0072, decision 1: one movement from the counterparty into the
+   * 2026-10-28" (ADR-0013: one flow from the counterparty to the
    * account, the amount without a sign as a decimal string, the date as YYYY-MM-DD, the
    * note as typed).
    */
-  it('sends money in as one movement from the counterparty into the account', async () => {
+  it('sends money in as one flow from the counterparty to the account', async () => {
     expect(await sentFor(salary)).toEqual([
       {
         date: '2026-10-28',
-        movements: [
+        flows: [
           {
             from: { counterparty: acme },
             to: { account: joint },
@@ -353,9 +353,9 @@ describe('recordMoneyIn', () => {
   /** ADR-0072, decision 9: money in has no fee; one typed before switching is not sent. */
   it('sends no fee with money in', async () => {
     const [sent] = (await sentFor({ ...salary, fee: '2.00', chargedBy: exampleBank.id })) as {
-      movements: unknown[]
+      flows: unknown[]
     }[]
-    expect(sent!.movements).toHaveLength(1)
+    expect(sent!.flows).toHaveLength(1)
   })
   /** S-005: "A note is optional." An empty note is sent as none; trimming is the API's. */
   it('sends no note when none was typed, and a typed one as typed', async () => {
@@ -382,8 +382,8 @@ describe('recordMoneyIn', () => {
     const amount = async (typed: string) =>
       (
         (await sentFor({ ...salary, amount: typed }))[0] as
-          { movements: { amount: unknown }[] } | undefined
-      )?.movements[0]?.amount
+          { flows: { amount: unknown }[] } | undefined
+      )?.flows[0]?.amount
     expect(await amount('3800')).toEqual({ amount: '3800', unit: 'EUR' })
     expect(await amount(' 3,800.00 ')).toEqual({ amount: '3800.00', unit: 'EUR' })
     expect(await amount('1,234,567.89')).toEqual({ amount: '1234567.89', unit: 'EUR' })
@@ -461,7 +461,7 @@ describe('recordMoneyIn', () => {
       kind: 'recorded',
       transaction: moneyInAnswer({
         date: '2026-10-28',
-        movements: [
+        flows: [
           {
             from: { counterparty: acme },
             to: { account: joint },
@@ -511,8 +511,7 @@ describe('recordMoneyIn', () => {
 
   /**
    * S-005: "Given an account without an opening balance … rejected" (ADR-0015). Said at
-   * the field the problem points at: money in's account is its movement's `to`
-   * (ADR-0072, decision 7).
+   * the field the problem points at: money in's account is its flow's `to`.
    */
   it('says at the account that it has no starting point', async () => {
     refusing({
@@ -520,7 +519,7 @@ describe('recordMoneyIn', () => {
       title: 'The account has no opening balance',
       status: 422,
       accounts: [wallet],
-      pointer: '/movements/0/to',
+      pointer: '/flows/0/to',
     })
 
     expect(await recordMoneyIn(client, { ...salary, account: wallet }, today)).toEqual({
@@ -536,7 +535,7 @@ describe('recordMoneyIn', () => {
       type: '/problems/zero-amount',
       title: 'The amount is zero',
       status: 422,
-      pointer: '/movements/0/amount',
+      pointer: '/flows/0/amount',
     })
 
     expect(await recordMoneyIn(client, { ...salary, amount: '0.00' }, today)).toEqual({
@@ -551,7 +550,7 @@ describe('recordMoneyIn', () => {
       type: '/problems/not-whole-minor-units',
       title: 'The amount is not in whole cents',
       status: 422,
-      pointer: '/movements/0/amount',
+      pointer: '/flows/0/amount',
     })
     expect(await recordMoneyIn(client, { ...salary, amount: '0.001' }, today)).toEqual({
       kind: 'invalid',
@@ -563,7 +562,7 @@ describe('recordMoneyIn', () => {
       type: '/problems/amount-out-of-range',
       title: 'The amount is too large',
       status: 422,
-      pointer: '/movements/0/amount',
+      pointer: '/flows/0/amount',
     })
     expect(await recordMoneyIn(client, salary, today)).toEqual({
       kind: 'invalid',
@@ -572,14 +571,14 @@ describe('recordMoneyIn', () => {
     })
   })
 
-  /** ADR-0072, decision 2: a member or a system party is not a counterparty. */
+  /** A member or a system party is not a counterparty. */
   it('says at From that a member is not a counterparty', async () => {
     refusing({
       type: '/problems/not-a-counterparty',
       title: 'The party is not a counterparty',
       status: 422,
       parties: [householdMembers[1]!.id],
-      pointer: '/movements/0/from',
+      pointer: '/flows/0/from',
     })
 
     expect(await recordMoneyIn(client, salary, today)).toEqual({
@@ -596,7 +595,7 @@ describe('recordMoneyIn', () => {
       title: 'No account has this ID',
       status: 422,
       accounts: [joint],
-      pointer: '/movements/0/to',
+      pointer: '/flows/0/to',
     })
 
     expect(await recordMoneyIn(client, salary, today)).toEqual({
@@ -660,9 +659,9 @@ async function sentForFlow(kind: FlowKind, entry: FlowEntry) {
 describe('recordFlow', () => {
   /**
    * S-006: "when I record spending of EUR 54.20 at Corner Grocer at 2026-10-14"
-   * (ADR-0072, decision 9: one movement from the account to To).
+   * (ADR-0072, decision 9: one flow from the account to To).
    */
-  it('sends money out as one movement from the account to To', async () => {
+  it('sends money out as one flow from the account to To', async () => {
     const entry = { ...aMonthOfGroceries, date: '14.10', amount: '54.20' }
     expect(await sentForFlow('money_out', entry)).toEqual([
       moneyOut({ counterparty: merchants }, '54.20', { date: '2026-10-14' }),
@@ -841,10 +840,10 @@ const withdrawal: FlowEntry = {
 describe('recordFlow, to an account and with a fee', () => {
   /**
    * S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it" (ADR-0072,
-   * decisions 9 and 10): the movement to the wallet, then the fee's from the same
+   * decisions 9 and 10): the flow to the wallet, then the fee from the same
    * account to who charged it.
    */
-  it('sends the fee as a second movement from the same account', async () => {
+  it('sends the fee as a second flow from the same account', async () => {
     expect(await sentForFlow('money_out', withdrawal)).toEqual([
       moneyOut(
         { account: wallet },
@@ -887,12 +886,12 @@ describe('recordFlow, to an account and with a fee', () => {
   /** The fee is read as the amount is. */
   it('reads the fee as an amount', async () => {
     const [sent] = (await sentForFlow('money_out', { ...withdrawal, fee: ' 1,000.50 ' })) as {
-      movements: { amount: unknown }[]
+      flows: { amount: unknown }[]
     }[]
-    expect(sent!.movements[1]!.amount).toEqual({ amount: '1000.50', unit: 'EUR' })
+    expect(sent!.flows[1]!.amount).toEqual({ amount: '1000.50', unit: 'EUR' })
   })
 
-  /** S-007: an aggregate withdrawal, with a fee, over October (ADR-0072, decision 1). */
+  /** S-007: an aggregate withdrawal, with a fee, over October (ADR-0013, decision 2). */
   it('sends an aggregate withdrawal and its fee over the interval', async () => {
     expect(
       await sentForFlow('money_out', { ...withdrawal, date: 'oct', amount: '400.00', fee: '6.00' }),
@@ -923,13 +922,13 @@ describe('recordFlow, to an account and with a fee', () => {
     }
   })
 
-  /** S-007: "when I record a transfer from it to itself, then it is rejected" (ADR-0072, decision 4). */
+  /** S-007: "when I record a transfer from it to itself, then it is rejected" (ADR-0013, decision 1). */
   it('says at To that it is the account it leaves', async () => {
     refusing({
       type: '/problems/same-account',
-      title: 'The movement goes to where it comes from',
+      title: 'The flow goes to where it comes from',
       status: 422,
-      pointer: '/movements/0/to',
+      pointer: '/flows/0/to',
     })
 
     expect(
@@ -943,14 +942,14 @@ describe('recordFlow, to an account and with a fee', () => {
 
   /**
    * S-007: "Given a transfer into a household account without an opening balance …
-   * rejected" (ADR-0015). Said at the field the problem points at (ADR-0072,
-   * decision 7): To for the movement's `to`, the account for either movement's `from`.
+   * rejected" (ADR-0015). Said at the field the problem points at: To for
+   * the first flow's `to`, the account for either flow's `from`.
    */
   it('says at the field the problem points at that the account has no starting point', async () => {
     for (const [pointer, account, field] of [
-      ['/movements/0/to', wallet, 'other'],
-      ['/movements/0/from', joint, 'account'],
-      ['/movements/1/from', joint, 'account'],
+      ['/flows/0/to', wallet, 'other'],
+      ['/flows/0/from', joint, 'account'],
+      ['/flows/1/from', joint, 'account'],
     ] as const) {
       refusing({
         type: '/problems/not-tracked',
@@ -968,14 +967,14 @@ describe('recordFlow, to an account and with a fee', () => {
     }
   })
 
-  /** ADR-0072, decision 6: a date before either account's first day is said at the date. */
+  /** A date before either account's first day is said at the date. */
   it('says at the date which day tracking starts for the account named', async () => {
     refusing({
       type: '/problems/before-opening-balance',
       title: 'The date is not after the account’s opening balance',
       status: 422,
       accounts: [wallet],
-      pointer: '/movements/0/to',
+      pointer: '/flows/0/to',
       opening_balance_date: '2026-10-14',
       first_day: '2026-10-15',
     })
@@ -987,7 +986,7 @@ describe('recordFlow, to an account and with a fee', () => {
     })
   })
 
-  /** ADR-0072, decision 7: a problem pointing at the fee's amount is said at Fee. */
+  /** A problem pointing at the fee's amount is said at Fee. */
   it('says at the fee what is wrong with it', async () => {
     const cases: [Problem['type'], string, string][] = [
       ['/problems/zero-amount', 'The amount is zero', 'Enter a fee more than zero.'],
@@ -999,7 +998,7 @@ describe('recordFlow, to an account and with a fee', () => {
       ['/problems/amount-out-of-range', 'The amount is too large', 'The fee is too large.'],
     ]
     for (const [type, title, message] of cases) {
-      refusing({ type, title, status: 422, pointer: '/movements/1/amount' })
+      refusing({ type, title, status: 422, pointer: '/flows/1/amount' })
 
       expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
         kind: 'invalid',
@@ -1009,13 +1008,13 @@ describe('recordFlow, to an account and with a fee', () => {
     }
   })
 
-  /** A problem pointing at the first movement's amount is said at the amount. */
+  /** A problem pointing at the first flow's amount is said at the amount. */
   it('says at the amount what is wrong with it', async () => {
     refusing({
       type: '/problems/zero-amount',
       title: 'The amount is zero',
       status: 422,
-      pointer: '/movements/0/amount',
+      pointer: '/flows/0/amount',
     })
 
     expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
@@ -1025,14 +1024,14 @@ describe('recordFlow, to an account and with a fee', () => {
     })
   })
 
-  /** ADR-0072, decision 2: who charged the fee is a counterparty, not a member. */
+  /** Who charged the fee is a counterparty, not a member. */
   it('says at Charged by that a member is not a counterparty', async () => {
     refusing({
       type: '/problems/not-a-counterparty',
       title: 'The party is not a counterparty',
       status: 422,
       parties: [householdMembers[1]!.id],
-      pointer: '/movements/1/to',
+      pointer: '/flows/1/to',
     })
 
     expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({

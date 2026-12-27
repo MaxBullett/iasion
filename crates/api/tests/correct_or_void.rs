@@ -16,8 +16,8 @@ use http::{Method, Request, StatusCode, header};
 use iasion_api::access::TOKEN_HEADER;
 use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
-    AccountId, Continues, CorrectOpeningBalanceError, CorrectTransactionError, CorrectedMovement,
-    CounterpartyKind, End, Endpoint, FlowId, MemberId, Money, Movement, PartyId, Place,
+    AccountId, CorrectOpeningBalanceError, CorrectTransactionError, CorrectedFlow,
+    CounterpartyKind, End, Endpoint, EnteredFlow, FlowId, MemberId, Money, PartyId, Place,
     RecordTransactionError, TransactionId, ValidTime, Version, VoidOpeningBalance,
     VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
 };
@@ -118,7 +118,7 @@ fn household() -> (FakeApp, AccountId, PartyId) {
 fn groceries() -> Value {
     json!({
         "date": "2026-10-14",
-        "movements": [{
+        "flows": [{
             "from": { "account": account_id(0) },
             "to": { "counterparty": counterparty_id(1) },
             "amount": money("54.20"),
@@ -137,17 +137,17 @@ async fn with_groceries() -> (TestApi, AccountId, PartyId) {
     (api, joint, grocer)
 }
 
-/// The correction of the groceries to EUR 45.20, its movement continuing both flows, as
+/// The correction of the groceries to EUR 45.20, its flow continuing the one replaced, as
 /// the form sends it (ADR-0075, decision 15).
 fn correction() -> Value {
     json!({
         "version": 1,
         "date": "2026-10-14",
-        "movements": [{
+        "flows": [{
             "from": { "account": account_id(0) },
             "to": { "counterparty": counterparty_id(1) },
             "amount": money("45.20"),
-            "continues": { "from": flow_id(0, 0), "to": flow_id(0, 1) },
+            "continues": flow_id(0, 0),
         }],
         "note": "Groceries for the weekend",
     })
@@ -167,16 +167,12 @@ fn groceries_shown(number: u32, recorded_by: &str, amount: &str, note: Value) ->
         "flows": [
             {
                 "id": flow_id(0, 0),
-                "account": {
+                "from": {
                     "kind": "registered",
                     "id": account_id(0),
                     "name": "Joint current account",
                 },
-                "amount": money(&format!("-{amount}")),
-            },
-            {
-                "id": flow_id(0, 1),
-                "account": {
+                "to": {
                     "kind": "implicit",
                     "id": implicit_account_id(1),
                     "party": { "id": counterparty_id(1), "name": "Corner Grocer" },
@@ -223,26 +219,23 @@ async fn corrects_a_transaction_as_the_signed_in_member() {
     assert_eq!(command.valid_time, ValidTime::Date(date(2026, 10, 14)));
     assert_eq!(command.note.as_deref(), Some("Groceries for the weekend"));
     assert_eq!(
-        command.movements,
-        vec![CorrectedMovement {
-            movement: Movement {
+        command.flows,
+        vec![CorrectedFlow {
+            flow: EnteredFlow {
                 from: Endpoint::Account(joint),
                 to: Endpoint::Counterparty(grocer),
                 amount: "45.20".parse().unwrap(),
             },
-            continues: Some(Continues {
-                from: flow(0, 0),
-                to: flow(0, 1),
-            }),
+            continues: Some(flow(0, 0)),
         }]
     );
 }
 
-/// Decision 12: a movement without `continues`, or with `null`, is new, here a fee added
+/// ADR-0016: a flow without `continues`, or with `null`, is new, here a fee added
 /// by the correction. Decision 15: an interval is taken as when recording, and a note
 /// left out is none.
 #[tokio::test]
-async fn a_movement_without_continues_is_new() {
+async fn a_flow_without_continues_is_new() {
     for continues in [None, Some(Value::Null)] {
         let (api, _, _) = with_groceries().await;
         let mut body = correction();
@@ -257,7 +250,7 @@ async fn a_movement_without_continues_is_new() {
         if let Some(continues) = continues {
             fee["continues"] = continues;
         }
-        body["movements"].as_array_mut().unwrap().push(fee);
+        body["flows"].as_array_mut().unwrap().push(fee);
 
         let reply = api
             .send(post(SETUP_EMAIL, &transaction_path("correction"), body))
@@ -273,8 +266,8 @@ async fn a_movement_without_continues_is_new() {
                 last: date(2026, 10, 31),
             }
         );
-        assert!(command.movements[0].continues.is_some());
-        assert_eq!(command.movements[1].continues, None);
+        assert_eq!(command.flows[0].continues, Some(flow(0, 0)));
+        assert_eq!(command.flows[1].continues, None);
     }
 }
 
@@ -365,19 +358,16 @@ async fn a_correction_of_no_current_transaction_is_a_problem() {
     }
 }
 
-/// Decision 12: a flow the replaced version does not have, or one continued twice, is
+/// ADR-0016: a flow the replaced version does not have, or one continued twice, is
 /// rejected, pointing at where the request names it.
 #[tokio::test]
 async fn an_unknown_flow_points_at_where_it_is_named() {
-    for (movement, end, pointer) in [
-        (0, End::From, "/movements/0/continues/from"),
-        (1, End::To, "/movements/1/continues/to"),
-    ] {
+    for (n, pointer) in [(0, "/flows/0/continues"), (1, "/flows/1/continues")] {
         let (api, _, _) = with_groceries().await;
         api.app
             .fail_correct_transaction(CorrectTransactionError::UnknownFlow {
-                at: Place { movement, end },
-                flow: flow(7, 0),
+                flow: n,
+                continues: flow(7, 0),
             });
 
         let reply = api
@@ -404,7 +394,7 @@ async fn an_unknown_flow_points_at_where_it_is_named() {
 async fn the_rejections_of_recording_are_the_same_problems() {
     let joint: AccountId = account_id(0).parse().unwrap();
     let from = Place {
-        movement: 0,
+        flow: 0,
         end: End::From,
     };
     for (rejected, problem_type, named) in [
@@ -417,7 +407,7 @@ async fn the_rejections_of_recording_are_the_same_problems() {
             problem::BEFORE_OPENING_BALANCE,
             json!({
                 "accounts": [account_id(0)],
-                "pointer": "/movements/0/from",
+                "pointer": "/flows/0/from",
                 "opening_balance_date": "2026-10-14",
                 "first_day": "2026-10-15",
             }),
@@ -428,7 +418,7 @@ async fn the_rejections_of_recording_are_the_same_problems() {
                 account: joint,
             },
             problem::NOT_TRACKED,
-            json!({ "accounts": [account_id(0)], "pointer": "/movements/0/from" }),
+            json!({ "accounts": [account_id(0)], "pointer": "/flows/0/from" }),
         ),
         (
             RecordTransactionError::AfterToday {
@@ -438,9 +428,9 @@ async fn the_rejections_of_recording_are_the_same_problems() {
             json!({ "today": "2026-11-29" }),
         ),
         (
-            RecordTransactionError::ZeroAmount { movement: 0 },
+            RecordTransactionError::ZeroAmount { flow: 0 },
             problem::ZERO_AMOUNT,
-            json!({ "pointer": "/movements/0/amount" }),
+            json!({ "pointer": "/flows/0/amount" }),
         ),
     ] {
         let (api, _, _) = with_groceries().await;
@@ -463,8 +453,8 @@ async fn the_rejections_of_recording_are_the_same_problems() {
 }
 
 /// Decision 17: the shape of the request comes first. A correction without a version, or
-/// with one that is no whole number from 0, or whose `continues` does not name both flows
-/// by their IDs, is malformed, as is what recording refuses to read.
+/// with one that is no whole number from 0, or whose `continues` is not a flow's ID, is
+/// malformed, as is what recording refuses to read.
 #[tokio::test]
 async fn a_malformed_correction_is_rejected() {
     let (api, _, _) = with_groceries().await;
@@ -475,13 +465,13 @@ async fn a_malformed_correction_is_rejected() {
     };
     let continuing = |continues: Value| {
         let mut body = correction();
-        body["movements"][0]["continues"] = continues;
+        body["flows"][0]["continues"] = continues;
         body
     };
     let mut without_version = correction();
     without_version.as_object_mut().unwrap().remove("version");
     let mut signed = correction();
-    signed["movements"][0]["amount"] = money("-45.20");
+    signed["flows"][0]["amount"] = money("-45.20");
 
     for body in [
         json!({}),
@@ -491,15 +481,16 @@ async fn a_malformed_correction_is_rejected() {
         with("version", json!(-1)),
         with("version", json!(1.5)),
         with("version", json!(4_294_967_296_u64)),
-        with("movements", json!([])),
+        with("flows", json!([])),
         with("date", json!("14.10.2026")),
         with(
             "interval",
             json!({ "first": "2026-10-01", "last": "2026-10-31" }),
         ),
-        continuing(json!({ "from": flow_id(0, 0) })),
-        continuing(json!({ "to": flow_id(0, 1) })),
-        continuing(json!({ "from": "first", "to": flow_id(0, 1) })),
+        continuing(json!("first")),
+        continuing(json!(0)),
+        // The shape before ADR-0013.
+        continuing(json!({ "from": flow_id(0, 0), "to": flow_id(0, 1) })),
         signed,
     ] {
         let reply = api
@@ -520,13 +511,13 @@ async fn a_malformed_correction_is_rejected() {
     assert!(api.app.corrected_transactions().is_empty());
 }
 
-/// ADR-0072, decision 7: an amount too large to read is out of range, pointing at it, as
+/// An amount too large to read is out of range, pointing at it, as
 /// when recording.
 #[tokio::test]
 async fn a_corrected_amount_too_large_to_read_is_out_of_range() {
     let (api, _, _) = with_groceries().await;
     let mut body = correction();
-    body["movements"][0]["amount"] = money("100000000000000000000000000000000");
+    body["flows"][0]["amount"] = money("100000000000000000000000000000000");
 
     let reply = api
         .send(post(SETUP_EMAIL, &transaction_path("correction"), body))
@@ -536,7 +527,7 @@ async fn a_corrected_amount_too_large_to_read_is_out_of_range() {
         StatusCode::UNPROCESSABLE_ENTITY,
         problem::AMOUNT_OUT_OF_RANGE,
     );
-    assert_eq!(reply.json()["pointer"], "/movements/0/amount");
+    assert_eq!(reply.json()["pointer"], "/flows/0/amount");
     assert!(api.app.corrected_transactions().is_empty());
 }
 
