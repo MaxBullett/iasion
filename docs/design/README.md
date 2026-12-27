@@ -227,4 +227,4 @@ Each style is a group of tokens: `--<style>-size`, `--<style>-line`,
   new (ADR-0074).
 - No motion for its own sake: no bouncing, no confetti, no animated counters.
 - Under `prefers-reduced-motion: reduce`, nothing moves; skeletons stop pulsing. The
-  reset layer enforces it.
+  reset layer enforces it. What declares no transition starts none there either.

@@ -4,7 +4,8 @@
 // stopped. Each row shows which way the money went by an icon and a signed amount,
 // never by colour. Three rows at first; "Show more" fetches the next ten. While the list loads,
 // its heading and three skeleton rows stand in, and three while more load; when it
-// cannot be read, an error box with "Try again". Not shown while empty. A row a save
+// cannot be read, an error box with "Try again". Not shown while empty, but the room of the
+// skeleton stays, so that a page scrolled to the form does not jump. A row a save
 // adds flashes once: its `surface-3` fill fades out over about 1.5 seconds, or under
 // reduced motion holds for two and goes without fading. Each save is said once to
 // screen readers by a visually hidden status region; the list is not live. A row ends in
@@ -44,9 +45,15 @@ const props = defineProps<{
 defineEmits<{ more: []; retry: [] }>()
 
 const headingId = computed(() => `${props.id}-heading`)
-const shown = computed(() => props.state === 'loading' || props.entries.length > 0)
+const shown = computed(
+  () => props.state === 'loading' || (props.state === 'listed' && props.entries.length > 0),
+)
 /** Skeleton rows: three while the list loads or more of it does. */
 const skeletons = computed(() => (props.state === 'loading' || props.more === 'loading' ? 3 : 0))
+/** Unseen rows that keep the skeleton's room once fewer than three have been read. */
+const spares = computed(() =>
+  skeletons.value > 0 ? 0 : Math.max(0, 3 - (shown.value ? props.entries.length : 0)),
+)
 
 /** The added row while it is marked: about two seconds after it arrives. */
 const marked = ref<string | null>(null)
@@ -73,7 +80,7 @@ watch(
       <UiButton @click="$emit('retry')">Try again</UiButton>
     </template>
   </UiErrorBox>
-  <section v-else-if="shown" class="recent" :aria-labelledby="headingId">
+  <section v-if="shown" class="recent" :aria-labelledby="headingId">
     <h3 :id="headingId" class="heading">{{ heading }}</h3>
     <ul class="list" :aria-labelledby="headingId" :aria-busy="skeletons > 0 ? 'true' : undefined">
       <li
@@ -130,6 +137,20 @@ watch(
       </template>
     </UiErrorBox>
   </section>
+  <div v-if="spares > 0" class="recent spare" aria-hidden="true">
+    <span v-if="!shown" class="heading">&nbsp;</span>
+    <div class="list">
+      <div v-for="n in spares" :key="n" class="row">
+        <span class="bar direction-bar" />
+        <span class="what">
+          <span class="bar title-bar" />
+          <span class="bar detail-bar" />
+        </span>
+        <span class="bar amount-bar" />
+        <span class="actions" />
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
@@ -289,6 +310,11 @@ watch(
   .skeleton {
     animation: none;
   }
+}
+
+/* The skeleton's room, kept but not seen. */
+.spare {
+  visibility: hidden;
 }
 
 .bar {

@@ -682,6 +682,49 @@ async function newestRow(page: Page) {
 
 const noFill = 'rgba(0, 0, 0, 0)'
 
+/**
+ * ADR-0074, decision 2: the list keeps the room of its skeleton, so a page scrolled down
+ * to the form does not jump when fewer rows arrive than the skeleton had, or none.
+ */
+for (const entries of [0, 1]) {
+  test(`leaves the form where it is when the list arrives with ${entries} rows`, async ({
+    page,
+    request,
+  }) => {
+    await trackJoint(request)
+    for (let n = 0; n < entries; n++) await recordThroughApi(request, '54.20')
+    const release = await holdListing(page, () => true)
+    await page.goto('/')
+    await expect(skeletons(page)).toHaveCount(3)
+    await expect(page.getByRole('list', { name: 'Members', exact: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Counterparties', exact: true })).toBeVisible()
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+    const top = () => moneyIn(page).evaluate((radio) => radio.getBoundingClientRect().top)
+    const before = await top()
+
+    release()
+    await expect(skeletons(page)).toHaveCount(0)
+
+    expect(await top()).toBeCloseTo(before, 0)
+  })
+}
+
+/** docs/design/README.md, Motion: what declares no transition has none, not a short one. */
+test('starts no transition of its own under reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const member = page.getByRole('list', { name: 'Members', exact: true }).getByRole('listitem')
+
+  const animations = await member.first().evaluate((element) => {
+    // Read once, so that the change below is one from a style the browser has settled.
+    void getComputedStyle(element).backgroundColor
+    element.style.background = 'rgb(1, 2, 3)'
+    return element.getAnimations().length
+  })
+
+  expect(animations).toBe(0)
+})
+
 /** Decision 3: rows read with the page are not new; none of them flashes. */
 test('flashes no row read with the page', async ({ page, request }) => {
   await trackJoint(request)
