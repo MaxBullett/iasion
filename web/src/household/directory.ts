@@ -1,10 +1,12 @@
 // The household's members and counterparties as the sections share them: a party
 // added in one section, or from a picker of another (S-003), shows in all of them at
-// once. Each list loads once, when the first section that shows it asks for it.
+// once. Each list loads once, when the first section that shows it asks for it; a party
+// added before it arrives stays in it.
 import { inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import { loadCounterparties, type CounterpartyRow } from '../counterparties/counterparties'
 import { loadMembers } from '../members/members'
+import { withAdded } from './lateList'
 
 export type PartyDirectory = {
   /** `null` until loaded. */
@@ -32,10 +34,13 @@ export function createPartyDirectory(client: ApiClient): PartyDirectory {
       loadMembers(client),
       loadCounterparties(client),
     ])
-    if (loadedMembers.kind === 'loaded') members.value = loadedMembers.members
-    else membersError.value = failure(loadedMembers)
+    if (loadedMembers.kind === 'loaded') {
+      members.value = withAdded(loadedMembers.members, members.value)
+    } else {
+      membersError.value = failure(loadedMembers)
+    }
     if (loadedCounterparties.kind === 'loaded') {
-      counterparties.value = loadedCounterparties.counterparties
+      counterparties.value = withAdded(loadedCounterparties.counterparties, counterparties.value)
     } else {
       counterpartiesError.value = failure(loadedCounterparties)
     }

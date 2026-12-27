@@ -19,6 +19,7 @@ import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { usePartyDirectory } from '../household/directory'
+import { withAdded } from '../household/lateList'
 import MemberForm from '../members/MemberForm.vue'
 import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
@@ -186,10 +187,11 @@ async function reload() {
 
 defineExpose({ reload })
 
+/** The first read; an account registered before it arrives stays. */
 async function load() {
   const result = await loadAccounts(props.client)
   if (result.kind === 'loaded') {
-    accounts.value = result.accounts
+    accounts.value = withAdded(result.accounts, accounts.value)
     loadError.value = null
   } else {
     loadError.value = result.kind === 'refused' ? result.title : 'The server cannot be reached.'
