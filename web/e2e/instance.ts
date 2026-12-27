@@ -76,19 +76,31 @@ function freePort(): Promise<number> {
   })
 }
 
-async function waitUntilServing(url: string, server: ChildProcess) {
-  const deadline = Date.now() + 20_000
-  while (Date.now() < deadline) {
-    if (server.exitCode !== null) throw new Error(`iasion serve exited with ${server.exitCode}`)
-    try {
-      const response = await fetch(url)
-      if (response.ok) return
-    } catch {
-      // Not listening yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  throw new Error(`iasion serve did not answer at ${url}`)
+/**
+ * Waits until `server` itself says it listens, which it does once it has bound its ports.
+ * An answer at its address would not do: when another worker's server took the port, that
+ * one answers, and two tests share an instance.
+ */
+function waitUntilListening(server: ChildProcess): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('iasion serve did not listen within 20 seconds')),
+      20_000,
+    )
+    let output = ''
+    server.stdout?.on('data', (chunk: Buffer) => {
+      // Read on after it listens too: a full pipe would block the server.
+      if (output.includes('listening')) return
+      output += chunk.toString()
+      if (!output.includes('listening')) return
+      clearTimeout(timer)
+      resolve()
+    })
+    server.once('exit', (code) => {
+      clearTimeout(timer)
+      reject(new Error(`iasion serve exited with ${code}`))
+    })
+  })
 }
 
 /** Copies the template, as init-roles.sh creates the instance's database. */
@@ -128,7 +140,7 @@ function dropDatabase(name: string) {
 /**
  * Starts `iasion serve` on the test's database. A free port can be taken by another
  * worker between finding it and the server binding it, so a server that exits before
- * it answers is started again on other ports.
+ * it listens is started again on other ports.
  */
 async function startServer(database: string): Promise<{ origin: string; server: ChildProcess }> {
   for (let attempt = 1; ; attempt++) {
@@ -143,12 +155,12 @@ async function startServer(database: string): Promise<{ origin: string; server: 
         IASION_HEALTH_ADDR: `127.0.0.1:${healthPort}`,
         IASION_PUBLIC_ORIGIN: origin,
         IASION_WEB_DIR: 'web/dist',
-        RUST_LOG: 'warn',
+        RUST_LOG: 'warn,iasion::serve=info',
       },
-      stdio: ['ignore', 'ignore', 'inherit'],
+      stdio: ['ignore', 'pipe', 'inherit'],
     })
     try {
-      await waitUntilServing(`${origin}/`, server)
+      await waitUntilListening(server)
       return { origin, server }
     } catch (error) {
       server.kill('SIGTERM')

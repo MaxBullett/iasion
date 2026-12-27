@@ -32,8 +32,8 @@ database per run is shared by tests that need different states.
    server and the frontend, and runs Playwright with the arguments it is given.
 3. **A test's database is a copy of the template** (`CREATE DATABASE ... TEMPLATE`),
    named `iasion_e2e_` plus an ID of the test. A Playwright fixture creates it, starts
-   the built binary against it with the application role, waits until it answers, and
-   stops the server after the test. The databases stay until the next run drops them,
+   the built binary against it with the application role, waits until that server says it
+   listens, and stops it after the test. The databases stay until the next run drops them,
    so a failed test's data can be inspected.
 4. **The fixture is the only way a test reaches the app.** Playwright's `webServer`
    setting is removed.
