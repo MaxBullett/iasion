@@ -13,7 +13,7 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, CounterpartyKind, Endpoint, FirstSetup, MemberId, Movement, Owner,
+    AccountId, AddMember, CounterpartyKind, Endpoint, EnteredFlow, FirstSetup, MemberId, Owner,
     OwnershipShare, PartyId, PgApp, RecordOpeningBalance, RecordTransaction, RecordedCursor,
     RecordedTransaction, RecordedTransactions, RegisterAccount, RegisterCounterparty,
     StartingPoint, TransactionId, ValidTime,
@@ -112,7 +112,7 @@ async fn set_up(app: &PgApp) -> Household {
 fn spending(household: &Household, amount: &str, note: Option<&str>) -> RecordTransaction {
     RecordTransaction {
         valid_time: ValidTime::Date(date(2026, 10, 14)),
-        movements: vec![Movement {
+        flows: vec![EnteredFlow {
             from: Endpoint::Account(household.joint),
             to: Endpoint::Counterparty(household.grocer),
             amount: amount.parse().unwrap(),

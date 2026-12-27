@@ -471,20 +471,15 @@ async fn a_new_account_opens_with_zero_the_day_before(
             .unwrap(),
         None
     );
-    // An opening balance of 0.00 has two flows of zero (ADR-0030, decision 3).
+    // The one flow that may be zero (ADR-0013, decision 1).
     let transaction = app
         .transaction(opening_balance.transaction)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(transaction.valid_time, ValidTime::Date(date(2026, 10, 14)));
-    assert_eq!(transaction.flows.len(), 2);
-    assert!(
-        transaction
-            .flows
-            .iter()
-            .all(|flow| flow.amount == eur("0.00"))
-    );
+    assert_eq!(transaction.flows.len(), 1);
+    assert_eq!(transaction.flows[0].amount, eur("0.00"));
 }
 
 /// Given an account without an opening balance, when I view the accounts, then it is
@@ -536,11 +531,11 @@ async fn the_accounts_list_carries_the_opening_balance(
 }
 
 /// Given an opening balance of EUR 2,450.00, then it is stored as a checkpoint and a
-/// transaction with two flows, EUR +2,450.00 on the account and EUR -2,450.00 on the
-/// opening party's implicit account, and the derived position equals the sum of flows
-/// (ADR-0011, ADR-0013, ADR-0014, ADR-0015, decision 3).
+/// transaction with one flow of EUR 2,450.00 from the opening party's implicit account to
+/// the account, and the derived position is what arrived minus what left (ADR-0011,
+/// ADR-0013, ADR-0014, ADR-0015, decision 3).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn an_opening_balance_is_a_checkpoint_and_a_transaction_of_two_flows(
+async fn an_opening_balance_is_a_checkpoint_and_a_transaction_of_one_flow(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -573,39 +568,25 @@ async fn an_opening_balance_is_a_checkpoint_and_a_transaction_of_two_flows(
         .unwrap();
     assert_eq!(transaction.id, opening_balance.transaction);
     assert_eq!(transaction.valid_time, ValidTime::Date(september_30()));
-    let flows: Vec<(AccountId, Money)> = transaction
+    let flows: Vec<(AccountId, AccountId, Money)> = transaction
         .flows
         .iter()
-        .map(|flow| (flow.account, flow.amount))
+        .map(|flow| (flow.from, flow.to, flow.amount))
         .collect();
-    assert_eq!(flows.len(), 2);
-    assert!(flows.contains(&(household.joint, eur("2450.00"))));
-    assert!(flows.contains(&(opening, eur("-2450.00"))));
-    assert_ne!(transaction.flows[0].id, transaction.flows[1].id);
+    assert_eq!(flows, vec![(opening, household.joint, eur("2450.00"))]);
 
-    // The derived position is the sum of the flows on each account.
-    for (account, _) in &flows {
-        let sum = flows
-            .iter()
-            .filter(|(on, _)| on == account)
-            .map(|(_, amount)| amount.amount())
-            .sum();
+    for (account, position) in [(household.joint, "2450.00"), (opening, "-2450.00")] {
         assert_eq!(
-            app.derived_position(*account, september_30())
-                .await
-                .unwrap(),
-            Some(Money::eur(sum).unwrap())
+            app.derived_position(account, september_30()).await.unwrap(),
+            Some(eur(position))
         );
     }
 }
 
-/// Given an opening balance, then neither of its flows counts as in or out: the
-/// opposite flow is on a system party's account (ADR-0011, ADR-0013).
+/// Given an opening balance, then its flow counts as neither in nor out: it comes from a
+/// system party's account (ADR-0011; ADR-0013, decision 7).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn neither_flow_of_an_opening_balance_counts_in_in_and_out(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn an_opening_balance_is_neither_in_nor_out(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
     app.record_opening_balance(
@@ -625,7 +606,7 @@ async fn neither_flow_of_an_opening_balance_counts_in_in_and_out(
 }
 
 /// Given a household is created, then exactly one opening party exists for it, with
-/// one implicit account. Every opening balance's opposite flow is on that account;
+/// one implicit account. Every opening balance's flow comes from that account;
 /// recording opening balances creates no other opening party or implicit account
 /// (ADR-0011, ADR-0013).
 #[sqlx::test(migrations = "../migrations/migrations")]
@@ -654,15 +635,18 @@ async fn every_opening_balance_uses_the_one_opening_party(
             .await
             .unwrap()
             .unwrap();
-        let on: Vec<AccountId> = transaction.flows.iter().map(|flow| flow.account).collect();
-        assert_eq!(on.len(), 2);
-        assert!(on.contains(&account));
-        assert!(on.contains(&opening));
+        let sides: Vec<_> = transaction
+            .flows
+            .iter()
+            .map(|flow| (flow.from, flow.to))
+            .collect();
+        assert_eq!(sides, vec![(opening, account)]);
     }
 }
 
 /// ADR-0030, decision 4: negative positions are allowed. A mortgage's debt is a
-/// negative opening balance (S-003).
+/// negative opening balance (S-003): a flow from the account to the opening party, whose
+/// amount has no sign (ADR-0013).
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_negative_opening_balance_is_accepted(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
@@ -686,6 +670,17 @@ async fn a_negative_opening_balance_is_accepted(pool: PgPoolOptions, connect: Pg
         Some(eur("-250000.00"))
     );
     let opening = opening_account(&app).await;
+    let transaction = app
+        .transaction(opening_balance.transaction)
+        .await
+        .unwrap()
+        .unwrap();
+    let flows: Vec<_> = transaction
+        .flows
+        .iter()
+        .map(|flow| (flow.from, flow.to, flow.amount))
+        .collect();
+    assert_eq!(flows, vec![(mortgage, opening, eur("250000.00"))]);
     assert_eq!(
         app.derived_position(opening, september_30()).await.unwrap(),
         Some(eur("250000.00"))

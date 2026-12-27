@@ -3,16 +3,15 @@
 //! role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
-//! A transfer is a movement from one registered account to another, with a date or an
-//! interval and the amount that arrives; its fee is a second movement from the same
-//! account to the party that charges it (ADR-0072). The rules a transfer shares with
+//! A transfer is a flow from one registered account to another, with a date or an interval
+//! and the amount that arrives; its fee is a second flow in the same transaction, from the
+//! same account to the party that charges it (ADR-0013). The rules a transfer shares with
 //! money in and out (whole cents, today, an interval's ends) are S-005's and S-006's;
-//! here one test checks that a transfer runs them too. The rules of movements as such
-//! (a household account, empty lists, movements between counterparties) are tested here
-//! too, since S-007 is the first story with more than one.
+//! here one test checks that a transfer runs them too. The rules of a transaction with
+//! several flows are tested here too, since S-007 is the first story with more than one.
 //!
 //! In and out and the figures per member are read from the Ledger (`in_and_out_flows`,
-//! `member_movements`); no view shows them before S-013.
+//! `member_figures`); no view shows them before S-013.
 //!
 //! Today: the support clock says noon UTC on 2026-11-28 and the household's time zone
 //! is Asia/Tokyo, so today is 2026-11-28 (ADR-0030).
@@ -23,10 +22,10 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, CounterpartyKind, End, Endpoint, FirstSetup, MemberId, MemberMovement,
-    Money, Movement, Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
-    RecordTransaction, RecordTransactionError, RecordedTransaction, RegisterAccount,
-    RegisterCounterparty, StartingPoint, ValidTime,
+    AccountId, AddMember, CounterpartyKind, Direction, End, Endpoint, EnteredFlow, FirstSetup,
+    MemberFigures, MemberId, Money, Owner, OwnershipShare, PartyId, PgApp, Place, Position,
+    RecordOpeningBalance, RecordTransaction, RecordTransactionError, RecordedTransaction,
+    RegisterAccount, RegisterCounterparty, StartingPoint, ValidTime,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -195,7 +194,7 @@ fn eur(text: &str) -> Money {
 }
 
 /// A transfer of EUR `amount` (a decimal string) from `from` to `to` over `valid_time`,
-/// without a fee or a note: one movement between registered accounts (ADR-0072).
+/// without a fee or a note: one flow between registered accounts.
 fn transfer(
     from: AccountId,
     to: AccountId,
@@ -204,7 +203,7 @@ fn transfer(
 ) -> RecordTransaction {
     RecordTransaction {
         valid_time,
-        movements: vec![Movement {
+        flows: vec![EnteredFlow {
             from: Endpoint::Account(from),
             to: Endpoint::Account(to),
             amount: amount.parse().unwrap(),
@@ -213,16 +212,16 @@ fn transfer(
     }
 }
 
-/// `command` with a fee of EUR `amount` charged by `counterparty`: a second movement,
-/// from the account the first comes from to `counterparty`, as the form builds it
-/// (ADR-0072, decisions 9 and 10).
+/// `command` with a fee of EUR `amount` charged by `counterparty`: a second flow, from
+/// the account the first comes from to `counterparty`, as the form builds it (ADR-0072,
+/// decisions 9 and 10).
 fn with_fee(
     mut command: RecordTransaction,
     amount: &str,
     counterparty: PartyId,
 ) -> RecordTransaction {
-    let from = command.movements[0].from;
-    command.movements.push(Movement {
+    let from = command.flows[0].from;
+    command.flows.push(EnteredFlow {
         from,
         to: Endpoint::Counterparty(counterparty),
         amount: amount.parse().unwrap(),
@@ -230,10 +229,9 @@ fn with_fee(
     command
 }
 
-/// Where in the request something is: the `end` of movement `movement` (ADR-0072,
-/// decision 7).
-fn at(movement: usize, end: End) -> Place {
-    Place { movement, end }
+/// Where in the request something is: the `end` of flow `flow`.
+fn at(flow: usize, end: End) -> Place {
+    Place { flow, end }
 }
 
 fn on(day: Date) -> ValidTime {
@@ -283,27 +281,30 @@ fn withdrawal_with_fee(household: &Household) -> RecordTransaction {
     with_fee(withdrawal(household), "2.00", household.bank)
 }
 
-/// The flows of `transaction` as stored: accounts and amounts, in order.
-async fn stored_flows(app: &PgApp, transaction: &RecordedTransaction) -> Vec<(AccountId, Money)> {
+/// The flows of `transaction` as stored: from, to and amount, in order.
+async fn stored_flows(
+    app: &PgApp,
+    transaction: &RecordedTransaction,
+) -> Vec<(AccountId, AccountId, Money)> {
     app.transaction(transaction.id)
         .await
         .unwrap()
         .unwrap()
         .flows
         .iter()
-        .map(|flow| (flow.account, flow.amount))
+        .map(|flow| (flow.from, flow.to, flow.amount))
         .collect()
 }
 
 /// A member's figures for one transaction (ADR-0012, ADR-0018, ADR-0020).
-fn movement(
+fn figures(
     member: MemberId,
     change: &str,
     in_: &str,
     out: &str,
     between_members: &str,
-) -> MemberMovement {
-    MemberMovement {
+) -> MemberFigures {
+    MemberFigures {
         member: member.party(),
         change: eur(change),
         in_: eur(in_),
@@ -330,10 +331,10 @@ fn untouched() -> [Option<Position>; 3] {
 // --- A transfer and its fee -----------------------------------------------------------
 
 /// Given Alex's current account and Alex's cash wallet, when I record a cash withdrawal
-/// of EUR 200.00 at 2026-10-10, then it is one transaction with two flows: EUR -200.00
-/// on the current account and EUR +200.00 on the wallet.
+/// of EUR 200.00 at 2026-10-10, then it is one transaction with one flow of EUR 200.00 from
+/// the current account to the wallet.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_withdrawal_is_one_transaction_of_two_flows(
+async fn a_withdrawal_is_one_flow_between_the_accounts(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -348,10 +349,7 @@ async fn a_withdrawal_is_one_transaction_of_two_flows(
     assert_eq!(recorded.valid_time, on(october(10)));
     assert_eq!(
         stored_flows(&app, &recorded).await,
-        vec![
-            (household.current, eur("-200.00")),
-            (household.wallet, eur("200.00"))
-        ]
+        vec![(household.current, household.wallet, eur("200.00"))]
     );
     assert_eq!(
         app.position(household.current, october(10)).await.unwrap(),
@@ -368,11 +366,10 @@ async fn a_withdrawal_is_one_transaction_of_two_flows(
 }
 
 /// Given the same withdrawal with a EUR 2.00 fee, when I record it, then it is one
-/// transaction with four flows: EUR -200.00 and EUR -2.00 on the current account,
-/// EUR +200.00 on the wallet and EUR +2.00 on Example Bank's implicit account (ADR-0072,
-/// decision 3: nothing is merged).
+/// transaction with two flows: EUR 200.00 from the current account to the wallet and
+/// EUR 2.00 from the current account to Example Bank.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_withdrawal_with_a_fee_is_one_transaction_of_four_flows(
+async fn a_withdrawal_with_a_fee_is_one_transaction_of_two_flows(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -388,10 +385,8 @@ async fn a_withdrawal_with_a_fee_is_one_transaction_of_four_flows(
     assert_eq!(
         stored_flows(&app, &recorded).await,
         vec![
-            (household.current, eur("-200.00")),
-            (household.wallet, eur("200.00")),
-            (household.current, eur("-2.00")),
-            (banks, eur("2.00")),
+            (household.current, household.wallet, eur("200.00")),
+            (household.current, banks, eur("2.00")),
         ]
     );
     assert_eq!(
@@ -405,8 +400,7 @@ async fn a_withdrawal_with_a_fee_is_one_transaction_of_four_flows(
 }
 
 /// Given that withdrawal with a fee, when I view household in and out, then only the
-/// EUR 2.00 on Example Bank's account appears, as out; the flows on household accounts
-/// do not.
+/// EUR 2.00 to Example Bank appears, as out; the flow between household accounts does not.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn only_the_fee_counts_in_household_in_and_out(
     pool: PgPoolOptions,
@@ -420,17 +414,16 @@ async fn only_the_fee_counts_in_household_in_and_out(
         .await
         .unwrap();
 
-    let fee = &recorded.flows[3];
+    let fee = &recorded.flows[1];
     assert_eq!(fee.amount, eur("2.00"));
     assert_eq!(
         app.in_and_out_flows(recorded.id).await.unwrap(),
-        vec![fee.id]
+        vec![(fee.id, Direction::Out)]
     );
-    // Positive on a counterparty's account is out (glossary: In, out), and it is
-    // Alex's, whose account paid it (ADR-0018).
+    // It is Alex's, whose account it left (ADR-0018).
     assert_eq!(
-        app.member_movements(recorded.id).await.unwrap(),
-        vec![movement(household.alex, "-2.00", "0.00", "2.00", "0.00")]
+        app.member_figures(recorded.id).await.unwrap(),
+        vec![figures(household.alex, "-2.00", "0.00", "2.00", "0.00")]
     );
 }
 
@@ -477,15 +470,15 @@ async fn a_transfer_into_the_joint_account_is_between_members(
 
     assert_eq!(app.in_and_out_flows(recorded.id).await.unwrap(), vec![]);
     assert_eq!(
-        app.member_movements(recorded.id).await.unwrap(),
+        app.member_figures(recorded.id).await.unwrap(),
         vec![
-            movement(household.alex, "-500.00", "0.00", "0.00", "-500.00"),
-            movement(household.sam, "500.00", "0.00", "0.00", "500.00"),
+            figures(household.alex, "-500.00", "0.00", "0.00", "-500.00"),
+            figures(household.sam, "500.00", "0.00", "0.00", "500.00"),
         ]
     );
 }
 
-/// ADR-0072, decision 10: the backend takes a fee's movement to any counterparty; only
+/// ADR-0072, decision 10: the backend takes a fee to any counterparty; only
 /// the form narrows Charged by to institutions.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_fee_may_be_charged_by_any_counterparty(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -501,10 +494,10 @@ async fn a_fee_may_be_charged_by_any_counterparty(pool: PgPoolOptions, connect: 
         .await
         .unwrap();
 
-    assert_eq!(recorded.flows[3].amount, eur("1.50"));
+    assert_eq!(recorded.flows[1].amount, eur("1.50"));
     assert_eq!(
-        stored_flows(&app, &recorded).await[3],
-        (grocers, eur("1.50"))
+        stored_flows(&app, &recorded).await[1],
+        (household.current, grocers, eur("1.50"))
     );
 }
 
@@ -576,9 +569,8 @@ async fn an_aggregate_transfer_makes_both_positions_approximate(
 }
 
 /// Given that aggregate transfer, when I add a fee of EUR 6.00 charged by Example Bank,
-/// then it is one transaction with that interval and four flows: EUR -400.00 and
-/// EUR -6.00 on Alex's current account, EUR +400.00 on the wallet and EUR +6.00 on
-/// Example Bank's implicit account (ADR-0072).
+/// then it is one transaction with that interval and two flows: EUR 400.00 from Alex's
+/// current account to the wallet and EUR 6.00 from there to Example Bank.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn an_aggregate_transfer_may_carry_a_fee(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
@@ -603,10 +595,8 @@ async fn an_aggregate_transfer_may_carry_a_fee(pool: PgPoolOptions, connect: PgC
     assert_eq!(
         stored_flows(&app, &recorded).await,
         vec![
-            (household.current, eur("-400.00")),
-            (household.wallet, eur("400.00")),
-            (household.current, eur("-6.00")),
-            (banks, eur("6.00")),
+            (household.current, household.wallet, eur("400.00")),
+            (household.current, banks, eur("6.00")),
         ]
     );
 }
@@ -615,7 +605,7 @@ async fn an_aggregate_transfer_may_carry_a_fee(pool: PgPoolOptions, connect: PgC
 
 /// Given a transfer into a household account without an opening balance, when I record
 /// it, then it is rejected with a typed error (ADR-0015). The error names the account
-/// and where the request names it (ADR-0072, decision 7), and nothing is written.
+/// and where the request names it, and nothing is written.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_transfer_into_an_untracked_account_is_rejected(
     pool: PgPoolOptions,
@@ -658,7 +648,7 @@ async fn a_transfer_into_an_untracked_account_is_rejected(
 }
 
 /// Given Alex's current account, when I record a transfer from it to itself, then it is
-/// rejected with a typed error (ADR-0072, decision 4).
+/// rejected with a typed error (ADR-0013, decision 1).
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_transfer_to_the_same_account_is_rejected(
     pool: PgPoolOptions,
@@ -687,13 +677,13 @@ async fn a_transfer_to_the_same_account_is_rejected(
     ] {
         assert_eq!(
             app.record_transaction(household.alex, command).await,
-            Err(RecordTransactionError::SameAccount { movement: 0 })
+            Err(RecordTransactionError::SameAccount { flow: 0 })
         );
     }
     assert_eq!(positions(&app, &household, today()).await, untouched());
 }
 
-/// ADR-0072, decision 6: the valid time is after the opening balance of every household
+/// `crates/ledger/SPEC.md`, "Recording": the valid time is after the opening balance of every household
 /// account named. A date on or before the opening balance of the account it goes to is
 /// rejected, naming that account, where it is named and its opening balance; the
 /// account it comes from is checked first.
@@ -786,7 +776,7 @@ async fn a_date_before_either_opening_balance_is_rejected_naming_the_account(
     );
 }
 
-/// ADR-0072, decisions 2 and 7: an `account` is a registered account that exists; the
+/// `crates/ledger/SPEC.md`, "Recording": an `account` is a registered account that exists; the
 /// error names it and where the request names it.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn both_accounts_are_registered_accounts(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -836,9 +826,9 @@ async fn both_accounts_are_registered_accounts(pool: PgPoolOptions, connect: PgC
     assert_eq!(positions(&app, &household, today()).await, untouched());
 }
 
-/// ADR-0072, decision 2: the fee's movement names a counterparty, checked as any is: a
+/// `crates/ledger/SPEC.md`, "Recording": the fee's flow names a counterparty, checked as any is: a
 /// member or a system party is not one, and an unknown party is rejected, each at the
-/// second movement's `to`.
+/// second flow's `to`.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn the_fee_names_a_counterparty(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
@@ -884,26 +874,23 @@ async fn the_fee_names_a_counterparty(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(positions(&app, &household, today()).await, untouched());
 }
 
-/// ADR-0072, decisions 2 and 7: the fee's amount is a movement's amount, with its rules,
-/// and the error says which movement it is about.
+/// The fee's amount is a flow's amount, with its rules, and the error says which flow it is
+/// about.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn the_fees_amount_follows_the_amounts_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
 
     for (fee, error) in [
-        ("0.00", RecordTransactionError::ZeroAmount { movement: 1 }),
-        (
-            "-2.00",
-            RecordTransactionError::NegativeAmount { movement: 1 },
-        ),
+        ("0.00", RecordTransactionError::ZeroAmount { flow: 1 }),
+        ("-2.00", RecordTransactionError::NegativeAmount { flow: 1 }),
         (
             "2.005",
-            RecordTransactionError::NotWholeMinorUnits { movement: 1 },
+            RecordTransactionError::NotWholeMinorUnits { flow: 1 },
         ),
         (
             "1000000000000000000",
-            RecordTransactionError::AmountOutOfRange { movement: 1 },
+            RecordTransactionError::AmountOutOfRange { flow: 1 },
         ),
     ] {
         assert_eq!(
@@ -933,15 +920,15 @@ async fn a_transfer_runs_the_checks_of_money_in_and_out(
     for (command, error) in [
         (
             transfer(current, wallet, on(october(10)), "0.00"),
-            RecordTransactionError::ZeroAmount { movement: 0 },
+            RecordTransactionError::ZeroAmount { flow: 0 },
         ),
         (
             transfer(current, wallet, on(october(10)), "-200.00"),
-            RecordTransactionError::NegativeAmount { movement: 0 },
+            RecordTransactionError::NegativeAmount { flow: 0 },
         ),
         (
             transfer(current, wallet, on(october(10)), "200.001"),
-            RecordTransactionError::NotWholeMinorUnits { movement: 0 },
+            RecordTransactionError::NotWholeMinorUnits { flow: 0 },
         ),
         (
             transfer(current, wallet, on(date(2026, 11, 29)), "200.00"),
@@ -962,8 +949,8 @@ async fn a_transfer_runs_the_checks_of_money_in_and_out(
 }
 
 /// The order of the checks (crates/ledger/SPEC.md): the shape of the request first (every
-/// movement's amount, a household account, that each movement's sides differ), then what
-/// each movement names, `from` before `to`, movement by movement, then the dates (ADR-0072).
+/// flow's amount, then flow by flow a household account and that the sides differ), then
+/// what each flow names, `from` before `to`, flow by flow, then the dates.
 /// Each case but the last breaks two rules and expects the earlier one.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -978,7 +965,7 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
     for (command, error) in [
         (
             with_fee(transfer(unknown, unknown, after_today, "0.00"), "0.00", sam),
-            RecordTransactionError::ZeroAmount { movement: 0 },
+            RecordTransactionError::ZeroAmount { flow: 0 },
         ),
         (
             with_fee(
@@ -986,7 +973,7 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
                 "0.00",
                 sam,
             ),
-            RecordTransactionError::ZeroAmount { movement: 1 },
+            RecordTransactionError::ZeroAmount { flow: 1 },
         ),
         (
             with_fee(
@@ -994,7 +981,7 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
                 "2.00",
                 sam,
             ),
-            RecordTransactionError::SameAccount { movement: 0 },
+            RecordTransactionError::SameAccount { flow: 0 },
         ),
         (
             with_fee(
@@ -1035,67 +1022,30 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
     }
 }
 
-// --- Movements (ADR-0072) --------------------------------------------------------------
+// --- Transactions of several flows ----------------------------------------------------
 
-/// ADR-0072, decision 5: a transaction has a flow on a household account. A movement
-/// between two counterparties alone is rejected, and nothing is written.
+/// Two flows between the same accounts stay two, in the order given, so that each can have
+/// its own purpose (S-010; `crates/ledger/SPEC.md`, "Transactions").
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_transaction_without_a_household_account_is_rejected(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
-    let app = test_app(pool, connect).await;
-    let household = set_up(&app).await;
-
-    let rejected = app
-        .record_transaction(
-            household.alex,
-            RecordTransaction {
-                valid_time: on(october(10)),
-                movements: vec![Movement {
-                    from: Endpoint::Counterparty(household.grocer),
-                    to: Endpoint::Counterparty(household.bank),
-                    amount: "5.00".parse().unwrap(),
-                }],
-                note: None,
-            },
-        )
-        .await;
-
-    assert_eq!(rejected, Err(RecordTransactionError::NoHouseholdAccount));
-    assert_eq!(positions(&app, &household, today()).await, untouched());
-}
-
-/// ADR-0072, decision 5: beside a movement with a household account, one between two
-/// counterparties is accepted, as a payslip's withheld tax will be. Its flows count in
-/// in and out (glossary: In, out).
-#[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_movement_between_counterparties_is_accepted_beside_a_household_one(
+async fn two_flows_between_the_same_accounts_stay_two(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
     let grocers = implicit_account(&app, household.grocer).await;
-    let banks = implicit_account(&app, household.bank).await;
+    let to_the_grocer = |amount: &str| EnteredFlow {
+        from: Endpoint::Account(household.current),
+        to: Endpoint::Counterparty(household.grocer),
+        amount: amount.parse().unwrap(),
+    };
 
     let recorded = app
         .record_transaction(
             household.alex,
             RecordTransaction {
                 valid_time: on(october(10)),
-                movements: vec![
-                    Movement {
-                        from: Endpoint::Account(household.current),
-                        to: Endpoint::Counterparty(household.grocer),
-                        amount: "50.00".parse().unwrap(),
-                    },
-                    Movement {
-                        from: Endpoint::Counterparty(household.grocer),
-                        to: Endpoint::Counterparty(household.bank),
-                        amount: "1.00".parse().unwrap(),
-                    },
-                ],
+                flows: vec![to_the_grocer("50.00"), to_the_grocer("30.00")],
                 note: None,
             },
         )
@@ -1105,44 +1055,58 @@ async fn a_movement_between_counterparties_is_accepted_beside_a_household_one(
     assert_eq!(
         stored_flows(&app, &recorded).await,
         vec![
-            (household.current, eur("-50.00")),
-            (grocers, eur("50.00")),
-            (grocers, eur("-1.00")),
-            (banks, eur("1.00")),
+            (household.current, grocers, eur("50.00")),
+            (household.current, grocers, eur("30.00")),
         ]
     );
+    assert_ne!(recorded.flows[0].id, recorded.flows[1].id);
 }
 
-/// ADR-0072, decision 4: the same counterparty on both sides of a movement is rejected
-/// too, naming the movement.
+/// Given one transaction that pays EUR 50.00 from the joint account and EUR 10.00 from
+/// Alex's current account to Corner Grocer, then out is EUR 35.00 for Alex and EUR 25.00 for
+/// Sam, and nothing is between members: each flow is split by the shares of the account it
+/// left (S-013, ADR-0018).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_movement_to_the_same_counterparty_is_rejected(
+async fn a_purchase_paid_from_two_accounts_is_split_flow_by_flow(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
-    let mut command = withdrawal(&household);
-    command.movements.push(Movement {
-        from: Endpoint::Counterparty(household.bank),
-        to: Endpoint::Counterparty(household.bank),
-        amount: "1.00".parse().unwrap(),
-    });
+    let paid_from = |account, amount: &str| EnteredFlow {
+        from: Endpoint::Account(account),
+        to: Endpoint::Counterparty(household.grocer),
+        amount: amount.parse().unwrap(),
+    };
+
+    let recorded = app
+        .record_transaction(
+            household.alex,
+            RecordTransaction {
+                valid_time: on(october(10)),
+                flows: vec![
+                    paid_from(household.joint, "50.00"),
+                    paid_from(household.current, "10.00"),
+                ],
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
 
     assert_eq!(
-        app.record_transaction(household.alex, command).await,
-        Err(RecordTransactionError::SameAccount { movement: 1 })
+        app.member_figures(recorded.id).await.unwrap(),
+        vec![
+            figures(household.alex, "-35.00", "0.00", "35.00", "0.00"),
+            figures(household.sam, "-25.00", "0.00", "25.00", "0.00"),
+        ]
     );
-    assert_eq!(positions(&app, &household, today()).await, untouched());
 }
 
-/// ADR-0072, decision 2: a transaction has at least one movement. The API never passes an
+/// ADR-0013, decision 2: a transaction has at least one flow. The API never passes an
 /// empty list on (`invalid-body`).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_transaction_without_movements_is_rejected(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn a_transaction_without_flows_is_rejected(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
     let household = set_up(&app).await;
 
@@ -1151,18 +1115,17 @@ async fn a_transaction_without_movements_is_rejected(
             household.alex,
             RecordTransaction {
                 valid_time: on(october(10)),
-                movements: vec![],
+                flows: vec![],
                 note: None,
             },
         )
         .await;
 
-    assert_eq!(rejected, Err(RecordTransactionError::NoMovements));
+    assert_eq!(rejected, Err(RecordTransactionError::NoFlows));
 }
 
-/// ADR-0072, decision 6: a household account named in several movements is checked once,
-/// at its first mention: the fee's movement from the same untracked account names the
-/// first movement's `from`.
+/// A household account named in several flows is checked once, at its first mention: a fee
+/// from the same untracked account names the first flow's `from`.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn an_account_named_twice_is_reported_where_it_is_named_first(
     pool: PgPoolOptions,

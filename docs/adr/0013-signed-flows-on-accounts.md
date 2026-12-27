@@ -74,6 +74,12 @@ everyone who read the specs. The reasons for signed flows had also gone:
   bank's statement does not show.
 - The API's requests and answers change, and stored flows are rewritten once. No amount, date
   or account of a stored version changes. Of the two IDs a flow had, one is kept.
+- **The update is one-way,** as a single exception to ADR-0040, decision 10. The previous
+  release cannot run on the migrated database, because that would mean writing every flow in
+  both shapes for a while. Going back means restoring the backup taken before the update. The
+  old rows stay in a table nothing reads.
+- A flow between two outsiders, which only the API could record, is kept as it is and counts
+  as neither in nor out. Decision 6 applies to what is recorded or corrected from now on.
 - The kernel now uses "flow" as the stock-flow literature does: "every monetary flow comes from
   somewhere and goes somewhere" ([Nikiforos and Zezza
   2017](https://levyinstitute.org/wp-content/uploads/2024/02/wp_891.pdf), p. 6).

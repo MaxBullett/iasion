@@ -2,11 +2,10 @@
 //! (ADR-0034, decision 13), on a fresh database as the application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
-//! The form records money in (ADR-0060) as one movement from the counterparty into the
-//! account, with a date, an amount without a sign and an optional note, and the Ledger
-//! builds the movement's two flows (ADR-0072). That no request can carry flows that do not net to zero is the
-//! point of that design: the invariant itself is the Ledger's `check_flows`, tested in
-//! `crates/ledger`, and here every recorded transaction is checked to net to zero.
+//! Money in is a flow from a counterparty to a household account, with an amount without a
+//! sign (ADR-0013). The rules every flow follows are tested here too, since S-005 is the
+//! first story that records one: a household account on at least one side, amounts withheld
+//! recorded in full, and positions that sum to zero over all accounts.
 //!
 //! Today: the support clock says noon UTC on 2026-11-28 and the household's time zone
 //! is Asia/Tokyo, so today is 2026-11-28 (ADR-0030), unless a test sets the clock.
@@ -17,9 +16,9 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, CounterpartyKind, End, Endpoint, FirstSetup, MemberId, Money, Movement,
-    Owner, OwnershipShare, PartyId, PgApp, Place, RecordOpeningBalance, RecordTransaction,
-    RecordTransactionError, RecordedTransaction, RegisterAccount, RegisterCounterparty,
+    AccountId, AddMember, CounterpartyKind, Direction, End, Endpoint, EnteredFlow, FirstSetup,
+    MemberId, Money, Owner, OwnershipShare, PartyId, PgApp, Place, RecordOpeningBalance,
+    RecordTransaction, RecordTransactionError, RegisterAccount, RegisterCounterparty,
     StartingPoint, TransactionAccount, ValidTime,
 };
 use jiff::Timestamp;
@@ -174,7 +173,7 @@ fn money_in(
 ) -> RecordTransaction {
     RecordTransaction {
         valid_time: ValidTime::Date(date),
-        movements: vec![Movement {
+        flows: vec![EnteredFlow {
             from: Endpoint::Counterparty(counterparty),
             to: Endpoint::Account(account),
             // A decimal (ADR-0033, decision 11), inferred from the command's field type:
@@ -185,15 +184,15 @@ fn money_in(
     }
 }
 
-/// Where money in names its account: its one movement's `to` (ADR-0072, decision 7).
+/// Where money in names its account: its one flow's `to`.
 const ACCOUNT: Place = Place {
-    movement: 0,
+    flow: 0,
     end: End::To,
 };
 
-/// Where money in names its counterparty: its one movement's `from`.
+/// Where money in names its counterparty: its one flow's `from`.
 const COUNTERPARTY: Place = Place {
-    movement: 0,
+    flow: 0,
     end: End::From,
 };
 
@@ -229,16 +228,6 @@ fn morning_of_october_28() -> Timestamp {
     instant("2026-10-28T03:00:00Z")
 }
 
-/// Every flow's amount, in the order of the transaction's flows, nets to zero
-/// (ADR-0013).
-fn assert_nets_to_zero(transaction: &RecordedTransaction) {
-    let sum = Money::total(
-        iasion_app::Unit::Eur,
-        transaction.flows.iter().map(|flow| &flow.amount),
-    );
-    assert!(sum.amount().is_zero(), "flows sum to {}", sum.amount());
-}
-
 /// The joint current account holds `joint` and ACME GmbH's implicit account `acme` as
 /// of today: a rejected recording wrote nothing.
 async fn assert_positions(app: &PgApp, household: &Household, joint: &str, acme: &str) {
@@ -259,11 +248,10 @@ async fn assert_positions(app: &PgApp, household: &Household, joint: &str, acme:
 
 /// Given an account with an opening balance at 2026-09-30 and employer party "ACME
 /// GmbH", when I record income of EUR 3,800.00 from ACME GmbH into the account at
-/// 2026-10-28, then one transaction is stored with two flows, EUR +3,800.00 on the
-/// account and EUR -3,800.00 on ACME GmbH's implicit account, and the derived position
-/// at 2026-10-28 has increased by EUR 3,800.00.
+/// 2026-10-28, then one transaction is stored with one flow of EUR 3,800.00 from ACME GmbH
+/// to the account, and the derived position at 2026-10-28 has increased by EUR 3,800.00.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn money_in_is_one_transaction_of_two_flows_that_raises_the_position(
+async fn money_in_is_one_flow_that_raises_the_position(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -278,17 +266,12 @@ async fn money_in_is_one_transaction_of_two_flows_that_raises_the_position(
 
     let stored = app.transaction(recorded.id).await.unwrap().unwrap();
     assert_eq!(stored.valid_time, ValidTime::Date(october_28()));
-    let flows: Vec<(AccountId, Money)> = stored
+    let flows: Vec<(AccountId, AccountId, Money)> = stored
         .flows
         .iter()
-        .map(|flow| (flow.account, flow.amount))
+        .map(|flow| (flow.from, flow.to, flow.amount))
         .collect();
-    // The movement's `from` first: the counterparty's flow, then the account's
-    // (ADR-0072, decision 3).
-    assert_eq!(
-        flows,
-        vec![(acmes, eur("-3800.00")), (household.joint, eur("3800.00"))]
-    );
+    assert_eq!(flows, vec![(acmes, household.joint, eur("3800.00"))]);
     assert_eq!(
         app.derived_position(household.joint, date(2026, 10, 27))
             .await
@@ -307,12 +290,10 @@ async fn money_in_is_one_transaction_of_two_flows_that_raises_the_position(
     );
 }
 
-/// Given any recorded transaction, then its flows net to zero per unit and the flow on
-/// the counterparty's account is visible: the answer names both accounts, the
-/// counterparty's by its party (ADR-0061, decision 5), and the counterparty's flow is
-/// the one that counts as in (glossary: In, out).
+/// The answer names both sides of the flow, the counterparty's account by its party
+/// (ADR-0061, decision 5), and the flow counts as in (ADR-0013, decision 7).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn the_counterpartys_flow_is_visible_and_counts_as_in(
+async fn both_sides_are_named_and_the_flow_counts_as_in(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -325,40 +306,165 @@ async fn the_counterpartys_flow_is_visible_and_counts_as_in(
         .await
         .unwrap();
 
-    assert_nets_to_zero(&recorded);
-    assert_eq!(recorded.flows.len(), 2);
+    assert_eq!(recorded.flows.len(), 1);
+    let flow = &recorded.flows[0];
     assert_eq!(
-        recorded.flows[1].account,
-        TransactionAccount::Registered {
-            id: household.joint,
-            name: "Joint current account".into(),
-        }
-    );
-    assert_eq!(recorded.flows[1].amount, eur("3800.00"));
-    assert_eq!(
-        recorded.flows[0].account,
+        flow.from,
         TransactionAccount::Implicit {
             id: acmes,
             party: household.acme,
             name: Some("ACME GmbH".into()),
         }
     );
-    assert_eq!(recorded.flows[0].amount, eur("-3800.00"));
-    // The answer is the transaction as stored: the same flows, with the same IDs.
-    let stored = app.transaction(recorded.id).await.unwrap().unwrap();
-    let ids: Vec<_> = stored.flows.iter().map(|flow| flow.id).collect();
     assert_eq!(
-        recorded
-            .flows
-            .iter()
-            .map(|flow| flow.id)
-            .collect::<Vec<_>>(),
-        ids
+        flow.to,
+        TransactionAccount::Registered {
+            id: household.joint,
+            name: "Joint current account".into(),
+        }
+    );
+    assert_eq!(flow.amount, eur("3800.00"));
+    // The answer is the transaction as stored: the same flow, with the same ID.
+    let stored = app.transaction(recorded.id).await.unwrap().unwrap();
+    assert_eq!(stored.flows.len(), 1);
+    assert_eq!(stored.flows[0].id, flow.id);
+    assert_eq!(
+        app.in_and_out_flows(recorded.id).await.unwrap(),
+        vec![(flow.id, Direction::In)]
+    );
+}
+
+/// Given any recorded transactions, then what one account gains another loses: the
+/// positions of all accounts, implicit ones included, sum to zero (ADR-0013, decision 4).
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn the_positions_of_all_accounts_sum_to_zero(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let opening_party = app.household().await.unwrap().unwrap().opening_party;
+    app.record_transaction(household.alex, salary(&household))
+        .await
+        .unwrap();
+    app.record_transaction(
+        household.sam,
+        RecordTransaction {
+            valid_time: ValidTime::Date(october_28()),
+            flows: vec![EnteredFlow {
+                from: Endpoint::Account(household.joint),
+                to: Endpoint::Counterparty(household.bank),
+                amount: "4.90".parse().unwrap(),
+            }],
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let mut positions = vec![household.joint];
+    for party in [household.acme, household.bank, opening_party] {
+        positions.push(implicit_account(&app, party).await);
+    }
+    let mut held = Vec::new();
+    for account in positions {
+        held.push(
+            app.derived_position(account, today())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    }
+
+    assert_eq!(
+        held,
+        vec![
+            eur("6245.10"),
+            eur("-3800.00"),
+            eur("4.90"),
+            eur("-2450.00")
+        ]
+    );
+    assert_eq!(Money::total(iasion_app::Unit::Eur, &held), eur("0.00"));
+}
+
+/// Given a salary of EUR 4,000.00 from ACME GmbH of which EUR 1,000.00 is withheld for
+/// "Tax office", when I record both flows in one transaction, then the position increases
+/// by EUR 3,000.00, the first flow counts as in and the second as out (ADR-0013,
+/// decision 6).
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn a_salary_with_tax_withheld_is_recorded_in_full(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let tax_office = app
+        .register_counterparty(
+            household.alex,
+            RegisterCounterparty {
+                name: "Tax office".into(),
+                kind: CounterpartyKind::PublicBody,
+                despite_same_name: false,
+            },
+        )
+        .await
+        .unwrap();
+    let mut command = money_in(household.joint, household.acme, october_28(), "4000.00");
+    command.flows.push(EnteredFlow {
+        from: Endpoint::Account(household.joint),
+        to: Endpoint::Counterparty(tax_office),
+        amount: "1000.00".parse().unwrap(),
+    });
+
+    let recorded = app
+        .record_transaction(household.alex, command)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        app.derived_position(household.joint, october_28())
+            .await
+            .unwrap(),
+        Some(eur("5450.00"))
     );
     assert_eq!(
         app.in_and_out_flows(recorded.id).await.unwrap(),
-        vec![recorded.flows[0].id]
+        vec![
+            (recorded.flows[0].id, Direction::In),
+            (recorded.flows[1].id, Direction::Out),
+        ]
     );
+    assert_eq!(recorded.flows[0].amount, eur("4000.00"));
+    assert_eq!(recorded.flows[1].amount, eur("1000.00"));
+}
+
+/// Given a flow between two counterparties, when I record it, then it is rejected with a
+/// typed error naming the flow, and nothing is written, also when another flow of the
+/// transaction is on a household account (ADR-0013, decision 6).
+#[sqlx::test(migrations = "../migrations/migrations")]
+async fn a_flow_between_two_counterparties_is_rejected(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let app = test_app(pool, connect).await;
+    let household = set_up(&app).await;
+    let outside = || EnteredFlow {
+        from: Endpoint::Counterparty(household.acme),
+        to: Endpoint::Counterparty(household.bank),
+        amount: "1000.00".parse().unwrap(),
+    };
+    let alone = RecordTransaction {
+        flows: vec![outside()],
+        ..salary(&household)
+    };
+    let mut beside = salary(&household);
+    beside.flows.push(outside());
+
+    for (command, flow) in [(alone, 0), (beside, 1)] {
+        assert_eq!(
+            app.record_transaction(household.alex, command).await,
+            Err(RecordTransactionError::NoHouseholdAccount { flow })
+        );
+    }
+    assert_positions(&app, &household, "2450.00", "0.00").await;
 }
 
 /// Given any recorded transaction, then it carries a valid time (the date entered) and
@@ -539,7 +645,7 @@ async fn money_in_is_accepted_from_any_counterparty(
             )
             .await
             .unwrap();
-        assert_nets_to_zero(&recorded);
+        assert_eq!(recorded.flows[0].amount, eur(amount));
         let account = implicit_account(&app, party).await;
         assert_eq!(
             app.derived_position(account, today()).await.unwrap(),
@@ -745,7 +851,7 @@ async fn a_zero_amount_is_rejected(pool: PgPoolOptions, connect: PgConnectOption
             .await;
         assert_eq!(
             rejected,
-            Err(RecordTransactionError::ZeroAmount { movement: 0 }),
+            Err(RecordTransactionError::ZeroAmount { flow: 0 }),
             "{amount}"
         );
     }
@@ -769,7 +875,7 @@ async fn a_negative_amount_is_rejected(pool: PgPoolOptions, connect: PgConnectOp
 
     assert_eq!(
         rejected,
-        Err(RecordTransactionError::NegativeAmount { movement: 0 })
+        Err(RecordTransactionError::NegativeAmount { flow: 0 })
     );
     assert_positions(&app, &household, "2450.00", "0.00").await;
 }
@@ -792,7 +898,7 @@ async fn an_amount_in_fractions_of_a_cent_is_rejected(
         .await;
     assert_eq!(
         rejected,
-        Err(RecordTransactionError::NotWholeMinorUnits { movement: 0 })
+        Err(RecordTransactionError::NotWholeMinorUnits { flow: 0 })
     );
 
     let recorded = app
@@ -802,7 +908,7 @@ async fn an_amount_in_fractions_of_a_cent_is_rejected(
         )
         .await
         .unwrap();
-    assert_eq!(recorded.flows[1].amount.amount().to_string(), "3800.00");
+    assert_eq!(recorded.flows[0].amount.amount().to_string(), "3800.00");
 }
 
 /// `docs/conventions.md`: a recorded amount is below 10^18 in magnitude.
@@ -827,7 +933,7 @@ async fn an_amount_of_ten_to_the_eighteen_or_more_is_out_of_range(
         .await;
     assert_eq!(
         rejected,
-        Err(RecordTransactionError::AmountOutOfRange { movement: 0 })
+        Err(RecordTransactionError::AmountOutOfRange { flow: 0 })
     );
 
     app.record_transaction(
@@ -981,8 +1087,8 @@ async fn before_first_setup_the_command_is_unavailable(
     assert_eq!(rejected, Err(RecordTransactionError::Unavailable));
 }
 
-/// The checks run in order (ADR-0072; `crates/ledger/SPEC.md`): the amount (whole
-/// cents, the range, zero, the sign), then what the movement names, `from` before `to`
+/// The checks run in order (`crates/ledger/SPEC.md`): the amount (whole
+/// cents, the range, zero, the sign), then what the flow names, `from` before `to`
 /// (for money in, the counterparty before the account), then the dates (tracked, after
 /// the opening balance, not after today), so that a member fixes what they typed before
 /// what they chose. Each case but the last breaks two rules and expects the earlier one.
@@ -1004,7 +1110,7 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
     let cases = [
         (
             money_in(unknown_account, unknown_party, tomorrow, "0.001"),
-            RecordTransactionError::NotWholeMinorUnits { movement: 0 },
+            RecordTransactionError::NotWholeMinorUnits { flow: 0 },
         ),
         (
             money_in(
@@ -1013,15 +1119,15 @@ async fn the_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOptions)
                 tomorrow,
                 "1000000000000000000",
             ),
-            RecordTransactionError::AmountOutOfRange { movement: 0 },
+            RecordTransactionError::AmountOutOfRange { flow: 0 },
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "0.00"),
-            RecordTransactionError::ZeroAmount { movement: 0 },
+            RecordTransactionError::ZeroAmount { flow: 0 },
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "-1.00"),
-            RecordTransactionError::NegativeAmount { movement: 0 },
+            RecordTransactionError::NegativeAmount { flow: 0 },
         ),
         (
             money_in(unknown_account, unknown_party, tomorrow, "3800.00"),
