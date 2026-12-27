@@ -242,8 +242,9 @@ This replaces the live database with a backup, for example to undo a failed rele
 
 ## Letting a member sign in
 
-A member added in the app has no login identity until one is mapped to them (S-014).
-To let them sign in:
+A member added in the app has no login identity until one is mapped to them. **Mapping
+them in the app is not built yet (S-014):** until it is, only the member created at first
+setup can sign in. Then, to let a member sign in:
 
 1. In Iasion, map their email to them as a login identity.
 2. In the Zero Trust dashboard, add the same email to the household's rule group.

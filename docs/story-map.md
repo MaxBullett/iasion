@@ -1,8 +1,7 @@
 # Story map
 
-Status: backbone, A1 tasks, first A2 tasks, R1 stories (reviewed in the R1 event
-storming).
-Tasks for A3 to A5 and stories beyond R1 follow.
+Holds the backbone, the tasks of A1 and A2 and the stories of R1. Tasks for A3 to A5 and
+stories beyond R1 follow.
 
 Left to right is the user's flow, not build order. Build order comes from release slices.
 
@@ -14,7 +13,7 @@ Left to right is the user's flow, not build order. Build order comes from releas
 | A2 | Understand the present | Balance sheet, net worth, cash flows, where money comes from and goes, per member and per pool. |
 | A3 | Explore the future | Projections and scenarios, shown as distributions. |
 | A4 | Decide | Compare strategies and commit to a plan. |
-| A5 | Monitor | Plan vs. actual, forecast error, drift, attribution. |
+| A5 | Monitor | Plan vs. actual, forecast error, drift, outcome attribution. |
 
 ## Tasks
 
@@ -61,13 +60,33 @@ _TBD_
 | Release | Theme | Definition |
 |---|---|---|
 | R1 | Manual ledger | [releases/r1.md](releases/r1.md) |
-| R2 | Import and reconciliation (provisional) | Import, deduplication, transfer matching, resolving checkpoint differences |
+| R2 | Import and checkpoint differences (provisional) | Import, deduplication, transfer matching, resolving checkpoint differences |
 
 ## Stories
 
 Format: `S-###`, activity, task ID, story, acceptance criteria (Given/When/Then).
-Notes marked **OQ** depend on an open question and are provisional until it is resolved.
 Cross-cutting stories that belong to no activity are marked with activity `-`.
+
+| Story | Status |
+|---|---|
+| S-001 Set up the household | built |
+| S-002 Register a counterparty | built |
+| S-003 Register an account | built |
+| S-004 Record an opening balance | built |
+| S-005 Record income | built |
+| S-006 Record spending | built |
+| S-007 Record a transfer between own accounts | built |
+| S-008 Correct or void a flow | built |
+| S-009 Define purposes | |
+| S-010 Assign a purpose to a flow | |
+| S-011 Record a checkpoint | |
+| S-012 View the balance sheet | |
+| S-013 View in and out | |
+| S-014 Sign in | in part: a request is served as the member its email maps to; mapping and removing emails is not built |
+| S-015 Correct household data | |
+| S-016 View an account's transactions | |
+
+The app shell (OQ-049) comes next, before S-009.
 
 ### S-001: Set up the household
 

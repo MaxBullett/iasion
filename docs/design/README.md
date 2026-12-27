@@ -45,7 +45,7 @@ spec says what each token is for.
   `signal`. A pill is never clickable.
 - **Validate early, in three levels.** Rejected (`error`): it cannot be saved as it is.
   Warned (`attention`): it can be saved, but look first. Noted (`info`): shown, nothing
-  blocked. The backend decides; the frontend asks it and shows the answer
+  blocked. The backend decides, for now on save only; the frontend shows the answer
   (`docs/conventions.md`, Where logic lives).
 - **Say it where the person is looking.** Hints, messages, confirmations and follow-up
   actions appear next to what they are about: at the field, at the save button, inside
@@ -61,8 +61,8 @@ spec says what each token is for.
 - Plain, short, active. Name things the way the household does: "Joint current
   account", "Groceries".
 - Use the [glossary](../glossary.md)'s terms for the domain (position, checkpoint,
-  opening balance, purpose, member, unclassified) and explain what follows from them:
-  "Its opening balance is on 25 Oct, so nothing is known about it before then."
+  starting point, purpose, member, unclassified) and explain what follows from them:
+  "Tracked from 26 Oct, so nothing is known about it before then."
 - No judgement of money. In and out are told apart by sign and direction, never by good
   or bad colours. `error` is only for input that cannot be saved.
 - Errors say what is wrong and how to fix it, with the actual values: "Ownership shares

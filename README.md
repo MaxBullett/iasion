@@ -9,9 +9,10 @@ should go.
 
 ## Status
 
-Pre-alpha. The walking skeleton runs: a page that shows who is signed in, from the
-browser through the API to the database, deployable behind Cloudflare Access. The
-first release's stories come next.
+Pre-alpha. It can set up a household, register counterparties and accounts, and record,
+correct and void money in, money out and transfers. The views that make sense of it, such
+as the balance sheet, are not there yet. The [story map](docs/story-map.md#stories) says
+what is built.
 
 ## What it is
 
@@ -33,7 +34,8 @@ first release's stories come next.
 | [docs/conventions.md](docs/conventions.md) | Domain and code patterns |
 | [docs/story-map.md](docs/story-map.md) | User activities, tasks, stories |
 | [docs/releases/](docs/releases/) | Release definitions |
-| [docs/adr/](docs/adr/) | Architecture decision records |
+| [docs/design/](docs/design/README.md) | Design system |
+| [docs/adr/](docs/adr/) | Why expensive decisions were made |
 | [docs/open-questions.md](docs/open-questions.md) | Unresolved decisions |
 | [docs/deployment.md](docs/deployment.md) | Running an instance: setup, updates, backups |
 | [AGENTS.md](AGENTS.md) | Rules for AI coding agents (also `CLAUDE.md`) |

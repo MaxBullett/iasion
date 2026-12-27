@@ -1,6 +1,6 @@
 # Kernel primitives
 
-Status: draft v0.5. Sections marked *(ADR-0007)* follow from
+Sections marked *(ADR-0007)* follow from
 [ADR-0007](adr/0007-onboarding-present-first.md); their open details are listed in
 `docs/open-questions.md`. Flows follow
 [ADR-0013](adr/0013-signed-flows-on-accounts.md); the day boundary and occurred-at
@@ -133,7 +133,8 @@ signed amount. A positive amount increases the position. A transaction groups fl
 
 - **Invariant:** the flows of a transaction net to zero per unit. The transaction
   enforces it; a set of flows that does not net to zero is rejected. Example, a cash
-  withdrawal with a fee: current account -202.00, cash wallet +200.00, bank +2.00.
+  withdrawal with a fee: current account -200.00 and -2.00, cash wallet +200.00, bank
+  +2.00.
 - Every flow is on an account, never directly against a party.
 - A transaction need not touch a household account. Transactions between outside
   parties affect no household view.
@@ -157,7 +158,7 @@ signed amount. A positive amount increases the position. A transaction groups fl
 - Facts use exact decimals and are append-only. A correction is a new version of the
   whole transaction; voiding is a final version marking it void
   ([ADR-0010](adr/0010-corrections-as-versions.md)).
-- A realized flow may be linked to the generator that predicted it (reconciliation).
+- A realized flow may be linked to the generator that predicted it (matching).
 - *(ADR-0007)* **Missing data is never zero.** An aggregate of flows over an
   interval that is not completely covered is partial or unknown, and must say so.
 - A figure carries flags (approximate; partial, with named exclusions), and a total
@@ -243,8 +244,8 @@ Evidence that facts are derived from: statements, receipts, contracts, assessmen
 ### Assumptions
 
 - Generators and series are parameterized by **assumption sets**, which are versioned.
-- Without versioned assumptions, attribution (did reality change, or did we change our
-  minds?) is impossible.
+- Without versioned assumptions, outcome attribution (did reality change, or did we
+  change our minds?) is impossible.
 
 ## Composition examples
 
@@ -261,4 +262,4 @@ Evidence that facts are derived from: statements, receipts, contracts, assessmen
 
 ## Open points
 
-See `docs/open-questions.md` (OQ-001, OQ-002, OQ-009 to OQ-016).
+See `docs/open-questions.md` (OQ-001 to OQ-003, OQ-010 to OQ-016).

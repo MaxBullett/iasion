@@ -13,14 +13,13 @@ Specs are never generated from code.
 | `docs/primitives.md` | Core kernel primitives and their invariants |
 | `docs/glossary.md` | Ubiquitous language. Use these terms exactly. |
 | `docs/conventions.md` | Domain patterns (binding) and code conventions |
-| `docs/story-map.md` | Activities, tasks, stories, with IDs |
+| `docs/story-map.md` | Activities, tasks, stories, with IDs and what is built |
 | `docs/releases/` | Release definitions: scope, done criteria, enablers |
 | `docs/open-questions.md` | Unresolved decisions and unknowns |
-| `docs/event-storming/` | Event stormings per release. Closed ones are not reopened. |
-| `docs/adr/` | Architecture decision records (index in `docs/adr/README.md`) |
+| `docs/adr/` | Why decisions that are expensive to reverse were made (index in `docs/adr/README.md`). Not needed to learn how something works. |
 | `docs/design/` | Design system: principles, patterns, charts, components (tokens in `web/src/styles/tokens.css`) |
 | `fixtures/` | Test fixtures. `fixtures/private/` is gitignored. |
-| `crates/<context>/SPEC.md` | Per-context spec (once the crates exist, ADR-0034) |
+| `crates/<context>/SPEC.md` | Per-context spec |
 
 Read `goal-and-requirements.md`, `docs/primitives.md`, `docs/glossary.md` and
 `docs/conventions.md` before any task.
@@ -39,10 +38,13 @@ Read `goal-and-requirements.md`, `docs/primitives.md`, `docs/glossary.md` and
    a glossary entry in the same change.
 4. **Specs change with code.** When you change a boundary, contract, invariant or decision,
    update the corresponding spec in the same change.
-5. **Decisions go in ADRs.** Any decision that constrains future work gets an ADR. An
-   ADR is `proposed` while it is worked on and may be edited until then; it is
-   accepted when it merges to `main`. Accepted ADRs are never edited; they are
-   superseded by new ones.
+5. **Specs say what is true, ADRs say why.** A spec stands on its own: nobody needs an ADR
+   to learn how something works. Write an ADR only for a decision that is expensive to
+   reverse, about a page long, with the alternatives that lost. Everything else, such as
+   details of the interface or of an endpoint, goes into the spec, and its reasons into
+   the pull request. When a decision changes, its ADR changes in the same pull request;
+   git keeps the old one. An ADR that no longer decides anything is deleted, and its line
+   in the index says where its content went.
 6. **Never commit personal data or secrets.** See "Personal data and secrets" below. This
    rule has no exceptions and overrides convenience.
 7. **Traceability.** Stories have IDs (`S-###`), activities (`A#`) and tasks (`A#.#`) too. Specs reference
@@ -170,20 +172,22 @@ Refs: <IDs>
 
 1. Confirm the story and its acceptance criteria (Given/When/Then) exist in the spec.
    Create the story branch. A question the specs do not answer is resolved in that
-   branch: an open question, and an ADR if needed (rule 1). A closed event storming is
-   not reopened.
-   The ADR stays `proposed` while the story is built: what building and testing teach
-   goes into it, not into a new ADR. Its status turns `accepted`, with "Refined by" and
-   "Superseded" lines on the ADRs it changes, in the branch's last commit before the
-   merge.
+   branch: an open question, and an ADR if it needs one (rules 1 and 5).
+   The ADR stays `proposed` while the story is built, and what building and testing teach
+   goes into it. Its status turns `accepted` in the branch's last commit before the merge.
 2. Write tests from the acceptance criteria first. Commit them. Stop for human review of
    the tests.
 3. Implement until tests pass, committing each green step. Do not change tests to make
    them pass without review.
-4. Update specs and glossary if anything changed, in the same branch.
+4. Update specs and glossary if anything changed, in the same branch, and mark the story
+   as built in the story map.
 5. Open a pull request titled like the final squash commit, listing the story ID, the
    acceptance criteria covered and the ADRs it accepts, with a How to test section that
    walks through them in the dev environment. Merging it accepts those ADRs.
+
+An event storming or a similar exercise is a tool for writing specs, not a spec: its
+results go into the specs, and the document is deleted once they are there. A question that
+is answered shrinks to a line in `docs/open-questions.md`, and its answer goes into the spec.
 
 ## Testing expectations
 
@@ -194,8 +198,5 @@ Refs: <IDs>
 
 ## Status
 
-R1 is defined (`docs/releases/r1.md`), its event storming is closed
-(`docs/event-storming/r1.md`, context map in `architecture.md`), its infrastructure
-enablers are decided (ADR-0033 to ADR-0043), and the walking skeleton is built: the
-round trip from the browser to the database, CI, and the deployment
-(`docs/deployment.md`). Next: R1's stories.
+R1 (`docs/releases/r1.md`) is in progress. The story map says which stories are built.
+Next: the app shell (OQ-049), then S-009.

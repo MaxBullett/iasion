@@ -54,8 +54,8 @@ Three levels, decided by the backend and shown where the input is:
 | Warned | `attention` | Yes, after a look | an icon and a message under the field; saving stays possible |
 | Noted | `info` | Yes | an icon and a message under the field |
 
-- Ask the API as soon as a field is complete (on blur or after a short pause), not only
-  on save.
+- The API is asked on save. Asking as soon as a field is complete, e.g. for a date before
+  tracking starts, is wanted but not built.
 - Keep what was typed when something is rejected; never clear a field.
 - One message per field, the most severe first. A failure of the whole request (the
   server refused it or cannot be reached) sits above the save button, in an Error box.
