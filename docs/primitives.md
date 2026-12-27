@@ -9,9 +9,11 @@ an opening balance follows [ADR-0015](adr/0015-life-of-an-opening-balance.md); f
 identity follows [ADR-0016](adr/0016-purposes-on-counterparty-flows.md). Ending
 assignments, member attribution and rounding follow ADR-0017 to ADR-0019.
 
-The kernel models money the way stock-flow consistent models do: everything is a stock
-held by a party, or a flow between stocks, and nothing appears or disappears without a
-counterparty.
+The kernel uses the accounting of stock-flow consistent models: everything is a stock held by
+a party, or a flow between stocks, and nothing appears or disappears without a counterparty.
+It keeps the household's side of it. What a counterparty holds or owes to others is not
+recorded, and neither is a bank's own side of a loan or a deposit. A change in value without a
+flow, such as a price that rises, is not modelled yet (OQ-047 for currencies).
 
 These primitives are the **kernel, not the domain language**. Bounded contexts speak in
 domain terms (loan, salary, support payment) that are typed compositions of these
@@ -25,7 +27,7 @@ primitives. Users and most code should never see `Generator<Flow<Unit>>`.
 | Account | A container at an institution, owned by one or more parties. |
 | Unit | What is being counted. |
 | Position | A quantity of a unit held in an account at a point in time. |
-| Flow / Transaction | A signed change to a position; a transaction groups flows that net to zero. |
+| Flow / Transaction | An amount that goes from one account to another; a transaction is one or more flows recorded together. |
 | Generator | A process that produces expected flows over time. |
 | Series | A time-indexed value, observed or simulated. |
 | Dimension | A tag orthogonal to structure, with provenance. |
@@ -38,7 +40,7 @@ Anything that can hold value or claims: household members, employers, banks, the
 state, legal entities, other private persons. The household itself is not a party
 ([ADR-0023](adr/0023-household-accounts-owned-by-members.md)).
 
-- External parties are modeled explicitly so every transaction is two-sided.
+- External parties are modeled explicitly so every flow has two sides.
 - Each party outside the boundary, system parties included, has one **implicit
   account**, created with the party, and no other account. Members have none: what a
   member holds is in an account they own, and a member is never a counterparty
@@ -78,7 +80,7 @@ A container that holds positions. Owned by one or more parties with ownership sh
   facts. A corrected ownership share applies to all dates
   ([ADR-0025](adr/0025-corrections-to-household-data.md)).
 - A member may own many accounts; one account may have many owners.
-- An implicit account is owned by its party alone, and is the other end of every flow
+- An implicit account is owned by its party alone, and is the other side of every flow
   with that party. No other account is registered for a party outside the boundary: a
   loan is a household account with a negative position, held at the lender
   ([ADR-0013](adr/0013-signed-flows-on-accounts.md),
@@ -92,8 +94,8 @@ A container that holds positions. Owned by one or more parties with ownership sh
   [ADR-0019](adr/0019-exact-shares-and-whole-minor-units.md)).
 - Each registered account has at most one **opening balance**: its positions at the
   end of a stated date, taken as given. It is recorded as a checkpoint plus a
-  transaction against the opening party, so positions at every date are the sum of
-  flows ([ADR-0011](adr/0011-opening-balance-as-transaction.md)). All other flows on
+  transaction against the opening party, so positions at every date follow from flows
+  alone ([ADR-0011](adr/0011-opening-balance-as-transaction.md)). All other flows on
   the account are dated after it
   ([ADR-0014](adr/0014-end-of-day-positions-and-occurred-at.md)). Implicit accounts
   never have one ([ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
@@ -127,19 +129,19 @@ A party's holding of a quantity of a unit, inside an account, at a point in time
 
 ## Flow and Transaction
 
-A flow is a signed change to the position of one account: an account, a unit and a
-signed amount. A positive amount increases the position. A transaction groups flows
-([ADR-0013](adr/0013-signed-flows-on-accounts.md)).
+A flow is an amount of a unit that goes from one account to another. A transaction is one or
+more flows recorded together ([ADR-0013](adr/0013-signed-flows-on-accounts.md)).
 
-- **Invariant:** the flows of a transaction net to zero per unit. The transaction
-  enforces it; a set of flows that does not net to zero is rejected. Example, a cash
-  withdrawal with a fee: current account -200.00 and -2.00, cash wallet +200.00, bank
-  +2.00.
-- Every flow is on an account, never directly against a party.
-- A transaction need not touch a household account. Transactions between outside
-  parties affect no household view.
-- A **movement**, units going from one account to another, is derived from the flows
-  of a transaction. It is never stored.
+- An amount has no sign. The flow lowers the position of the account it leaves and raises
+  that of the account it reaches by the same amount.
+- **Invariant:** the positions of all accounts sum to zero per unit. It holds because a flow
+  always has two sides.
+- Every flow is between accounts, never directly between parties. At least one of the two is
+  a registered account.
+- Example, a cash withdrawal with a fee: 200.00 from the current account to the cash wallet,
+  and 2.00 from the current account to the bank.
+- What someone withholds before paying a member is recorded in full: the whole amount
+  arrives, and what was withheld leaves again.
 - A transaction's valid time is a civil date or a closed interval of civil dates, and
   all its flows share it. An **aggregate flow** uses an interval and stands in for many
   flows over that period. It is never prorated: derived positions from the first day of

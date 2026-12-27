@@ -7,8 +7,8 @@
 // fields (ADR-0073). The other side is "From" for money in (counterparties only) and
 // "To" for money out (counterparties, then the tracked accounts, in two groups). Money
 // out asks for a fee, with "Charged by" once a fee is entered: institutions only,
-// prefilled with the account's institution. The request is a list of movements
-// (ADR-0072). The date field, "When", takes a date or a period, picked in two steps,
+// prefilled with the account's institution. The request is a list of flows
+// (ADR-0013). The date field, "When", takes a date or a period, picked in two steps,
 // start then end. It offers the accounts with a starting point, with a way to register a
 // new counterparty. After a save the form stays: every field goes back to its default
 // (today, the account used last, the rest empty), it folds back to the toggle with focus
@@ -165,7 +165,7 @@ function showMore(page: Page) {
 async function recordThroughApi(request: APIRequestContext, amount: string, note?: string) {
   await create(request, '/api/transactions', {
     date: '2026-10-14',
-    movements: [
+    flows: [
       {
         from: { account: accountIds.joint },
         to: { counterparty: grocerId },
@@ -257,7 +257,7 @@ const salaryStatus =
 /**
  * S-005: "Given an account with an opening balance at 2026-09-30 and employer party
  * "ACME GmbH", when I record income of EUR 3,800.00 from ACME GmbH into the account at
- * 2026-10-28, then one transaction is stored with two flows …". What was saved is said
+ * 2026-10-28, then one transaction is stored with one flow …". What was saved is said
  * to screen readers, and shows as a recent entry (ADR-0074, decisions 2 and 4).
  */
 test('records income and says what was saved', async ({ page, request }) => {
@@ -269,13 +269,15 @@ test('records income and says what was saved', async ({ page, request }) => {
 
   expect(answer.status()).toBe(201)
   const transaction = (await answer.json()) as {
-    flows: { account: { kind: string; name?: string }; amount: { amount: string } }[]
+    flows: unknown[]
     note: string | null
   }
-  // The movement's `from` first: ACME GmbH's, then the account's (ADR-0072, decision 3).
-  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-3800.00', '3800.00'])
-  expect(transaction.flows[0]!.account).toMatchObject({ kind: 'implicit' })
-  expect(transaction.flows[1]!.account).toMatchObject({ kind: 'registered', name: joint })
+  expect(transaction.flows).toHaveLength(1)
+  expect(transaction.flows[0]).toMatchObject({
+    from: { kind: 'implicit', party: { name: 'ACME GmbH' } },
+    to: { kind: 'registered', name: joint },
+    amount: { amount: '3800.00', unit: 'EUR' },
+  })
   expect(transaction.note).toBe('October salary, includes bonus')
   await expect(announced(page)).toHaveText(salaryStatus)
   await expect(rows(page)).toHaveCount(1)
@@ -283,7 +285,7 @@ test('records income and says what was saved', async ({ page, request }) => {
 })
 
 /**
- * ADR-0072, decision 9: money in is one movement from the counterparty into the
+ * ADR-0072, decision 9: money in is one flow from the counterparty to the
  * account, the amount without a sign or separators, the date read.
  */
 test('sends money in as the API takes it', async ({ page, request }) => {
@@ -294,18 +296,18 @@ test('sends money in as the API takes it', async ({ page, request }) => {
   const answer = await submit(page)
 
   const body = answer.request().postDataJSON() as {
-    movements: { from: { counterparty?: string }; to: unknown; amount: unknown }[]
+    flows: { from: { counterparty?: string }; to: unknown; amount: unknown }[]
   }
   expect(body).toMatchObject({
     date: '2026-10-28',
     note: 'October salary, includes bonus',
   })
-  expect(body.movements).toHaveLength(1)
-  expect(body.movements[0]).toMatchObject({
+  expect(body.flows).toHaveLength(1)
+  expect(body.flows[0]).toMatchObject({
     to: { account: accountIds.joint },
     amount: { amount: '3800.00', unit: 'EUR' },
   })
-  expect(body.movements[0]!.from.counterparty).toEqual(expect.any(String))
+  expect(body.flows[0]!.from.counterparty).toEqual(expect.any(String))
 })
 
 /** S-005: "A note is optional." */
@@ -1063,9 +1065,9 @@ test('names the counterparty after the choice, keeping what was entered', async 
 
 /**
  * S-006: "Given an account and party "Corner Grocer", when I record spending of EUR
- * 54.20 at Corner Grocer at 2026-10-14, then one transaction is stored with two flows,
- * EUR -54.20 on the account and EUR +54.20 on Corner Grocer's implicit account". What
- * was saved names where it went (ADR-0074, decision 4).
+ * 54.20 at Corner Grocer at 2026-10-14, then one transaction is stored with one flow
+ * of EUR 54.20 from the account to Corner Grocer". What was saved names where it went
+ * (ADR-0074, decision 4).
  */
 test('records spending and says what was saved', async ({ page, request }) => {
   await trackJoint(request)
@@ -1075,20 +1077,20 @@ test('records spending and says what was saved', async ({ page, request }) => {
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  // ADR-0072, decision 9: one movement from the account to Corner Grocer.
+  // ADR-0072, decision 9: one flow from the account to Corner Grocer.
   const body = answer.request().postDataJSON() as {
     date: string
-    movements: { from: unknown; to: { counterparty?: string }; amount: unknown }[]
+    flows: { from: unknown; to: { counterparty?: string }; amount: unknown }[]
   }
   expect(body.date).toBe('2026-10-14')
-  expect(body.movements).toHaveLength(1)
-  expect(body.movements[0]).toMatchObject({
+  expect(body.flows).toHaveLength(1)
+  expect(body.flows[0]).toMatchObject({
     from: { account: accountIds.joint },
     amount: { amount: '54.20', unit: 'EUR' },
   })
-  expect(body.movements[0]!.to.counterparty).toEqual(expect.any(String))
+  expect(body.flows[0]!.to.counterparty).toEqual(expect.any(String))
   const transaction = (await answer.json()) as { flows: { amount: { amount: string } }[] }
-  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['-54.20', '54.20'])
+  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['54.20'])
   await expect(announced(page)).toHaveText(groceriesStatus)
 })
 
@@ -1173,7 +1175,7 @@ test('records spending over a period typed as a month', async ({ page, request }
   expect(answer.status()).toBe(201)
   expect(answer.request().postDataJSON()).toMatchObject({
     interval: { first: '2026-10-01', last: '2026-10-31' },
-    movements: [{ from: { account: accountIds.joint } }],
+    flows: [{ from: { account: accountIds.joint } }],
   })
   expect(answer.request().postDataJSON()).not.toHaveProperty('date')
   expect(((await answer.json()) as { valid_time: unknown }).valid_time).toEqual({
@@ -1200,7 +1202,7 @@ test('records money in over a period', async ({ page, request }) => {
   expect(answer.status()).toBe(201)
   expect(answer.request().postDataJSON()).toMatchObject({
     interval: { first: '2026-10-01', last: '2026-10-31' },
-    movements: [{ to: { account: accountIds.joint } }],
+    flows: [{ to: { account: accountIds.joint } }],
   })
 })
 
@@ -1458,8 +1460,8 @@ async function enterWithdrawal(page: Page) {
 const withdrawalStatus =
   "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, fee EUR 2.00 to Example Bank, Sat 10 Oct 2026"
 
-/** The request's movements, as the form sent them. */
-type SentMovement = {
+/** The request's flows, as the form sent them. */
+type SentFlow = {
   from: { account?: string; counterparty?: string }
   to: { account?: string; counterparty?: string }
   amount: { amount: string; unit: string }
@@ -1542,10 +1544,9 @@ test('keeps creating a counterparty in its group, by keyboard and when nothing m
 
 /**
  * S-007: "Given the same withdrawal with a EUR 2.00 fee, when I record it, then it is
- * one transaction with four flows: EUR -200.00 and EUR -2.00 on the current account,
- * EUR +200.00 on the wallet and EUR +2.00 on Example Bank's implicit account." Charged
- * by is prefilled with the account's institution; the fee is a second movement
- * (ADR-0072, decisions 3, 9 and 10).
+ * one transaction with two flows: EUR 200.00 from the current account to the wallet and
+ * EUR 2.00 from the current account to Example Bank." Charged by is prefilled with the
+ * account's institution (ADR-0072, decisions 9 and 10).
  */
 test('records a withdrawal with a fee charged by the bank', async ({ page, request }) => {
   await trackJoint(request)
@@ -1557,28 +1558,23 @@ test('records a withdrawal with a fee charged by the bank', async ({ page, reque
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  const body = answer.request().postDataJSON() as { date: string; movements: SentMovement[] }
+  const body = answer.request().postDataJSON() as { date: string; flows: SentFlow[] }
   expect(body.date).toBe('2026-10-10')
-  expect(body.movements).toHaveLength(2)
-  expect(body.movements[0]).toEqual({
+  expect(body.flows).toHaveLength(2)
+  expect(body.flows[0]).toEqual({
     from: { account: accountIds.joint },
     to: { account: accountIds.wallet },
     amount: { amount: '200.00', unit: 'EUR' },
   })
-  expect(body.movements[1]).toMatchObject({
+  expect(body.flows[1]).toMatchObject({
     from: { account: accountIds.joint },
     amount: { amount: '2.00', unit: 'EUR' },
   })
   const transaction = (await answer.json()) as {
-    flows: { account: { kind: string; name?: string }; amount: { amount: string } }[]
+    flows: { to: unknown; amount: { amount: string } }[]
   }
-  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual([
-    '-200.00',
-    '200.00',
-    '-2.00',
-    '2.00',
-  ])
-  expect(transaction.flows[3]!.account).toMatchObject({
+  expect(transaction.flows.map((flow) => flow.amount.amount)).toEqual(['200.00', '2.00'])
+  expect(transaction.flows[1]!.to).toMatchObject({
     kind: 'implicit',
     party: { name: 'Example Bank' },
   })
@@ -1592,7 +1588,7 @@ test('records a withdrawal with a fee charged by the bank', async ({ page, reque
   await expect(row.getByRole('img', { name: 'Transfer' })).toBeVisible()
 })
 
-/** S-007: a withdrawal without a fee is one movement, and Charged by is not asked. */
+/** S-007: a withdrawal without a fee is one flow, and Charged by is not asked. */
 test('records a withdrawal without a fee', async ({ page, request }) => {
   await trackJoint(request)
   await trackWallet(request)
@@ -1604,8 +1600,8 @@ test('records a withdrawal without a fee', async ({ page, request }) => {
   const answer = await submit(page)
 
   expect(answer.status()).toBe(201)
-  const body = answer.request().postDataJSON() as { movements: SentMovement[] }
-  expect(body.movements).toHaveLength(1)
+  const body = answer.request().postDataJSON() as { flows: SentFlow[] }
+  expect(body.flows).toHaveLength(1)
   await expect(announced(page)).toHaveText(
     "Recorded EUR 200.00 from Joint current account to Alex's cash wallet, Sat 10 Oct 2026",
   )
@@ -1701,8 +1697,8 @@ test('offers only tracked accounts as To', async ({ page, request }) => {
 
 /**
  * S-007: "when I record them as one aggregate transfer of EUR 400.00 … for 2026-10-01 to
- * 2026-10-31, then it is accepted", here with the fees of the month (ADR-0072,
- * decision 1).
+ * 2026-10-31, then it is accepted", here with the fees of the month
+ * (ADR-0013, decision 2).
  */
 test('records an aggregate withdrawal with a fee', async ({ page, request }) => {
   await trackJoint(request)
@@ -1718,10 +1714,10 @@ test('records an aggregate withdrawal with a fee', async ({ page, request }) => 
   expect(answer.status()).toBe(201)
   const body = answer.request().postDataJSON() as {
     interval: unknown
-    movements: SentMovement[]
+    flows: SentFlow[]
   }
   expect(body.interval).toEqual({ first: '2026-10-01', last: '2026-10-31' })
-  expect(body.movements.map(({ amount }) => amount.amount)).toEqual(['400.00', '6.00'])
+  expect(body.flows.map(({ amount }) => amount.amount)).toEqual(['400.00', '6.00'])
 })
 
 /**

@@ -51,7 +51,8 @@ All of these are binding.
 ### Aggregates and invariants
 
 - Invariants are enforced by the aggregate that owns them:
-  - Transaction: flows net to zero per unit.
+  - Transaction: at least one flow, each from one account to a different one, with an
+    amount without a sign and a registered account on at least one side (ADR-0013).
   - Account: ownership shares are exact fractions that sum to exactly 1 (ADR-0019);
     the owners of a registered account are members (ADR-0023, ADR-0056); at most one
     non-void opening balance, none on an implicit account (ADR-0015, ADR-0056).

@@ -3,9 +3,8 @@
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
 //! A correction restates the whole transaction and names the version it replaces
-//! (ADR-0010, ADR-0031); each of its movements names the flows it continues (ADR-0075,
-//! decision 12). A command names movements, not flows, so no correction can fail to net
-//! to zero; that flows must is covered by the Ledger's own tests (ADR-0061).
+//! (ADR-0010, ADR-0031); each of its flows names the flow it continues, or none
+//! (`crates/ledger/SPEC.md`, "Correcting and voiding").
 //!
 //! That a purpose follows its flow comes with S-010; here the flows' IDs are checked. The
 //! rules for checkpoints on the account come with S-011, the first story to record one.
@@ -22,14 +21,13 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, Continues, CorrectOpeningBalance, CorrectOpeningBalanceError,
-    CorrectTransaction, CorrectTransactionError, CorrectedMovement, CounterpartyKind, End,
-    Endpoint, FirstSetup, FlowId, MemberId, Money, Movement, OpeningBalance, OpeningBalanceId,
-    Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
-    RecordTransaction, RecordTransactionError, RecordedTransaction, RecordedTransactions,
-    RegisterAccount, RegisterCounterparty, RegisteredAccount, StartingPoint, TransactionId,
-    ValidTime, Version, VoidOpeningBalance, VoidOpeningBalanceError, VoidTransaction,
-    VoidTransactionError,
+    AccountId, AddMember, CorrectOpeningBalance, CorrectOpeningBalanceError, CorrectTransaction,
+    CorrectTransactionError, CorrectedFlow, CounterpartyKind, Direction, End, Endpoint,
+    EnteredFlow, FirstSetup, FlowId, MemberId, Money, OpeningBalance, OpeningBalanceId, Owner,
+    OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance, RecordTransaction,
+    RecordTransactionError, RecordedTransaction, RecordedTransactions, RegisterAccount,
+    RegisterCounterparty, RegisteredAccount, StartingPoint, TransactionId, ValidTime, Version,
+    VoidOpeningBalance, VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -200,8 +198,8 @@ fn eur(text: &str) -> Money {
     Money::eur(text.parse().unwrap()).unwrap()
 }
 
-fn at(movement: usize, end: End) -> Place {
-    Place { movement, end }
+fn at(flow: usize, end: End) -> Place {
+    Place { flow, end }
 }
 
 fn on(day: Date) -> ValidTime {
@@ -224,8 +222,8 @@ fn exact(amount: &str) -> Option<Position> {
     })
 }
 
-fn moving(from: Endpoint, to: Endpoint, amount: &str) -> Movement {
-    Movement {
+fn moving(from: Endpoint, to: Endpoint, amount: &str) -> EnteredFlow {
+    EnteredFlow {
         from,
         to,
         amount: amount.parse().unwrap(),
@@ -233,7 +231,7 @@ fn moving(from: Endpoint, to: Endpoint, amount: &str) -> Movement {
 }
 
 /// Money out of EUR `amount` from Alex's current account to Corner Grocer.
-fn groceries(household: &Household, amount: &str) -> Movement {
+fn groceries(household: &Household, amount: &str) -> EnteredFlow {
     moving(
         Endpoint::Account(household.current),
         Endpoint::Counterparty(household.grocer),
@@ -242,7 +240,7 @@ fn groceries(household: &Household, amount: &str) -> Movement {
 }
 
 /// A cash withdrawal of EUR 200.00, from Alex's current account to the wallet.
-fn withdrawal(household: &Household) -> Movement {
+fn withdrawal(household: &Household) -> EnteredFlow {
     moving(
         Endpoint::Account(household.current),
         Endpoint::Account(household.wallet),
@@ -251,7 +249,7 @@ fn withdrawal(household: &Household) -> Movement {
 }
 
 /// A fee of EUR `amount` on Alex's current account, charged by Example Bank.
-fn fee(household: &Household, amount: &str) -> Movement {
+fn fee(household: &Household, amount: &str) -> EnteredFlow {
     moving(
         Endpoint::Account(household.current),
         Endpoint::Counterparty(household.bank),
@@ -259,18 +257,18 @@ fn fee(household: &Household, amount: &str) -> Movement {
     )
 }
 
-/// Records `movements` on `day`, without a note.
+/// Records `flows` on `day`, without a note.
 async fn record(
     app: &PgApp,
     acting: MemberId,
     day: Date,
-    movements: Vec<Movement>,
+    flows: Vec<EnteredFlow>,
 ) -> RecordedTransaction {
     app.record_transaction(
         acting,
         RecordTransaction {
             valid_time: on(day),
-            movements,
+            flows,
             note: None,
         },
     )
@@ -289,35 +287,29 @@ async fn recorded_groceries(app: &PgApp, household: &Household) -> RecordedTrans
     .await
 }
 
-/// `movement`, continuing the two flows that movement `n` of `replaced` made.
-fn continuing(replaced: &RecordedTransaction, n: usize, movement: Movement) -> CorrectedMovement {
-    CorrectedMovement {
-        movement,
-        continues: Some(Continues {
-            from: replaced.flows[2 * n].id,
-            to: replaced.flows[2 * n + 1].id,
-        }),
+/// `flow`, continuing flow `n` of `replaced`.
+fn continuing(replaced: &RecordedTransaction, n: usize, flow: EnteredFlow) -> CorrectedFlow {
+    CorrectedFlow {
+        flow,
+        continues: Some(replaced.flows[n].id),
     }
 }
 
-/// `movement`, new in this version.
-fn new(movement: Movement) -> CorrectedMovement {
-    CorrectedMovement {
-        movement,
+/// `flow`, new in this version.
+fn new(flow: EnteredFlow) -> CorrectedFlow {
+    CorrectedFlow {
+        flow,
         continues: None,
     }
 }
 
-/// A correction of `replaced` to `movements`, its valid time and note unchanged.
-fn correction(
-    replaced: &RecordedTransaction,
-    movements: Vec<CorrectedMovement>,
-) -> CorrectTransaction {
+/// A correction of `replaced` to `flows`, its valid time and note unchanged.
+fn correction(replaced: &RecordedTransaction, flows: Vec<CorrectedFlow>) -> CorrectTransaction {
     CorrectTransaction {
         transaction: replaced.id,
         version: replaced.version.number,
         valid_time: replaced.valid_time,
-        movements,
+        flows,
         note: replaced.note.clone(),
     }
 }
@@ -349,15 +341,16 @@ fn amounts(transaction: &RecordedTransaction) -> Vec<Money> {
     transaction.flows.iter().map(|flow| flow.amount).collect()
 }
 
-/// What a transaction currently is, as stored: flow IDs, accounts and amounts, in order.
-async fn stored(app: &PgApp, id: TransactionId) -> Vec<(FlowId, AccountId, Money)> {
+/// What a transaction currently is, as stored: each flow's ID, from, to and amount, in
+/// order.
+async fn stored(app: &PgApp, id: TransactionId) -> Vec<(FlowId, AccountId, AccountId, Money)> {
     app.transaction(id)
         .await
         .unwrap()
         .unwrap()
         .flows
         .iter()
-        .map(|flow| (flow.id, flow.account, flow.amount))
+        .map(|flow| (flow.id, flow.from, flow.to, flow.amount))
         .collect()
 }
 
@@ -399,7 +392,7 @@ async fn a_corrected_amount_replaces_the_original(pool: PgPoolOptions, connect: 
     assert_eq!(corrected.id, original.id);
     assert_eq!(corrected.version.number, 2);
     assert_eq!(corrected.version.recorded_by, household.alex);
-    assert_eq!(amounts(&corrected), vec![eur("-45.20"), eur("45.20")]);
+    assert_eq!(amounts(&corrected), vec![eur("45.20")]);
     assert_eq!(flow_ids(&corrected), flow_ids(&original));
     assert_eq!(
         app.position(household.current, october(14)).await.unwrap(),
@@ -430,9 +423,9 @@ async fn a_correction_makes_no_reversing_flow(pool: PgPoolOptions, connect: PgCo
 
     assert_eq!(
         app.in_and_out_flows(original.id).await.unwrap(),
-        vec![original.flows[1].id]
+        vec![(original.flows[0].id, Direction::Out)]
     );
-    assert_eq!(stored(&app, original.id).await.len(), 2);
+    assert_eq!(stored(&app, original.id).await.len(), 1);
     assert_eq!(ids(&recent(&app, household.alex).await), vec![original.id]);
 }
 
@@ -473,7 +466,7 @@ async fn figures_as_known_before_the_correction_use_the_original(
 }
 
 /// Given a cash withdrawal with a fee, when I correct the fee, then a new version of the
-/// whole transaction is stored and it still nets to zero. Its flows keep their IDs.
+/// whole transaction is stored. Its flows keep their IDs, the withdrawal too.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_corrected_fee_is_a_new_version_of_the_whole_transaction(
     pool: PgPoolOptions,
@@ -503,10 +496,7 @@ async fn a_corrected_fee_is_a_new_version_of_the_whole_transaction(
         .await
         .unwrap();
 
-    assert_eq!(
-        amounts(&corrected),
-        vec![eur("-200.00"), eur("200.00"), eur("-3.50"), eur("3.50")]
-    );
+    assert_eq!(amounts(&corrected), vec![eur("200.00"), eur("3.50")]);
     assert_eq!(flow_ids(&corrected), flow_ids(&original));
     assert_eq!(
         app.position(household.current, october(10)).await.unwrap(),
@@ -514,10 +504,10 @@ async fn a_corrected_fee_is_a_new_version_of_the_whole_transaction(
     );
 }
 
-/// When I remove the fee, then its flows are not in the new version; when I add a fee
-/// again, then its flows have new IDs (ADR-0016, ADR-0075, decision 11).
+/// When I remove the fee, then its flow is not in the new version; when I add a fee again,
+/// then its flow has a new ID (ADR-0016, ADR-0075, decision 11).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn a_fee_removed_and_added_again_has_new_flows(
+async fn a_fee_removed_and_added_again_is_a_new_flow(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -555,12 +545,14 @@ async fn a_fee_removed_and_added_again_has_new_flows(
         .await
         .unwrap();
 
-    assert_eq!(flow_ids(&without), flow_ids(&original)[..2]);
+    assert_eq!(flow_ids(&without), flow_ids(&original)[..1]);
     assert_eq!(again.version.number, 3);
-    assert_eq!(flow_ids(&again)[..2], flow_ids(&original)[..2]);
-    for flow in &flow_ids(&again)[2..] {
-        assert!(!flow_ids(&original).contains(flow), "an ended flow is back");
-    }
+    assert_eq!(again.flows.len(), 2);
+    assert_eq!(again.flows[0].id, original.flows[0].id);
+    assert!(
+        !flow_ids(&original).contains(&again.flows[1].id),
+        "an ended flow is back"
+    );
 }
 
 /// Given a flow recorded on Alex's current account, when I correct its account to the
@@ -658,10 +650,10 @@ async fn an_account_tracked_too_late_is_rejected(pool: PgPoolOptions, connect: P
 }
 
 /// Given money in recorded by mistake for money out, when I correct it to money out, then
-/// each flow keeps its ID and has the opposite sign, and `from` is listed before `to`
-/// (ADR-0075, decisions 11 and 13), however it is read.
+/// the flow keeps its ID, its two sides are swapped and its amount is unchanged (ADR-0075,
+/// decision 11), however it is read. It counts as out instead of in.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn money_in_corrected_to_money_out_keeps_its_flows(
+async fn money_in_corrected_to_money_out_keeps_its_flow(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -678,43 +670,47 @@ async fn money_in_corrected_to_money_out_keeps_its_flows(
         )],
     )
     .await;
-    let [grocers, accounts] = [original.flows[0].id, original.flows[1].id];
+    let flow = original.flows[0].id;
+    assert_eq!(
+        app.in_and_out_flows(original.id).await.unwrap(),
+        vec![(flow, Direction::In)]
+    );
 
     let corrected = app
         .correct_transaction(
             household.alex,
             correction(
                 &original,
-                vec![CorrectedMovement {
-                    movement: groceries(&household, "54.20"),
-                    continues: Some(Continues {
-                        from: accounts,
-                        to: grocers,
-                    }),
-                }],
+                vec![continuing(&original, 0, groceries(&household, "54.20"))],
             ),
         )
         .await
         .unwrap();
 
-    assert_eq!(flow_ids(&corrected), vec![accounts, grocers]);
-    assert_eq!(amounts(&corrected), vec![eur("-54.20"), eur("54.20")]);
+    assert_eq!(corrected.flows[0].from, original.flows[0].to);
+    assert_eq!(corrected.flows[0].to, original.flows[0].from);
     assert_eq!(
         stored(&app, original.id).await,
-        vec![
-            (accounts, household.current, eur("-54.20")),
-            (
-                grocers,
-                implicit_account(&app, household.grocer).await,
-                eur("54.20")
-            ),
-        ]
+        vec![(
+            flow,
+            household.current,
+            implicit_account(&app, household.grocer).await,
+            eur("54.20")
+        )]
+    );
+    assert_eq!(
+        app.in_and_out_flows(original.id).await.unwrap(),
+        vec![(flow, Direction::Out)]
+    );
+    assert_eq!(
+        app.position(household.current, october(14)).await.unwrap(),
+        exact("1145.80")
     );
     assert_eq!(recent(&app, household.alex).await, vec![corrected]);
 }
 
 /// A counterparty corrected to another, or to an account of the household, keeps the flow;
-/// on the household's account it no longer counts in in and out (ADR-0017, decision 1;
+/// to the household's account it no longer counts in in and out (ADR-0017, decision 1;
 /// ADR-0075, decision 11).
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn a_corrected_counterparty_keeps_its_flow(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -742,7 +738,7 @@ async fn a_corrected_counterparty_keeps_its_flow(pool: PgPoolOptions, connect: P
     assert_eq!(flow_ids(&acme), flow_ids(&original));
     assert_eq!(
         app.in_and_out_flows(original.id).await.unwrap(),
-        vec![original.flows[1].id]
+        vec![(original.flows[0].id, Direction::Out)]
     );
 
     let wallet = app
@@ -853,15 +849,15 @@ async fn a_correction_runs_the_checks_of_recording(pool: PgPoolOptions, connect:
     let cases = [
         (
             corrected_amount(&household, &original, "0.00"),
-            RecordTransactionError::ZeroAmount { movement: 0 },
+            RecordTransactionError::ZeroAmount { flow: 0 },
         ),
         (
             corrected_amount(&household, &original, "45.201"),
-            RecordTransactionError::NotWholeMinorUnits { movement: 0 },
+            RecordTransactionError::NotWholeMinorUnits { flow: 0 },
         ),
         (
             correction(&original, vec![]),
-            RecordTransactionError::NoMovements,
+            RecordTransactionError::NoFlows,
         ),
         (
             CorrectTransaction {
@@ -882,7 +878,8 @@ async fn a_correction_runs_the_checks_of_recording(pool: PgPoolOptions, connect:
 }
 
 /// A flow the replaced version does not have, or one continued twice, is rejected
-/// (ADR-0075, decision 12).
+/// (`crates/ledger/SPEC.md`, "Transactions" under "Correcting and voiding"). The error names
+/// the flow of the request at fault.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn only_flows_of_the_replaced_version_can_be_continued(
     pool: PgPoolOptions,
@@ -900,8 +897,8 @@ async fn only_flows_of_the_replaced_version_can_be_continued(
     assert_eq!(
         app.correct_transaction(household.alex, foreign).await,
         Err(CorrectTransactionError::UnknownFlow {
-            at: at(0, End::From),
-            flow: other.flows[0].id,
+            flow: 0,
+            continues: other.flows[0].id,
         })
     );
 
@@ -915,8 +912,8 @@ async fn only_flows_of_the_replaced_version_can_be_continued(
     assert_eq!(
         app.correct_transaction(household.alex, twice).await,
         Err(CorrectTransactionError::UnknownFlow {
-            at: at(1, End::From),
-            flow: original.flows[0].id,
+            flow: 1,
+            continues: original.flows[0].id,
         })
     );
     assert_eq!(
@@ -1391,7 +1388,7 @@ async fn every_current_flow_in_the_way_is_named(pool: PgPoolOptions, connect: Pg
                     first: october(5),
                     last: october(31),
                 },
-                movements: vec![groceries(&household, "640.00")],
+                flows: vec![groceries(&household, "640.00")],
                 note: None,
             },
         )
@@ -1622,7 +1619,7 @@ async fn a_flow_and_a_void_of_the_opening_balance_exclude_each_other(
             household.alex,
             RecordTransaction {
                 valid_time: on(october(14)),
-                movements: vec![groceries(&household, "54.20")],
+                flows: vec![groceries(&household, "54.20")],
                 note: None,
             },
         ),

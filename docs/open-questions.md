@@ -182,7 +182,7 @@ Status: open, parked until R2
 
 For the investment release.
 
-Household in and out are the flows on non-household accounts (ADR-0013), attributed
+Household in and out are the flows from and to counterparties (ADR-0013), attributed
 per unit (ADR-0018). An exchange with an outside party, e.g. buying a security from a
 broker, then shows as out in one unit (the money paid) and in in another (the security
 received), although the household is no richer or poorer. Open:
@@ -264,8 +264,8 @@ In R1 every flow is in EUR and an account records no currency (ADR-0055). One mo
 for later: each household account names one currency, and an institution that holds
 several has one account per currency, as banks show them. Statements, checkpoints and
 opening balances are then single-currency, and a flow in the wrong currency is
-rejected. An exchange is a transaction with flows in both currencies, netting per unit
-through the party that exchanged (ADR-0013); the rate paid follows from the amounts.
+rejected. An exchange is a transaction of two flows, one in each currency, to and from the
+party that exchanged (ADR-0013); the rate paid follows from the amounts.
 Open:
 
 - Implicit accounts receive several currencies (a merchant abroad, the party that
@@ -384,6 +384,26 @@ would start from the account's trash can (ADR-0075, decision 4). Open:
 - What happens to the checkpoints of the voided account?
 
 Status: open, decide with S-015 or S-016
+
+## OQ-053: Versions of the API for other clients
+
+Raised while building ADR-0013, which changed requests and answers without keeping the old
+shape. That works while the only client is our own frontend, which ships with the API
+(ADR-0036). A client we do not ship would break.
+
+Proposal: versions named by date, as Stripe does it. A client is pinned to a version and
+keeps it until it moves on by itself. The code knows only the newest shape. Every breaking
+change comes with a converter that turns a request of the version before into the new one, and
+an answer back. An older client's request passes through all converters since its version, and
+the answer passes back through them. Open:
+
+- Where is a client's version kept, and can a single request ask for another one, to try it?
+- What happens when the old shape can say something the new one cannot? A converter cannot
+  help there: ADR-0013 no longer takes a flow between two outsiders.
+- How long is a version served? Each converter needs its tests for that long.
+- Which changes count as breaking and need a version?
+
+Status: open, decide before the first client that we do not ship ourselves
 
 ## Answered
 

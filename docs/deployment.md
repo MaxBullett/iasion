@@ -156,6 +156,12 @@ allow (ADR-0040, decision 10), and its migrate step accepts the newer migrations
 broken release is tried again at every check, with a backup whenever it brings a
 migration, until `main` has a fix.
 
+One update cannot be rolled back this way: the migration `20261227000001`, which stores
+each flow with the account it leaves and the one it goes to
+([ADR-0013](adr/0013-signed-flows-on-accounts.md)). A release from before it starts on the
+migrated database, but cannot read or record flows. To go back, restore the backup taken
+before the update (Backups, below); what was recorded since is lost.
+
 - Watch: `journalctl -u podman-auto-update -u iasion-migrate -u iasion-app`.
 - Update now: `podman auto-update`. See what would update: `podman auto-update --dry-run`.
 - Pin a release: set `IASION_IMAGE` to `ghcr.io/<owner>/iasion:<commit SHA>` and run

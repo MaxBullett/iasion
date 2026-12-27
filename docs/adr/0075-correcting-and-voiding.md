@@ -30,7 +30,7 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    can that voids it.** They are always visible, neutral in colour, and named after what
    they do to which fact ("Correct EUR 54.20 to Corner Grocer, Wed 14 Oct 2026"). The
    tooltip on hover and focus says only "Correct" or "Void": the row says the rest, and a
-   sentence does not fit a small screen. A transaction with movements the form has no
+   sentence does not fit a small screen. A transaction with flows the form has no
    fields for, recorded through the API, has no pencil.
 2. **For a transaction, the row is its recent entry** (ADR-0074). The list holds what the
    signed-in member recorded, so in the UI a member corrects their own entries until
@@ -92,20 +92,17 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 ### Which flows continue
 
 11. **A flow keeps its identity by its role in the transaction, not by its values.** The
-    main movement continues the main movement and the fee the fee, whatever changes:
+    main flow continues the main flow and the fee the fee, whatever changes:
     amount, valid time, account, counterparty, who charged it.
-    - From money in to money out or back, each flow stays on its side: the
-      counterparty's flow is still the counterparty's, with the other sign.
-    - A fee that is removed ends its two flows. A fee added later has new ones.
+    - From money in to money out or back, it is the same flow with its sides swapped.
+    - A fee that is removed ends its flow. A fee added later has a new one.
     - A counterparty changed to an account of the household keeps the flow, which can no
       longer carry a purpose and loses it (ADR-0017, decision 1).
-12. **A movement of a correction names the flows it continues,** the one on its `from` and
-    the one on its `to`, or neither if it is new. A flow that is not in the version being
-    replaced, or is named twice, is rejected (`unknown-flow`).
-13. **A version stores the order of its flows.** Until now they were read in the order of
-    their IDs, which is the order of the movements only in a first version: turning money
-    in into money out would list `to` before `from`. Flows stored without an order are
-    first versions and keep the order of their IDs.
+12. **A flow of a correction names the flow it continues,** or none if it is new. A
+    flow that is not in the version being replaced, or is named twice, is rejected
+    (`unknown-flow`).
+13. **A version stores the order of its flows.** The order of their IDs is the order they
+    were entered in only in a first version.
 
 ### The recent entries
 
@@ -119,18 +116,18 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 15. **Commands are POST to the fact** (ADR-0036, decision 6), and each names the version
     it replaces:
     - `POST /api/transactions/{id}/correction`: the body of recording (ADR-0072, decision
-      1) with `version`, and on each movement an optional `continues`:
+      1) with `version`, and on each flow an optional `continues`:
 
       ```json
       {
         "version": 1,
         "date": "2026-10-10",
-        "movements": [
+        "flows": [
           {
             "from": { "account": "<account ID>" },
             "to": { "counterparty": "<party ID>" },
             "amount": { "amount": "45.20", "unit": "EUR" },
-            "continues": { "from": "<flow ID>", "to": "<flow ID>" }
+            "continues": "<flow ID>"
           }
         ],
         "note": "Groceries for the weekend"
@@ -156,7 +153,7 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
     - `unknown-transaction`, `unknown-opening-balance` (404): no such fact, or a path
       whose ID is not one;
     - `unknown-flow` (422, decision 12), with a `pointer` such as
-      `/movements/0/continues/from`;
+      `/flows/0/continues`;
     - `facts-before-first-day` (422): flows or checkpoints on the account are before the
       first day given, naming them. The form says how many and the date of the first: "3
       flows are before 15 Oct 2026, the first on 2 Oct. Void them or choose an earlier
@@ -226,8 +223,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
   `cancel` says. Tested in Chromium and Firefox; Safari is not.
 - The accounts are read again after a flow is recorded, corrected or voided, so that an
   opening balance's "Later" comes and goes with the account's flows.
-- The form can hold one movement and a fee. That is all the UI records; a transaction
-  recorded through the API with other movements needs a form of its own.
+- The form can hold one flow and a fee. That is all the UI records; a transaction
+  recorded through the API with other flows needs a form of its own.
 - Purposes do not exist before S-009 and S-010. S-008 stores what lets them follow their
   flow; the warning before a correction ends one (ADR-0017) comes with S-010.
 - Figures as known on an instant are a capability of the backend, without UI (OQ-031).

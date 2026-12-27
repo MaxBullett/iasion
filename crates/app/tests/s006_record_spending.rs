@@ -2,9 +2,8 @@
 //! (ADR-0034, decision 13), on a fresh database as the application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
-//! Money out is one movement from the account to the counterparty, money in one the
-//! other way round, and the Ledger builds each movement's two flows (ADR-0072). Money in and money out take a date or an
-//! interval (ADR-0009, ADR-0065). The rules money out shares with money in (the amount,
+//! Money out is a flow from the account to the counterparty, money in one the other way
+//! round (ADR-0013). Money in and money out take a date or an interval (ADR-0009, ADR-0065). The rules money out shares with money in (the amount,
 //! the account, the counterparty) are S-005's, tested in `s005_record_income.rs`; here
 //! one test checks that money out runs them too.
 //!
@@ -20,8 +19,8 @@
 mod support;
 
 use iasion_app::{
-    AccountId, AddMember, CounterpartyKind, End, Endpoint, FirstSetup, MemberId, Money, Movement,
-    Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
+    AccountId, AddMember, CounterpartyKind, Direction, End, Endpoint, EnteredFlow, FirstSetup,
+    MemberId, Money, Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
     RecordTransaction, RecordTransactionError, RecordedTransaction, RegisterAccount,
     RegisterCounterparty, StartingPoint, TransactionAccount, ValidTime,
 };
@@ -161,7 +160,7 @@ fn money_out(
 ) -> RecordTransaction {
     RecordTransaction {
         valid_time,
-        movements: vec![Movement {
+        flows: vec![EnteredFlow {
             from: Endpoint::Account(account),
             to: Endpoint::Counterparty(counterparty),
             amount: amount.parse().unwrap(),
@@ -170,15 +169,15 @@ fn money_out(
     }
 }
 
-/// Where money out names its account: its one movement's `from` (ADR-0072, decision 7).
+/// Where money out names its account: its one flow's `from`.
 const ACCOUNT: Place = Place {
-    movement: 0,
+    flow: 0,
     end: End::From,
 };
 
-/// Where money out names its counterparty: its one movement's `to`.
+/// Where money out names its counterparty: its one flow's `to`.
 const COUNTERPARTY: Place = Place {
-    movement: 0,
+    flow: 0,
     end: End::To,
 };
 
@@ -191,7 +190,7 @@ fn money_in(
 ) -> RecordTransaction {
     RecordTransaction {
         valid_time,
-        movements: vec![Movement {
+        flows: vec![EnteredFlow {
             from: Endpoint::Counterparty(counterparty),
             to: Endpoint::Account(account),
             amount: amount.parse().unwrap(),
@@ -252,26 +251,29 @@ fn approximate(amount: &str) -> Option<Position> {
     })
 }
 
-/// The flows of `transaction` as stored: accounts and amounts, in order.
-async fn stored_flows(app: &PgApp, transaction: &RecordedTransaction) -> Vec<(AccountId, Money)> {
+/// The flows of `transaction` as stored: from, to and amount, in order.
+async fn stored_flows(
+    app: &PgApp,
+    transaction: &RecordedTransaction,
+) -> Vec<(AccountId, AccountId, Money)> {
     app.transaction(transaction.id)
         .await
         .unwrap()
         .unwrap()
         .flows
         .iter()
-        .map(|flow| (flow.account, flow.amount))
+        .map(|flow| (flow.from, flow.to, flow.amount))
         .collect()
 }
 
 // --- Money out ------------------------------------------------------------------------
 
 /// Given an account and party "Corner Grocer", when I record spending of EUR 54.20 at
-/// Corner Grocer at 2026-10-14, then one transaction is stored with two flows, EUR
-/// -54.20 on the account and EUR +54.20 on Corner Grocer's implicit account, and the
-/// derived position decreases by EUR 54.20 from that date.
+/// Corner Grocer at 2026-10-14, then one transaction is stored with one flow of EUR 54.20
+/// from the account to Corner Grocer, and the derived position decreases by EUR 54.20 from
+/// that date.
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn money_out_is_one_transaction_of_two_flows_that_lowers_the_position(
+async fn money_out_is_one_flow_that_lowers_the_position(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -287,7 +289,7 @@ async fn money_out_is_one_transaction_of_two_flows_that_lowers_the_position(
     assert_eq!(recorded.valid_time, on(october(14)));
     assert_eq!(
         stored_flows(&app, &recorded).await,
-        vec![(household.joint, eur("-54.20")), (grocers, eur("54.20"))]
+        vec![(household.joint, grocers, eur("54.20"))]
     );
     assert_eq!(
         app.position(household.joint, october(13)).await.unwrap(),
@@ -303,10 +305,10 @@ async fn money_out_is_one_transaction_of_two_flows_that_lowers_the_position(
     );
 }
 
-/// The answer names both accounts, and the counterparty's flow is the one that counts,
-/// as out (glossary: In, out; ADR-0061, decision 5).
+/// The answer names both sides of the flow, and it counts as out (ADR-0013, decision 7;
+/// ADR-0061, decision 5).
 #[sqlx::test(migrations = "../migrations/migrations")]
-async fn the_counterpartys_flow_of_money_out_is_visible_and_counts_as_out(
+async fn both_sides_are_named_and_the_flow_counts_as_out(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -319,26 +321,26 @@ async fn the_counterpartys_flow_of_money_out_is_visible_and_counts_as_out(
         .await
         .unwrap();
 
+    assert_eq!(recorded.flows.len(), 1);
     assert_eq!(
-        recorded.flows[0].account,
+        recorded.flows[0].from,
         TransactionAccount::Registered {
             id: household.joint,
             name: "Joint current account".into(),
         }
     );
-    assert_eq!(recorded.flows[0].amount, eur("-54.20"));
     assert_eq!(
-        recorded.flows[1].account,
+        recorded.flows[0].to,
         TransactionAccount::Implicit {
             id: grocers,
             party: household.grocer,
             name: Some("Corner Grocer".into()),
         }
     );
-    assert_eq!(recorded.flows[1].amount, eur("54.20"));
+    assert_eq!(recorded.flows[0].amount, eur("54.20"));
     assert_eq!(
         app.in_and_out_flows(recorded.id).await.unwrap(),
-        vec![recorded.flows[1].id]
+        vec![(recorded.flows[0].id, Direction::Out)]
     );
 }
 
@@ -399,7 +401,7 @@ async fn money_out_runs_the_checks_of_money_in(pool: PgPoolOptions, connect: PgC
     for (command, error) in [
         (
             money_out(household.joint, household.grocer, on(october(14)), "0.00"),
-            RecordTransactionError::ZeroAmount { movement: 0 },
+            RecordTransactionError::ZeroAmount { flow: 0 },
         ),
         (
             money_out(grocers, household.grocer, on(october(14)), "54.20"),
@@ -444,8 +446,8 @@ async fn money_out_runs_the_checks_of_money_in(pool: PgPoolOptions, connect: PgC
 
 /// Given an account and aggregate party "Grocery merchants", when I record an aggregate
 /// flow of EUR 640.00 for 2026-10-01 to 2026-10-31, then it is stored as one
-/// transaction with that valid-time interval and two flows, EUR -640.00 on the account
-/// and EUR +640.00 on the implicit account of Grocery merchants.
+/// transaction with that valid-time interval and one flow of EUR 640.00 from the account to
+/// Grocery merchants.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn an_aggregate_flow_is_one_transaction_with_its_interval(
     pool: PgPoolOptions,
@@ -465,10 +467,7 @@ async fn an_aggregate_flow_is_one_transaction_with_its_interval(
     assert_eq!(recorded.valid_time, stored.valid_time);
     assert_eq!(
         stored_flows(&app, &recorded).await,
-        vec![
-            (household.joint, eur("-640.00")),
-            (merchants, eur("640.00"))
-        ]
+        vec![(household.joint, merchants, eur("640.00"))]
     );
 }
 
@@ -563,9 +562,8 @@ async fn the_derived_position_is_the_amount_of_the_position(
 
 /// Given an account and aggregate party "Tips", when I record an aggregate flow of
 /// money in of EUR 120.00 for 2026-10-01 to 2026-10-31, then it is stored as one
-/// transaction with that interval and two flows, EUR +120.00 on the account and EUR
-/// -120.00 on the implicit account of Tips. Money in and money out take an interval
-/// alike.
+/// transaction with that interval and one flow of EUR 120.00 from Tips to the account.
+/// Money in and money out take an interval alike.
 #[sqlx::test(migrations = "../migrations/migrations")]
 async fn money_in_takes_an_interval_too(pool: PgPoolOptions, connect: PgConnectOptions) {
     let app = test_app(pool, connect).await;
@@ -590,10 +588,7 @@ async fn money_in_takes_an_interval_too(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(stored.valid_time, interval(october(1), october(31)));
     assert_eq!(
         stored_flows(&app, &recorded).await,
-        vec![
-            (tips_account, eur("-120.00")),
-            (household.joint, eur("120.00"))
-        ]
+        vec![(tips_account, household.joint, eur("120.00"))]
     );
     assert_eq!(
         app.position(household.joint, october(15)).await.unwrap(),
@@ -780,7 +775,7 @@ async fn the_interval_is_checked_with_the_dates(pool: PgPoolOptions, connect: Pg
             money_out(household.joint, household.merchants, reversed, "0.00"),
         )
         .await,
-        Err(RecordTransactionError::ZeroAmount { movement: 0 })
+        Err(RecordTransactionError::ZeroAmount { flow: 0 })
     );
     assert_eq!(
         app.record_transaction(

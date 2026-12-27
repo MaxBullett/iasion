@@ -91,4 +91,5 @@ work before it is implemented. The backend uses axum (ADR-0035).
 - The walking skeleton sets up both diff checks in CI.
 - A helper for typing MSW handlers, if one is used, is chosen when the frontend is
   scaffolded.
-- Exposing the API to other clients later would need versioning; that is decided then.
+- Exposing the API to other clients later would need versioning; that is decided then
+  (OQ-053).

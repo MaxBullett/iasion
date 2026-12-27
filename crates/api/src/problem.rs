@@ -114,11 +114,12 @@ pub const ZERO_AMOUNT: &str = "/problems/zero-amount";
 /// 422: an interval whose last day is before its first (ADR-0065, decision 6).
 pub const ENDS_BEFORE_IT_STARTS: &str = "/problems/ends-before-it-starts";
 
-/// 422: a movement to where it comes from, the same account or counterparty on both
-/// sides (ADR-0072, decision 4).
+/// 422: a flow to where it comes from, the same account or counterparty on both sides
+/// (ADR-0013, decision 1). Points at its `to`.
 pub const SAME_ACCOUNT: &str = "/problems/same-account";
 
-/// 422: a transaction with no flow on a household account (ADR-0072, decision 5).
+/// 422: a flow with a household account on neither side (ADR-0013, decision 6). Points at
+/// it.
 pub const NO_HOUSEHOLD_ACCOUNT: &str = "/problems/no-household-account";
 
 /// 409: a correction or void of a version that is not the current one (ADR-0031;
@@ -166,11 +167,11 @@ pub(crate) struct Problem {
     /// problems about one account of a recording: that account (ADR-0072, decision 7).
     #[serde(skip_serializing_if = "Option::is_none")]
     accounts: Option<Vec<String>>,
-    /// The problems about a movement of a recording: a JSON Pointer (RFC 6901) to what
-    /// in the request it is about, such as `/movements/1/amount` or `/movements/0/to`
+    /// The problems about a flow of a recording: a JSON Pointer (RFC 6901) to what
+    /// in the request it is about, such as `/flows/1/amount` or `/flows/0/to`
     /// (ADR-0072, decision 7).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(example = "/movements/1/amount")]
+    #[schema(example = "/flows/1/amount")]
     pointer: Option<String>,
     /// `shares-do-not-sum-to-one` only: the actual sum, an exact fraction, reduced.
     #[serde(skip_serializing_if = "Option::is_none")]

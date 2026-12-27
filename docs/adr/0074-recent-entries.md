@@ -42,7 +42,7 @@ not only within a window after the save.
    of its own ("Last recorded" for flows): one row per transaction, naming what
    identifies it, as the Status line did, and its note in full as a third line when it
    has one. A row shows which way the money went by sign and direction, never by
-   colour (docs/design/README.md, Voice and copy): the amount of its first movement is
+   colour (docs/design/README.md, Voice and copy): the amount of its first flow is
    signed for the household, "+" for money in, "−" for money out, and has no sign for
    a move between the household's accounts, which is neither (ADR-0012). An icon in `ink-3`
    at the row's start shows the same, horizontally as the title reads: an arrow into a

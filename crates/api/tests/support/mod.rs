@@ -795,9 +795,8 @@ impl Application for FakeApp {
     }
 
     /// Knows only that the accounts and counterparties named must exist; the other rules
-    /// are scripted with `fail_record_transaction`. Each movement is its amount negated on
-    /// `from` and the amount on `to`, a counterparty standing for its implicit account, as
-    /// the app builds it (ADR-0013; ADR-0072, decision 3). The valid time is passed
+    /// are scripted with `fail_record_transaction`. Each flow is answered as entered, a
+    /// counterparty standing for its implicit account (ADR-0013). The valid time is passed
     /// through as given.
     fn record_transaction(
         &self,
@@ -862,20 +861,14 @@ impl Application for FakeApp {
             (Some(error), _) => Err(error),
             (None, None) => Err(CorrectTransactionError::UnknownTransaction),
             (None, Some(index)) => {
-                let continued: Vec<Option<FlowId>> = command
-                    .movements
-                    .iter()
-                    .flat_map(|movement| {
-                        let flows = movement.continues;
-                        [flows.map(|flows| flows.from), flows.map(|flows| flows.to)]
-                    })
-                    .collect();
+                let continued: Vec<Option<FlowId>> =
+                    command.flows.iter().map(|flow| flow.continues).collect();
                 let recording = RecordTransaction {
                     valid_time: command.valid_time,
-                    movements: command
-                        .movements
+                    flows: command
+                        .flows
                         .into_iter()
-                        .map(|corrected| corrected.movement)
+                        .map(|corrected| corrected.flow)
                         .collect(),
                     note: command.note,
                 };
@@ -987,7 +980,7 @@ impl FakeState {
         command: RecordTransaction,
     ) -> Result<RecordedTransaction, RecordTransactionError> {
         let id = |text: String| uuid::Uuid::parse_str(&text).unwrap();
-        let place = |movement: usize, end: End| Place { movement, end };
+        let place = |flow: usize, end: End| Place { flow, end };
         let side = |endpoint: Endpoint, at: Place| match endpoint {
             Endpoint::Account(account) => self
                 .accounts
@@ -1010,27 +1003,22 @@ impl FakeState {
                 .ok_or(RecordTransactionError::UnknownParty { at, party }),
         };
         let mut flows = Vec::new();
-        for (n, movement) in command.movements.into_iter().enumerate() {
-            // The app tells whole cents from the range; the fake needs neither.
-            let amount = Money::eur(movement.amount)
-                .map_err(|_| RecordTransactionError::NotWholeMinorUnits { movement: n })?;
-            flows.push((side(movement.from, place(n, End::From))?, amount.negated()));
-            flows.push((side(movement.to, place(n, End::To))?, amount));
+        for (n, flow) in command.flows.into_iter().enumerate() {
+            flows.push(RecordedFlow {
+                id: FlowId::from_uuid(id(flow_id(index, n))),
+                from: side(flow.from, place(n, End::From))?,
+                to: side(flow.to, place(n, End::To))?,
+                // The app tells whole cents from the range; the fake needs neither.
+                amount: Money::eur(flow.amount)
+                    .map_err(|_| RecordTransactionError::NotWholeMinorUnits { flow: n })?,
+            });
         }
         let valid_time = command.valid_time;
         Ok(RecordedTransaction {
             id: TransactionId::from_uuid(id(transaction_id(index))),
             valid_time,
             note: command.note,
-            flows: flows
-                .into_iter()
-                .enumerate()
-                .map(|(n, (account, amount))| RecordedFlow {
-                    id: FlowId::from_uuid(id(flow_id(index, n))),
-                    account,
-                    amount,
-                })
-                .collect(),
+            flows,
             version: version(acting),
         })
     }

@@ -282,21 +282,15 @@ export interface components {
             party: string;
             share: components["schemas"]["Share"];
         };
-        /**
-         * @description The flows of the replaced version that a movement's two flows continue, keeping their
-         *     IDs (ADR-0016; ADR-0075, decision 12).
-         */
-        Continues: {
-            /** @description The flow that was on the movement's `from`. */
-            from: string;
-            /** @description The flow that was on its `to`. */
-            to: string;
-        };
-        /** @description A movement of a correction: as in a recording, with the flows it continues. */
-        CorrectionMovement: {
+        /** @description A flow of a correction: as in a recording, with the flow it continues. */
+        CorrectionFlow: {
             /** @description No sign, more than zero. */
             amount: components["schemas"]["Money"];
-            continues?: components["schemas"]["Continues"] | null;
+            /**
+             * @description The ID of the flow of the replaced version that this one continues and whose ID it
+             *     keeps (ADR-0016; ADR-0075, decision 12); `null` or missing for a new flow.
+             */
+            continues?: string | null;
             from: components["schemas"]["Endpoint"];
             to: components["schemas"]["Endpoint"];
         };
@@ -324,7 +318,7 @@ export interface components {
             id: string;
         };
         /**
-         * @description One side of a movement: exactly one of `account`, a registered account, and
+         * @description One side of a flow: exactly one of `account`, a registered account, and
          *     `counterparty`, a current party outside the boundary that is not a system party,
          *     standing for its implicit account (ADR-0072, decision 2).
          */
@@ -361,7 +355,7 @@ export interface components {
             member: components["schemas"]["MemberRef"];
         };
         /**
-         * @description The account a flow is on: a registered account by its name, an implicit account by
+         * @description The account on a side of a flow: a registered account by its name, an implicit account by
          *     its party (ADR-0055: implicit accounts have no name).
          */
         FlowAccount: {
@@ -428,6 +422,16 @@ export interface components {
             name: string;
             party_kind: components["schemas"]["CounterpartyKindName"];
         };
+        /**
+         * @description An amount from one account or counterparty to another (ADR-0013): `from` and `to`
+         *     differ, and at least one of them is an account.
+         */
+        NewFlow: {
+            /** @description No sign, more than zero. */
+            amount: components["schemas"]["Money"];
+            from: components["schemas"]["Endpoint"];
+            to: components["schemas"]["Endpoint"];
+        };
         /** @description An interval of civil dates, `YYYY-MM-DD`, both ends counting (ADR-0065, decision 3). */
         NewInterval: {
             /** Format: date */
@@ -441,16 +445,6 @@ export interface components {
             despite_same_name?: boolean;
             /** @description As entered; stored trimmed, and rejected if empty. */
             name: string;
-        };
-        /**
-         * @description Units going from one account or counterparty to another (glossary: Movement;
-         *     ADR-0072, decision 2): its amount off `from` and onto `to`, which differ (decision 4).
-         */
-        NewMovement: {
-            /** @description No sign, more than zero. */
-            amount: components["schemas"]["Money"];
-            from: components["schemas"]["Endpoint"];
-            to: components["schemas"]["Endpoint"];
         };
         /**
          * @description Recording an opening balance (S-004): "From a day" (ADR-0069), tracked from
@@ -468,9 +462,8 @@ export interface components {
             share: components["schemas"]["Share"];
         };
         /**
-         * @description A transaction as recorded (ADR-0072, decision 1). The client sends no flows: the
-         *     backend builds them, two per movement (decision 3), and reads from the movements
-         *     whether it is money in, money out or a transfer (ADR-0060, decision 5).
+         * @description A transaction to record: one or more flows (ADR-0013, decision 2). Whether one is in,
+         *     out or a transfer follows from its two sides (decision 7).
          */
         NewTransaction: {
             /**
@@ -478,12 +471,9 @@ export interface components {
              * @description One day. A request has `date` or `interval`, never both and never neither.
              */
             date?: string | null;
+            /** @description At least one; the answer keeps their order. */
+            flows: components["schemas"]["NewFlow"][];
             interval?: components["schemas"]["NewInterval"] | null;
-            /**
-             * @description At least one, in the order their flows are built. A transaction has a flow on a
-             *     household account (decision 5).
-             */
-            movements: components["schemas"]["NewMovement"][];
             /**
              * @description Optional; stored trimmed, and one that is empty after trimming is none
              *     (ADR-0061, decision 7).
@@ -541,10 +531,10 @@ export interface components {
              */
             parties?: string[] | null;
             /**
-             * @description The problems about a movement of a recording: a JSON Pointer (RFC 6901) to what
-             *     in the request it is about, such as `/movements/1/amount` or `/movements/0/to`
+             * @description The problems about a flow of a recording: a JSON Pointer (RFC 6901) to what
+             *     in the request it is about, such as `/flows/1/amount` or `/flows/0/to`
              *     (ADR-0072, decision 7).
-             * @example /movements/1/amount
+             * @example /flows/1/amount
              */
             pointer?: string | null;
             /**
@@ -629,7 +619,7 @@ export interface components {
          *     correction refers to (ADR-0031).
          */
         Transaction: {
-            /** @description In the order of the transaction's flows; they net to zero (ADR-0013). */
+            /** @description In the order they were sent. */
             flows: components["schemas"]["TransactionFlow"][];
             id: string;
             /** @description `null` without a note. */
@@ -647,9 +637,9 @@ export interface components {
              * @description As in a recording: `date` or `interval`, never both and never neither.
              */
             date?: string | null;
+            /** @description At least one; the answer keeps their order. */
+            flows: components["schemas"]["CorrectionFlow"][];
             interval?: components["schemas"]["NewInterval"] | null;
-            /** @description At least one, in the order their flows are built. */
-            movements: components["schemas"]["CorrectionMovement"][];
             /** @description As in a recording; left out, the new version has none. */
             note?: string | null;
             /**
@@ -659,10 +649,11 @@ export interface components {
             version: number;
         };
         TransactionFlow: {
-            account: components["schemas"]["FlowAccount"];
-            /** @description Signed: positive increases the account's position (ADR-0013). */
+            /** @description No sign (ADR-0013). */
             amount: components["schemas"]["Money"];
+            from: components["schemas"]["FlowAccount"];
             id: string;
+            to: components["schemas"]["FlowAccount"];
         };
         /**
          * @description A transaction's valid time (ADR-0065, decision 5): a civil date, `YYYY-MM-DD`
@@ -1381,7 +1372,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The transaction recorded, with its flows, two per movement in the order of the movements */
+            /** @description The transaction recorded, with its flows in the order sent */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1390,7 +1381,7 @@ export interface operations {
                     "application/json": components["schemas"]["Transaction"];
                 };
             };
-            /** @description Not a recording, e.g. no movements, a side that names both an account and a counterparty or neither, an amount with a sign, a date that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that is not one (`invalid-body`) */
+            /** @description Not a recording, e.g. no flows, a side that names both an account and a counterparty or neither, an amount with a sign, a date that is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that is not one (`invalid-body`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1408,7 +1399,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No flow on a household account (`no-household-account`); a movement to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a movement points at what it is about in `pointer`, such as `/movements/1/amount` or `/movements/0/to` (ADR-0072, decision 7) */
+            /** @description A flow with an account on neither side (`no-household-account`); a flow to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a flow points at what it is about in `pointer`, such as `/flows/1/amount` or `/flows/0/to` (ADR-0072, decision 7) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1453,7 +1444,7 @@ export interface operations {
                     "application/json": components["schemas"]["Transaction"];
                 };
             };
-            /** @description Not a correction: no version, a `continues` without both flows, or what recording refuses to read (`invalid-body`) */
+            /** @description Not a correction: no version, a `continues` that is no ID, or what recording refuses to read (`invalid-body`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1480,7 +1471,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A flow continued that the version replaced does not have, or that is continued twice (`unknown-flow`, with a `pointer` such as `/movements/0/continues/from`), or a rejection of recording */
+            /** @description A flow continued that the version replaced does not have, or that is continued twice (`unknown-flow`, with a `pointer` such as `/flows/0/continues`), or a rejection of recording */
             422: {
                 headers: {
                     [name: string]: unknown;
