@@ -1,5 +1,5 @@
 //! Recording a transaction (S-005 to S-007): `POST /api/transactions`, a date or an
-//! interval, a list of movements and an optional note (ADR-0061, ADR-0065, ADR-0072).
+//! interval, a list of flows and an optional note (ADR-0013, ADR-0065, ADR-0072).
 //! Listing them: `GET /api/transactions`, the ones a member recorded, latest first, in
 //! pages (ADR-0074, decision 8). Correcting and voiding one (S-008): `POST
 //! /api/transactions/{id}/correction` and `/void`, naming the version replaced
@@ -12,10 +12,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
-    CorrectTransaction, CorrectTransactionError, CorrectedMovement, End, FlowId, MemberId,
-    Movement, PartyId, Place, RecordTransaction, RecordTransactionError, RecordedCursor,
-    RecordedTransaction, RecordedTransactions, TransactionAccount, TransactionId, TransactionPage,
-    ValidTime, Version, VoidTransaction, VoidTransactionError,
+    CorrectTransaction, CorrectTransactionError, CorrectedFlow, End, EnteredFlow, FlowId, MemberId,
+    PartyId, Place, RecordTransaction, RecordTransactionError, RecordedCursor, RecordedTransaction,
+    RecordedTransactions, TransactionAccount, TransactionId, TransactionPage, ValidTime, Version,
+    VoidTransaction, VoidTransactionError,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -26,9 +26,8 @@ use crate::household::{acting_member, first_setup_pending, invalid_body};
 use crate::problem::{self, About, Current, ProblemType};
 use crate::{AppState, Caller};
 
-/// A transaction as recorded (ADR-0072, decision 1). The client sends no flows: the
-/// backend builds them, two per movement (decision 3), and reads from the movements
-/// whether it is money in, money out or a transfer (ADR-0060, decision 5).
+/// A transaction to record: one or more flows (ADR-0013, decision 2). Whether one is in,
+/// out or a transfer follows from its two sides (decision 7).
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct NewTransaction {
     /// One day. A request has `date` or `interval`, never both and never neither.
@@ -39,27 +38,26 @@ pub(crate) struct NewTransaction {
     /// (ADR-0009, ADR-0065).
     #[serde(default)]
     interval: Option<NewInterval>,
-    /// At least one, in the order their flows are built. A transaction has a flow on a
-    /// household account (decision 5).
+    /// At least one; the answer keeps their order.
     #[schema(min_items = 1)]
-    movements: Vec<NewMovement>,
+    flows: Vec<NewFlow>,
     /// Optional; stored trimmed, and one that is empty after trimming is none
     /// (ADR-0061, decision 7).
     #[serde(default)]
     note: Option<String>,
 }
 
-/// Units going from one account or counterparty to another (glossary: Movement;
-/// ADR-0072, decision 2): its amount off `from` and onto `to`, which differ (decision 4).
+/// An amount from one account or counterparty to another (ADR-0013): `from` and `to`
+/// differ, and at least one of them is an account.
 #[derive(Deserialize, ToSchema)]
-pub(crate) struct NewMovement {
+pub(crate) struct NewFlow {
     from: Endpoint,
     to: Endpoint,
     /// No sign, more than zero.
     amount: Money,
 }
 
-/// One side of a movement: exactly one of `account`, a registered account, and
+/// One side of a flow: exactly one of `account`, a registered account, and
 /// `counterparty`, a current party outside the boundary that is not a system party,
 /// standing for its implicit account (ADR-0072, decision 2).
 #[derive(Deserialize, ToSchema)]
@@ -81,8 +79,7 @@ pub(crate) struct NewInterval {
 /// Why a body is not a command.
 enum BodyError {
     Malformed,
-    /// The amount of the movement at this index is too large to read (ADR-0072,
-    /// decision 7).
+    /// The amount of the flow at this index is too large to read (ADR-0072, decision 7).
     OutOfRange(usize),
 }
 
@@ -101,15 +98,15 @@ fn valid_time(date: Option<String>, interval: Option<NewInterval>) -> Result<Val
     }
 }
 
-/// An amount without a sign: the direction comes from `from` and `to` (ADR-0061,
-/// decision 3; ADR-0072, decision 2).
-fn unsigned(money: &Money, movement: usize) -> Result<Decimal, BodyError> {
+/// An amount without a sign: the direction comes from `from` and `to` (ADR-0013,
+/// decision 1).
+fn unsigned(money: &Money, flow: usize) -> Result<Decimal, BodyError> {
     if money.amount.starts_with(['-', '+']) {
         return Err(BodyError::Malformed);
     }
     amount(&money.amount).map_err(|error| match error {
         AmountError::Malformed => BodyError::Malformed,
-        AmountError::OutOfRange => BodyError::OutOfRange(movement),
+        AmountError::OutOfRange => BodyError::OutOfRange(flow),
     })
 }
 
@@ -126,14 +123,14 @@ impl Endpoint {
     }
 }
 
-/// The movement at index `n` of a request.
-fn movement(
+/// The flow at index `n` of a request.
+fn entered(
     from: &Endpoint,
     to: &Endpoint,
     amount: &Money,
     n: usize,
-) -> Result<Movement, BodyError> {
-    Ok(Movement {
+) -> Result<EnteredFlow, BodyError> {
+    Ok(EnteredFlow {
         from: from.command()?,
         to: to.command()?,
         amount: unsigned(amount, n)?,
@@ -143,18 +140,18 @@ fn movement(
 impl NewTransaction {
     fn command(self) -> Result<RecordTransaction, BodyError> {
         let valid_time = valid_time(self.date, self.interval)?;
-        if self.movements.is_empty() {
+        if self.flows.is_empty() {
             return Err(BodyError::Malformed);
         }
-        let movements = self
-            .movements
+        let flows = self
+            .flows
             .iter()
             .enumerate()
-            .map(|(n, new)| movement(&new.from, &new.to, &new.amount, n))
+            .map(|(n, new)| entered(&new.from, &new.to, &new.amount, n))
             .collect::<Result<_, BodyError>>()?;
         Ok(RecordTransaction {
             valid_time,
-            movements,
+            flows,
             note: self.note,
         })
     }
@@ -172,34 +169,25 @@ pub(crate) struct TransactionCorrection {
     date: Option<String>,
     #[serde(default)]
     interval: Option<NewInterval>,
-    /// At least one, in the order their flows are built.
+    /// At least one; the answer keeps their order.
     #[schema(min_items = 1)]
-    movements: Vec<CorrectionMovement>,
+    flows: Vec<CorrectionFlow>,
     /// As in a recording; left out, the new version has none.
     #[serde(default)]
     note: Option<String>,
 }
 
-/// A movement of a correction: as in a recording, with the flows it continues.
+/// A flow of a correction: as in a recording, with the flow it continues.
 #[derive(Deserialize, ToSchema)]
-pub(crate) struct CorrectionMovement {
+pub(crate) struct CorrectionFlow {
     from: Endpoint,
     to: Endpoint,
     /// No sign, more than zero.
     amount: Money,
-    /// `null` or missing for a new movement.
+    /// The ID of the flow of the replaced version that this one continues and whose ID it
+    /// keeps (ADR-0016; ADR-0075, decision 12); `null` or missing for a new flow.
     #[serde(default)]
-    continues: Option<Continues>,
-}
-
-/// The flows of the replaced version that a movement's two flows continue, keeping their
-/// IDs (ADR-0016; ADR-0075, decision 12).
-#[derive(Deserialize, ToSchema)]
-pub(crate) struct Continues {
-    /// The flow that was on the movement's `from`.
-    from: String,
-    /// The flow that was on its `to`.
-    to: String,
+    continues: Option<String>,
 }
 
 /// The version a void replaces, which must be the current one (ADR-0031).
@@ -211,24 +199,21 @@ pub(crate) struct VoidedVersion {
 impl TransactionCorrection {
     fn command(self, transaction: TransactionId) -> Result<CorrectTransaction, BodyError> {
         let valid_time = valid_time(self.date, self.interval)?;
-        if self.movements.is_empty() {
+        if self.flows.is_empty() {
             return Err(BodyError::Malformed);
         }
-        let movements = self
-            .movements
+        let flows = self
+            .flows
             .iter()
             .enumerate()
             .map(|(n, corrected)| {
-                let continues = match &corrected.continues {
-                    None => None,
-                    Some(flows) => Some(iasion_app::Continues {
-                        from: id::<FlowId>(&flows.from)?,
-                        to: id::<FlowId>(&flows.to)?,
-                    }),
-                };
-                Ok(CorrectedMovement {
-                    movement: movement(&corrected.from, &corrected.to, &corrected.amount, n)?,
-                    continues,
+                Ok(CorrectedFlow {
+                    flow: entered(&corrected.from, &corrected.to, &corrected.amount, n)?,
+                    continues: corrected
+                        .continues
+                        .as_deref()
+                        .map(id::<FlowId>)
+                        .transpose()?,
                 })
             })
             .collect::<Result<_, BodyError>>()?;
@@ -236,7 +221,7 @@ impl TransactionCorrection {
             transaction,
             version: self.version,
             valid_time,
-            movements,
+            flows,
             note: self.note,
         })
     }
@@ -252,7 +237,7 @@ pub(crate) struct Transaction {
     /// `null` without a note.
     #[schema(required = true)]
     note: Option<String>,
-    /// In the order of the transaction's flows; they net to zero (ADR-0013).
+    /// In the order they were sent.
     flows: Vec<TransactionFlow>,
 }
 
@@ -289,12 +274,13 @@ pub(crate) enum TransactionValidTime {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct TransactionFlow {
     id: String,
-    account: FlowAccount,
-    /// Signed: positive increases the account's position (ADR-0013).
+    from: FlowAccount,
+    to: FlowAccount,
+    /// No sign (ADR-0013).
     amount: Money,
 }
 
-/// The account a flow is on: a registered account by its name, an implicit account by
+/// The account on a side of a flow: a registered account by its name, an implicit account by
 /// its party (ADR-0055: implicit accounts have no name).
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -321,6 +307,24 @@ impl From<Version> for FactVersion {
     }
 }
 
+impl From<TransactionAccount> for FlowAccount {
+    fn from(account: TransactionAccount) -> Self {
+        match account {
+            TransactionAccount::Registered { id, name } => Self::Registered {
+                id: id.to_string(),
+                name,
+            },
+            TransactionAccount::Implicit { id, party, name } => Self::Implicit {
+                id: id.to_string(),
+                party: FlowParty {
+                    id: party.to_string(),
+                    name,
+                },
+            },
+        }
+    }
+}
+
 impl From<RecordedTransaction> for Transaction {
     fn from(recorded: RecordedTransaction) -> Self {
         let valid_time = match recorded.valid_time {
@@ -342,19 +346,8 @@ impl From<RecordedTransaction> for Transaction {
                 .into_iter()
                 .map(|flow| TransactionFlow {
                     id: flow.id.to_string(),
-                    account: match flow.account {
-                        TransactionAccount::Registered { id, name } => FlowAccount::Registered {
-                            id: id.to_string(),
-                            name,
-                        },
-                        TransactionAccount::Implicit { id, party, name } => FlowAccount::Implicit {
-                            id: id.to_string(),
-                            party: FlowParty {
-                                id: party.to_string(),
-                                name,
-                            },
-                        },
-                    },
+                    from: flow.from.into(),
+                    to: flow.to.into(),
                     amount: Money {
                         amount: flow.amount.amount().to_string(),
                         unit: UnitCode::Eur,
@@ -370,17 +363,17 @@ impl From<RecordedTransaction> for Transaction {
     path = "/api/transactions",
     request_body = NewTransaction,
     responses(
-        (status = CREATED, body = Transaction, description = "The transaction recorded, with its flows, two per movement in the order of the movements"),
+        (status = CREATED, body = Transaction, description = "The transaction recorded, with its flows in the order sent"),
         (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
-            description = "Not a recording, e.g. no movements, a side that names both an \
+            description = "Not a recording, e.g. no flows, a side that names both an \
                 account and a counterparty or neither, an amount with a sign, a date that \
                 is not `YYYY-MM-DD`, both a date and an interval or neither, or an ID that \
                 is not one (`invalid-body`)"),
         (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No household exists yet (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
-            description = "No flow on a household account (`no-household-account`); a \
-                movement to where it comes from (`same-account`); an unknown account \
+            description = "A flow with an account on neither side (`no-household-account`); a \
+                flow to where it comes from (`same-account`); an unknown account \
                 (`unknown-account`) or party (`unknown-party`); an implicit account named \
                 as an account (`implicit-account`); a member or system party named as a \
                 counterparty (`not-a-counterparty`); an account without an opening balance \
@@ -391,9 +384,9 @@ impl From<RecordedTransaction> for Transaction {
                 after today (`after-today`, naming `today`); an amount of zero \
                 (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or \
                 more (`amount-out-of-range`). A problem about an account names it in \
-                `accounts`, one about a party in `parties`, and one about a movement points \
-                at what it is about in `pointer`, such as `/movements/1/amount` or \
-                `/movements/0/to` (ADR-0072, decision 7)"),
+                `accounts`, one about a party in `parties`, and one about a flow points \
+                at what it is about in `pointer`, such as `/flows/1/amount` or \
+                `/flows/0/to` (ADR-0072, decision 7)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -408,8 +401,8 @@ pub(crate) async fn record_transaction(
     };
     let command = match body.map(|Json(body)| body.command()) {
         Ok(Ok(command)) => command,
-        Ok(Err(BodyError::OutOfRange(movement))) => {
-            return amount_problem(ProblemType::AmountOutOfRange, movement);
+        Ok(Err(BodyError::OutOfRange(flow))) => {
+            return amount_problem(ProblemType::AmountOutOfRange, flow);
         }
         Ok(Err(BodyError::Malformed)) | Err(_) => return invalid_body(),
     };
@@ -430,7 +423,7 @@ pub(crate) async fn record_transaction(
     responses(
         (status = OK, body = Transaction, description = "The transaction in its new version, as recording answers it"),
         (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
-            description = "Not a correction: no version, a `continues` without both flows, or \
+            description = "Not a correction: no version, a `continues` that is no ID, or \
                 what recording refuses to read (`invalid-body`)"),
         (status = NOT_FOUND, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No transaction has this ID, or it is an opening balance's \
@@ -443,7 +436,7 @@ pub(crate) async fn record_transaction(
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "A flow continued that the version replaced does not have, or that is \
                 continued twice (`unknown-flow`, with a `pointer` such as \
-                `/movements/0/continues/from`), or a rejection of recording"),
+                `/flows/0/continues`), or a rejection of recording"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -462,8 +455,8 @@ pub(crate) async fn correct_transaction(
     };
     let command = match body.map(|Json(body)| body.command(transaction)) {
         Ok(Ok(command)) => command,
-        Ok(Err(BodyError::OutOfRange(movement))) => {
-            return amount_problem(ProblemType::AmountOutOfRange, movement);
+        Ok(Err(BodyError::OutOfRange(flow))) => {
+            return amount_problem(ProblemType::AmountOutOfRange, flow);
         }
         Ok(Err(BodyError::Malformed)) | Err(_) => return invalid_body(),
     };
@@ -475,15 +468,11 @@ pub(crate) async fn correct_transaction(
             CorrectTransactionError::VersionNotCurrent { current } => {
                 transaction_not_current(*current)
             }
-            CorrectTransactionError::UnknownFlow { at, .. } => problem::about(
+            CorrectTransactionError::UnknownFlow { flow, .. } => problem::about(
                 ProblemType::UnknownFlow,
                 "The version replaced has no such flow to continue",
                 About {
-                    pointer: Some(format!(
-                        "/movements/{}/continues/{}",
-                        at.movement,
-                        end(at.end)
-                    )),
+                    pointer: Some(format!("/flows/{flow}/continues")),
                     ..About::default()
                 },
             ),
@@ -684,21 +673,17 @@ pub(crate) async fn list_transactions(
     }
 }
 
-/// A JSON Pointer (RFC 6901) to a side of a movement in the request.
+/// A JSON Pointer (RFC 6901) to a side of a flow in the request.
 fn side(at: Place) -> String {
-    format!("/movements/{}/{}", at.movement, end(at.end))
-}
-
-fn end(end: End) -> &'static str {
-    match end {
-        End::From => "from",
-        End::To => "to",
+    match at.end {
+        End::From => format!("/flows/{}/from", at.flow),
+        End::To => format!("/flows/{}/to", at.flow),
     }
 }
 
-/// A problem about the amount of the movement at `movement`, pointing at it (ADR-0072,
+/// A problem about the amount of the flow at `flow`, pointing at it (ADR-0072,
 /// decision 7).
-fn amount_problem(problem_type: ProblemType, movement: usize) -> Response {
+fn amount_problem(problem_type: ProblemType, flow: usize) -> Response {
     let title = match problem_type {
         ProblemType::NotWholeMinorUnits => "The amount is not in whole cents",
         ProblemType::AmountOutOfRange => "The amount is too large",
@@ -708,7 +693,7 @@ fn amount_problem(problem_type: ProblemType, movement: usize) -> Response {
         problem_type,
         title,
         About {
-            pointer: Some(format!("/movements/{movement}/amount")),
+            pointer: Some(format!("/flows/{flow}/amount")),
             ..About::default()
         },
     )
@@ -753,31 +738,32 @@ fn transaction_problem(error: RecordTransactionError) -> Response {
         problem::response(StatusCode::UNPROCESSABLE_ENTITY, problem_type, title)
     };
     match error {
-        RecordTransactionError::NotWholeMinorUnits { movement } => {
-            amount_problem(ProblemType::NotWholeMinorUnits, movement)
+        RecordTransactionError::NotWholeMinorUnits { flow } => {
+            amount_problem(ProblemType::NotWholeMinorUnits, flow)
         }
-        RecordTransactionError::AmountOutOfRange { movement } => {
-            amount_problem(ProblemType::AmountOutOfRange, movement)
+        RecordTransactionError::AmountOutOfRange { flow } => {
+            amount_problem(ProblemType::AmountOutOfRange, flow)
         }
-        RecordTransactionError::ZeroAmount { movement } => {
-            amount_problem(ProblemType::ZeroAmount, movement)
+        RecordTransactionError::ZeroAmount { flow } => {
+            amount_problem(ProblemType::ZeroAmount, flow)
         }
         // The body parser rejects a sign and an empty list first; the command still does.
-        RecordTransactionError::NegativeAmount { .. } | RecordTransactionError::NoMovements => {
+        RecordTransactionError::NegativeAmount { .. } | RecordTransactionError::NoFlows => {
             invalid_body()
         }
-        RecordTransactionError::NoHouseholdAccount => unprocessable(
+        RecordTransactionError::NoHouseholdAccount { flow } => problem::about(
             ProblemType::NoHouseholdAccount,
-            "The transaction has no flow on a household account",
-        ),
-        RecordTransactionError::SameAccount { movement } => problem::about(
-            ProblemType::SameAccount,
-            "The movement goes to where it comes from",
+            "The flow is on no account of the household",
             About {
-                pointer: Some(side(Place {
-                    movement,
-                    end: End::To,
-                })),
+                pointer: Some(format!("/flows/{flow}")),
+                ..About::default()
+            },
+        ),
+        RecordTransactionError::SameAccount { flow } => problem::about(
+            ProblemType::SameAccount,
+            "The flow goes to where it comes from",
+            About {
+                pointer: Some(side(Place { flow, end: End::To })),
                 ..About::default()
             },
         ),

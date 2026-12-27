@@ -106,9 +106,9 @@ pub async fn account_kind(
 }
 
 /// What recording an opening balance writes: the fact, its checkpoint and its
-/// transaction with two flows, all as first versions recorded by `recorded_by` at the
+/// transaction with one flow, all as first versions recorded by `recorded_by` at the
 /// time of the command's transaction (ADR-0015, ADR-0028, ADR-0033, decision 10). The
-/// flows are [`opening_flows`](crate::opening_flows); the caller checks the invariants.
+/// flow is [`opening_flow`](crate::opening_flow); the caller checks the invariants.
 pub struct NewOpeningBalance {
     pub id: OpeningBalanceId,
     pub account: AccountId,
@@ -116,9 +116,7 @@ pub struct NewOpeningBalance {
     pub balance: Money,
     pub checkpoint: CheckpointId,
     pub transaction: TransactionId,
-    /// Each flow with its ID: the balance on the account, its opposite on the opening
-    /// party's implicit account.
-    pub flows: [(FlowId, AccountId, Money); 2],
+    pub flow: Flow,
     pub recorded_by: MemberId,
 }
 
@@ -134,7 +132,7 @@ pub async fn record_opening_balance(
             id: new.transaction,
             valid_time: ValidTime::Date(new.date),
             note: None,
-            flows: &new.flows,
+            flows: &[new.flow],
             recorded_by: new.recorded_by,
         },
     )
@@ -181,8 +179,8 @@ pub async fn record_opening_balance(
 
 /// What recording a transaction writes: its first version, dated `date`, with its flows
 /// and its note, recorded by `recorded_by` at the time of the command's transaction
-/// (ADR-0028, ADR-0033, decision 10). The caller checks the invariants: the flows net
-/// to zero (`check_flows`), their dates (`check_flow_date`), and the note is trimmed
+/// (ADR-0028, ADR-0033, decision 10). The caller checks the invariants: the amounts
+/// (`check_amount`), the dates (`check_valid_time`), and the note is trimmed
 /// and not empty (ADR-0061, decision 7).
 pub struct NewTransaction<'a> {
     pub id: TransactionId,
@@ -190,8 +188,8 @@ pub struct NewTransaction<'a> {
     /// day is a date (`check_valid_time`).
     pub valid_time: ValidTime,
     pub note: Option<&'a str>,
-    /// Each flow with its ID, in the order given, which is stored (ADR-0075, decision 13).
-    pub flows: &'a [(FlowId, AccountId, Money)],
+    /// In the order given, which is stored (ADR-0075, decision 13).
+    pub flows: &'a [Flow],
     pub recorded_by: MemberId,
 }
 
@@ -257,32 +255,30 @@ async fn insert_transaction_version(
     )
     .execute(&mut *connection)
     .await?;
-    let ids: Vec<Uuid> = new.flows.iter().map(|(id, _, _)| id.as_uuid()).collect();
-    let accounts: Vec<Uuid> = new
-        .flows
-        .iter()
-        .map(|(_, account, _)| account.as_uuid())
-        .collect();
-    let amounts: Vec<Decimal> = new
-        .flows
-        .iter()
-        .map(|(_, _, money)| money.amount())
-        .collect();
-    let units: Vec<String> = new
-        .flows
-        .iter()
-        .map(|(_, _, money)| money.unit().code().to_owned())
-        .collect();
+    let mut ids: Vec<Uuid> = Vec::with_capacity(new.flows.len());
+    let mut from: Vec<Uuid> = Vec::with_capacity(new.flows.len());
+    let mut to: Vec<Uuid> = Vec::with_capacity(new.flows.len());
+    let mut amounts: Vec<Decimal> = Vec::with_capacity(new.flows.len());
+    let mut units: Vec<String> = Vec::with_capacity(new.flows.len());
+    for flow in new.flows {
+        ids.push(flow.id.as_uuid());
+        from.push(flow.from.as_uuid());
+        to.push(flow.to.as_uuid());
+        amounts.push(flow.amount.amount());
+        units.push(flow.amount.unit().code().to_owned());
+    }
     sqlx::query!(
         "INSERT INTO ledger.flows
-             (transaction_id, version, flow_id, account_id, amount, unit, position)
-         SELECT $1, $2, flow_id, account_id, amount, unit, position::integer
-         FROM UNNEST($3::uuid[], $4::uuid[], $5::numeric[], $6::text[]) WITH ORDINALITY
-             AS f (flow_id, account_id, amount, unit, position)",
+             (transaction_id, version, flow_id, from_account, to_account, amount, unit, position)
+         SELECT $1, $2, flow_id, from_account, to_account, amount, unit, position::integer
+         FROM UNNEST($3::uuid[], $4::uuid[], $5::uuid[], $6::numeric[], $7::text[])
+             WITH ORDINALITY
+             AS f (flow_id, from_account, to_account, amount, unit, position)",
         new.id.as_uuid(),
         version,
         &ids,
-        &accounts,
+        &from,
+        &to,
         &amounts,
         &units
     )
@@ -395,7 +391,7 @@ pub async fn correct_opening_balance(
     connection: &mut PgConnection,
     replaced: &OpeningBalance,
     date: Date,
-    flows: &[(FlowId, AccountId, Money)],
+    flow: Flow,
     balance: Money,
     recorded_by: MemberId,
 ) -> sqlx::Result<()> {
@@ -407,7 +403,7 @@ pub async fn correct_opening_balance(
             id: replaced.transaction,
             valid_time: ValidTime::Date(date),
             note: None,
-            flows,
+            flows: &[flow],
             recorded_by,
         },
         version,
@@ -503,7 +499,7 @@ pub async fn transactions_on(
            WHERE EXISTS (
                  SELECT 1 FROM ledger.flows f
                  WHERE f.transaction_id = t.id AND f.version = current.version
-                   AND f.account_id = $1
+                   AND $1 IN (f.from_account, f.to_account)
              )
              AND NOT EXISTS (
                  SELECT 1 FROM ledger.opening_balances o WHERE o.transaction_id = t.id
@@ -530,7 +526,7 @@ pub async fn accounts_with_transactions(
     connection: &mut PgConnection,
 ) -> sqlx::Result<Vec<AccountId>> {
     let accounts = sqlx::query_scalar!(
-        "SELECT DISTINCT f.account_id
+        r#"SELECT DISTINCT side.account_id AS "account_id!"
          FROM ledger.transactions t
          JOIN LATERAL (
              SELECT version, voids
@@ -540,9 +536,10 @@ pub async fn accounts_with_transactions(
          ) current ON NOT current.voids
          JOIN ledger.flows f
            ON f.transaction_id = t.id AND f.version = current.version
+         CROSS JOIN LATERAL (VALUES (f.from_account), (f.to_account)) AS side (account_id)
          WHERE NOT EXISTS (
              SELECT 1 FROM ledger.opening_balances o WHERE o.transaction_id = t.id
-         )"
+         )"#
     )
     .fetch_all(connection)
     .await?;
@@ -718,7 +715,7 @@ pub async fn transaction_known_on(
                   current.valid_first AS "valid_first!: jiff_sqlx::Date",
                   current.valid_last AS "valid_last!: jiff_sqlx::Date",
                   current.note AS "note?",
-                  f.flow_id, f.account_id, f.amount, f.unit
+                  f.flow_id, f.from_account, f.to_account, f.amount, f.unit
            FROM ledger.transactions t
            JOIN LATERAL (
                SELECT version, recorded_at, recorded_by, voids, valid_first, valid_last, note
@@ -730,7 +727,7 @@ pub async fn transaction_known_on(
            JOIN ledger.flows f
              ON f.transaction_id = t.id AND f.version = current.version
            WHERE t.id = $1
-           ORDER BY f.position, f.flow_id"#,
+           ORDER BY f.position"#,
         id.as_uuid(),
         known_on as _
     )
@@ -747,7 +744,8 @@ pub async fn transaction_known_on(
         .map(|row| {
             Ok(Flow {
                 id: FlowId::from_uuid(row.flow_id),
-                account: AccountId::from_uuid(row.account_id),
+                from: AccountId::from_uuid(row.from_account),
+                to: AccountId::from_uuid(row.to_account),
                 amount: money(row.amount, &row.unit)?,
             })
         })
@@ -816,10 +814,11 @@ pub async fn transactions_recorded_by(
     Ok(transactions)
 }
 
-/// The flows on `account` in non-void transactions, each with its transaction's valid
-/// time (ADR-0009, ADR-0014), from the versions recorded at or before `known_on`, or from
+/// What the flows of non-void transactions change on `account`, each with its transaction's
+/// valid time: positive where a flow arrives, negative where it left (ADR-0009, ADR-0013,
+/// ADR-0014), from the versions recorded at or before `known_on`, or from
 /// all of them without it (ADR-0010, OQ-031).
-pub async fn flows_on(
+pub async fn changes_on(
     connection: &mut PgConnection,
     account: AccountId,
     known_on: Option<jiff::Timestamp>,
@@ -828,7 +827,8 @@ pub async fn flows_on(
     let rows = sqlx::query!(
         r#"SELECT current.valid_first AS "valid_first!: jiff_sqlx::Date",
                   current.valid_last AS "valid_last!: jiff_sqlx::Date",
-                  f.amount, f.unit
+                  CASE WHEN f.to_account = $1 THEN f.amount ELSE -f.amount END AS "change!",
+                  f.unit
            FROM ledger.transactions t
            JOIN LATERAL (
                SELECT version, voids, valid_first, valid_last
@@ -839,7 +839,7 @@ pub async fn flows_on(
            ) current ON NOT current.voids
            JOIN ledger.flows f
              ON f.transaction_id = t.id AND f.version = current.version
-           WHERE f.account_id = $1"#,
+           WHERE $1 IN (f.from_account, f.to_account)"#,
         account.as_uuid(),
         known_on as _
     )
@@ -849,7 +849,7 @@ pub async fn flows_on(
         .map(|row| {
             Ok((
                 valid_time(row.valid_first.to_jiff(), row.valid_last.to_jiff()),
-                money(row.amount, &row.unit)?,
+                money(row.change, &row.unit)?,
             ))
         })
         .collect()

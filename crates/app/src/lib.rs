@@ -16,7 +16,8 @@ use sqlx::{PgConnection, PgPool};
 use iasion_access::{normalize_email, pg as access};
 use iasion_household::pg as household;
 use iasion_ledger::{
-    AmountError, AttributedFlow, Attribution, FlowAccount, FlowDateError, OwnersError, pg as ledger,
+    AmountError, AttributedFlow, Attribution, FlowAccount, FlowDateError, NewFlow, OwnersError,
+    pg as ledger,
 };
 use iasion_shared_kernel::{HouseholdId, LoginIdentityId, MoneyError, Name};
 use rust_decimal::Decimal;
@@ -25,8 +26,8 @@ use uuid::Uuid;
 pub use iasion_access::LoginIdentity;
 pub use iasion_household::{CounterpartyKind, Household, Party, PartyKind};
 pub use iasion_ledger::{
-    Account, Checkpoint, Flow, MemberMovement, OpeningBalance, Owner, OwnershipShare, Position,
-    ShareSum, Transaction, ValidTime,
+    Account, Checkpoint, Direction, Flow, MemberFigures, OpeningBalance, Owner, OwnershipShare,
+    Position, ShareSum, Transaction, ValidTime,
 };
 pub use iasion_shared_kernel::{
     AccountId, CheckpointId, FlowId, MemberId, Money, OpeningBalanceId, PartyId, TimeZone,
@@ -239,28 +240,28 @@ pub enum RecordOpeningBalanceError {
     Unavailable,
 }
 
-/// Recording a transaction (S-005 to S-007): a date or an interval, the movements, and
-/// an optional note (ADR-0072, decision 1).
+/// Recording a transaction (S-005 to S-007): a date or an interval, the flows, and an
+/// optional note (ADR-0013, decision 2; ADR-0072).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordTransaction {
-    /// A date or an interval (ADR-0065), shared by every movement.
+    /// A date or an interval (ADR-0065), shared by every flow.
     pub valid_time: ValidTime,
-    /// At least one, in the order their flows are built (ADR-0072, decision 3).
-    pub movements: Vec<Movement>,
+    /// At least one, in the order they are stored and answered.
+    pub flows: Vec<EnteredFlow>,
     /// Stored trimmed; one that is empty after trimming is no note (ADR-0061, decision 7).
     pub note: Option<String>,
 }
 
-/// Units going from one account or counterparty to another (glossary: Movement;
-/// ADR-0072, decision 2). The amount has no sign and is more than zero, in EUR in R1.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Movement {
+/// A flow as entered: an amount from one account or counterparty to another (ADR-0013). It
+/// has no sign and is more than zero, in EUR in R1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnteredFlow {
     pub from: Endpoint,
     pub to: Endpoint,
     pub amount: Decimal,
 }
 
-/// One side of a movement: a registered account, or a counterparty standing for its
+/// One side of a flow as entered: a registered account, or a counterparty standing for its
 /// implicit account (ADR-0072, decision 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endpoint {
@@ -268,45 +269,44 @@ pub enum Endpoint {
     Counterparty(PartyId),
 }
 
-/// Which side of a movement.
+/// Which side of a flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     From,
     To,
 }
 
-/// Where in the command something is named: a side of the movement at `movement`,
-/// counted from 0 (ADR-0072, decision 7).
+/// Where in the command something is named: a side of the flow at `flow`, counted
+/// from 0 (ADR-0072, decision 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
-    pub movement: usize,
+    pub flow: usize,
     pub end: End,
 }
 
 /// Why a recording is rejected (ADR-0061, decision 6; ADR-0072), in the order of the
-/// checks: the shape of the command (every movement's amount, a household account, each
-/// movement's sides differing), then what each movement names, `from` before `to`,
-/// movement by movement, then the dates, account by account in the order first named
+/// checks: the shape of the command (every flow's amount, then flow by flow a registered
+/// account on one side and two sides that differ), then what each flow names, `from`
+/// before `to`, flow by flow, then the dates, account by account in the order first named
 /// (`crates/ledger/SPEC.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordTransactionError {
-    /// No movement at all. The API never passes an empty list on.
-    NoMovements,
-    /// The amount of the movement at `movement` is not in whole cents (ADR-0019,
-    /// ADR-0033, decision 11).
-    NotWholeMinorUnits { movement: usize },
+    /// No flow at all. The API never passes an empty list on.
+    NoFlows,
+    /// The amount of the flow at `flow` is not in whole cents (ADR-0019, ADR-0033,
+    /// decision 11).
+    NotWholeMinorUnits { flow: usize },
     /// The amount is 10^18 or more in magnitude (`docs/conventions.md`).
-    AmountOutOfRange { movement: usize },
+    AmountOutOfRange { flow: usize },
     /// The amount is zero (ADR-0030).
-    ZeroAmount { movement: usize },
-    /// The amount is negative: the direction comes from `from` and `to` (ADR-0060,
-    /// decision 3). The API never passes one on.
-    NegativeAmount { movement: usize },
-    /// No movement names a registered account (ADR-0072, decision 5).
-    NoHouseholdAccount,
-    /// The movement at `movement` names the same account, or the same counterparty, on
-    /// both sides (ADR-0072, decision 4).
-    SameAccount { movement: usize },
+    ZeroAmount { flow: usize },
+    /// The amount is negative: the direction comes from `from` and `to` (ADR-0013). The API
+    /// never passes one on.
+    NegativeAmount { flow: usize },
+    /// The flow at `flow` names a registered account on neither side (ADR-0013, decision 6).
+    NoHouseholdAccount { flow: usize },
+    /// The flow at `flow` names the same account on both sides (ADR-0013, decision 1).
+    SameAccount { flow: usize },
     /// No current account has this ID.
     UnknownAccount { at: Place, account: AccountId },
     /// The account is an implicit account: flows are recorded on a registered one, and a
@@ -349,8 +349,9 @@ pub struct RecordedTransaction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedFlow {
     pub id: FlowId,
-    pub account: TransactionAccount,
-    /// Signed: positive increases the account's position (ADR-0013).
+    pub from: TransactionAccount,
+    pub to: TransactionAccount,
+    /// Without a sign (ADR-0013).
     pub amount: Money,
 }
 
@@ -362,25 +363,18 @@ pub struct CorrectTransaction {
     /// The number of the version this one replaces.
     pub version: u32,
     pub valid_time: ValidTime,
-    /// At least one, in the order their flows are built (ADR-0072, decision 3).
-    pub movements: Vec<CorrectedMovement>,
+    /// At least one, in the order they are stored and answered.
+    pub flows: Vec<CorrectedFlow>,
     /// As when recording (ADR-0061, decision 7).
     pub note: Option<String>,
 }
 
-/// A movement of a correction, with the flows of the replaced version its two flows
-/// continue, or `None` for a new movement (ADR-0075, decision 12).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CorrectedMovement {
-    pub movement: Movement,
-    pub continues: Option<Continues>,
-}
-
-/// The flow continued on a movement's `from` and the one on its `to`.
+/// A flow of a correction, with the flow of the replaced version it continues, whose ID it
+/// keeps, or `None` for a new one (ADR-0016; ADR-0075, decision 12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Continues {
-    pub from: FlowId,
-    pub to: FlowId,
+pub struct CorrectedFlow {
+    pub flow: EnteredFlow,
+    pub continues: Option<FlowId>,
 }
 
 /// Why a correction is rejected, in the order of the checks (ADR-0075, decision 17).
@@ -398,10 +392,11 @@ pub enum CorrectTransactionError {
     VersionNotCurrent {
         current: Box<RecordedTransaction>,
     },
-    /// The replaced version has no such flow, or it is continued twice.
+    /// The flow at `flow` continues one the replaced version does not have, or one that is
+    /// continued already.
     UnknownFlow {
-        at: Place,
-        flow: FlowId,
+        flow: usize,
+        continues: FlowId,
     },
     /// The new version breaks a rule of recording.
     Rejected(RecordTransactionError),
@@ -1095,23 +1090,19 @@ impl PgApp {
             return Err(RecordTransactionError::Unavailable);
         };
         let today = self.today_in(&household.time_zone);
-        let (valid_time, flows) = movement_flows(
+        let (valid_time, flows) = checked_flows(
             &mut transaction,
             command.valid_time,
-            &command.movements,
+            &command.flows,
             &[],
             today,
         )
         .await?;
-        if iasion_ledger::check_flows(&flows).is_err() {
-            // They net to zero by construction (ADR-0013); never written otherwise.
-            return Err(RecordTransactionError::Unavailable);
-        }
         let note = stored_note(command.note.as_deref());
         let id = TransactionId::from_uuid(Uuid::now_v7());
-        let flows: Vec<(FlowId, AccountId, Money)> = flows
+        let flows: Vec<Flow> = flows
             .into_iter()
-            .map(|(on, money)| (FlowId::from_uuid(Uuid::now_v7()), on, money))
+            .map(|flow| flow.with_id(new_flow_id()))
             .collect();
         ledger::record_transaction(
             &mut transaction,
@@ -1179,9 +1170,8 @@ impl PgApp {
     }
 
     /// Corrects a transaction (S-008): a new version of the whole of it (ADR-0010), with
-    /// the checks in the order of [`CorrectTransactionError`]. A flow that a movement
-    /// continues keeps its ID; every other one is new (ADR-0016; ADR-0075, decisions 11
-    /// and 12). One that changes nothing stores nothing and answers with the current
+    /// the checks in the order of [`CorrectTransactionError`]. A flow that continues
+    /// one keeps its ID; every other one is new (ADR-0016; ADR-0075, decisions 11 and 12). One that changes nothing stores nothing and answers with the current
     /// version (decision 8). Under the lock of the transaction, then those of the accounts
     /// of both versions (decision 18).
     pub async fn correct_transaction(
@@ -1199,31 +1189,18 @@ impl PgApp {
         let replaced =
             replaced_transaction(&mut transaction, command.transaction, command.version).await?;
         let replaced_flows: Vec<FlowId> = replaced.flows.iter().map(|flow| flow.id).collect();
-        let continues: Vec<Option<[FlowId; 2]>> = command
-            .movements
-            .iter()
-            .map(|movement| movement.continues.map(|flows| [flows.from, flows.to]))
-            .collect();
-        if let Some((movement, side, flow)) =
-            iasion_ledger::not_continued(&replaced_flows, &continues)
-        {
-            let end = if side == 0 { End::From } else { End::To };
-            return Err(CorrectTransactionError::UnknownFlow {
-                at: Place { movement, end },
-                flow,
-            });
+        let continues: Vec<Option<FlowId>> =
+            command.flows.iter().map(|flow| flow.continues).collect();
+        if let Some((flow, continues)) = iasion_ledger::not_continued(&replaced_flows, &continues) {
+            return Err(CorrectTransactionError::UnknownFlow { flow, continues });
         }
         let accounts = registered_accounts_of(&mut transaction, &replaced).await?;
-        let movements: Vec<Movement> = command
-            .movements
-            .into_iter()
-            .map(|corrected| corrected.movement)
-            .collect();
+        let entered: Vec<EnteredFlow> = command.flows.iter().map(|flow| flow.flow).collect();
         let today = self.today_in(&household.time_zone);
-        let (valid_time, flows) = movement_flows(
+        let (valid_time, flows) = checked_flows(
             &mut transaction,
             command.valid_time,
-            &movements,
+            &entered,
             &accounts,
             today,
         )
@@ -1232,30 +1209,15 @@ impl PgApp {
             RecordTransactionError::Unavailable => CorrectTransactionError::Unavailable,
             rejected => CorrectTransactionError::Rejected(rejected),
         })?;
-        if iasion_ledger::check_flows(&flows).is_err() {
-            // They net to zero by construction (ADR-0013); never written otherwise.
-            return Err(CorrectTransactionError::Unavailable);
-        }
-        // Two flows per movement, `from` then `to` (ADR-0072, decision 3).
-        let ids = continues.iter().flat_map(|flows| match flows {
-            Some([from, to]) => [Some(*from), Some(*to)],
-            None => [None, None],
-        });
-        let flows: Vec<(FlowId, AccountId, Money)> = flows
+        let flows: Vec<Flow> = flows
             .into_iter()
-            .zip(ids)
-            .map(|((on, money), id)| {
-                let id = id.unwrap_or_else(|| FlowId::from_uuid(Uuid::now_v7()));
-                (id, on, money)
-            })
+            .zip(continues)
+            .map(|(flow, id)| flow.with_id(id.unwrap_or_else(new_flow_id)))
             .collect();
         let note = stored_note(command.note.as_deref());
         let unchanged = valid_time == replaced.valid_time
             && note == replaced.note.as_deref()
-            && flows.iter().copied().eq(replaced
-                .flows
-                .iter()
-                .map(|flow| (flow.id, flow.account, flow.amount)));
+            && flows == replaced.flows;
         if unchanged {
             return Ok(named_transaction(&mut transaction, replaced).await?);
         }
@@ -1352,23 +1314,22 @@ impl PgApp {
                 .await
                 .map_err(unavailable)?
                 .ok_or(CorrectOpeningBalanceError::Unavailable)?;
-            let [on_account, on_opening] = stored.flows.as_slice() else {
+            let [flow] = stored.flows.as_slice() else {
                 return Err(CorrectOpeningBalanceError::Unavailable);
             };
-            let flows = iasion_ledger::opening_flows(
-                on_account.account,
-                on_opening.account,
-                opening.balance,
-            );
-            let flows = [
-                (on_account.id, flows[0].0, flows[0].1),
-                (on_opening.id, flows[1].0, flows[1].1),
-            ];
+            let opening_account = if flow.from == replaced.account {
+                flow.to
+            } else {
+                flow.from
+            };
+            let flow =
+                iasion_ledger::opening_flow(replaced.account, opening_account, opening.balance)
+                    .with_id(flow.id);
             ledger::correct_opening_balance(
                 &mut transaction,
                 &replaced,
                 date,
-                &flows,
+                flow,
                 opening.balance,
                 acting,
             )
@@ -1470,7 +1431,7 @@ impl PgApp {
     /// approximate (ADR-0009, ADR-0014). `None` for a registered account that is not
     /// tracked then, without an opening balance or before its date: unknown, never zero
     /// (ADR-0007, ADR-0020). An implicit account needs no opening balance (ADR-0013): its
-    /// position is the sum of its flows. `None` as well for an account that does not
+    /// position is what arrived on it less what left. `None` as well for an account that does not
     /// exist.
     pub async fn position(
         &self,
@@ -1513,51 +1474,31 @@ impl PgApp {
             }
             Some(ledger::AccountKind::Implicit { .. }) => {}
         }
-        let flows = ledger::flows_on(&mut connection, account, known_on)
+        let changes = ledger::changes_on(&mut connection, account, known_on)
             .await
             .map_err(unavailable)?;
-        Ok(Some(iasion_ledger::position(&flows, as_of, Unit::Eur)))
+        Ok(Some(iasion_ledger::position(&changes, as_of, Unit::Eur)))
     }
 
-    /// The flows of `transaction` that count in in and out, in the order of its flows
-    /// (ADR-0011, ADR-0013). None for a transaction that does not exist or is void.
+    /// The flows of `transaction` that are in or out, each with which it is, in their order
+    /// (ADR-0011; ADR-0013, decision 7). None for a transaction that does not exist or is
+    /// void.
     pub async fn in_and_out_flows(
         &self,
         transaction: TransactionId,
-    ) -> Result<Vec<FlowId>, Unavailable> {
+    ) -> Result<Vec<(FlowId, Direction)>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
-        let Some(transaction) = ledger::transaction(&mut connection, transaction)
-            .await
-            .map_err(unavailable)?
-        else {
-            return Ok(Vec::new());
+        let sided = sided_flows(&mut connection, transaction).await?;
+        let kind = |side: &Side| match side {
+            Side::Household(_) => FlowAccount::Household,
+            Side::Counterparty => FlowAccount::Counterparty,
+            Side::SystemParty => FlowAccount::SystemParty,
         };
-        let parties = household::current_parties(&mut connection)
-            .await
-            .map_err(unavailable)?;
-        let mut accounts = Vec::with_capacity(transaction.flows.len());
-        for flow in &transaction.flows {
-            let kind = ledger::account_kind(&mut connection, flow.account)
-                .await
-                .map_err(unavailable)?;
-            accounts.push(match kind {
-                Some(ledger::AccountKind::Implicit { party })
-                    if parties
-                        .iter()
-                        .any(|known| known.id == party && known.kind == PartyKind::System) =>
-                {
-                    FlowAccount::SystemParty
-                }
-                Some(ledger::AccountKind::Implicit { .. }) => FlowAccount::Counterparty,
-                _ => FlowAccount::Household,
-            });
-        }
-        Ok(transaction
-            .flows
+        Ok(sided
             .iter()
-            .zip(iasion_ledger::counts_in_in_and_out(&accounts))
-            .filter(|(_, counts)| *counts)
-            .map(|(flow, _)| flow.id)
+            .filter_map(|(flow, from, to)| {
+                iasion_ledger::direction(kind(from), kind(to)).map(|way| (flow.id, way))
+            })
             .collect())
     }
 
@@ -1565,54 +1506,22 @@ impl PgApp {
     /// (ADR-0012, ADR-0018, ADR-0019, ADR-0020), in the order of the members' IDs. None
     /// for a transaction that does not exist or is void. S-013 shows it; until then it
     /// is read here, for S-007's per-member criterion.
-    pub async fn member_movements(
+    pub async fn member_figures(
         &self,
         transaction: TransactionId,
-    ) -> Result<Vec<MemberMovement>, Unavailable> {
+    ) -> Result<Vec<MemberFigures>, Unavailable> {
         let mut connection = self.pool.acquire().await.map_err(unavailable)?;
-        let Some(transaction) = ledger::transaction(&mut connection, transaction)
-            .await
-            .map_err(unavailable)?
-        else {
-            return Ok(Vec::new());
-        };
-        let parties = household::current_parties(&mut connection)
-            .await
-            .map_err(unavailable)?;
-        // The owners of each flow's account, `None` for an implicit account, with
-        // whether its party is a system party.
-        let mut accounts: Vec<Result<Vec<Owner>, bool>> =
-            Vec::with_capacity(transaction.flows.len());
-        for flow in &transaction.flows {
-            let kind = ledger::account_kind(&mut connection, flow.account)
-                .await
-                .map_err(unavailable)?;
-            accounts.push(match kind {
-                Some(ledger::AccountKind::Implicit { party }) => Err(parties
-                    .iter()
-                    .any(|known| known.id == party && known.kind == PartyKind::System)),
-                _ => Ok(ledger::account(&mut connection, flow.account)
-                    .await
-                    .map_err(unavailable)?
-                    .map(|account| account.owners)
-                    .unwrap_or_default()),
-            });
-        }
-        let flows: Vec<AttributedFlow<'_>> = transaction
-            .flows
+        let sided = sided_flows(&mut connection, transaction).await?;
+        let flows: Vec<AttributedFlow<'_>> = sided
             .iter()
-            .zip(&accounts)
-            .map(|(flow, account)| AttributedFlow {
+            .map(|(flow, from, to)| AttributedFlow {
                 id: flow.id,
-                account: match account {
-                    Ok(owners) => Attribution::Household(owners),
-                    Err(true) => Attribution::SystemParty,
-                    Err(false) => Attribution::Counterparty,
-                },
+                from: from.attribution(),
+                to: to.attribution(),
                 amount: flow.amount,
             })
             .collect();
-        Ok(iasion_ledger::member_movements(&flows))
+        Ok(iasion_ledger::member_figures(&flows))
     }
 
     /// The household, or `None` before first setup.
@@ -1795,7 +1704,8 @@ async fn named_transaction(
     for flow in stored.flows {
         flows.push(RecordedFlow {
             id: flow.id,
-            account: transaction_account(connection, flow.account).await?,
+            from: transaction_account(connection, flow.from).await?,
+            to: transaction_account(connection, flow.to).await?,
             amount: flow.amount,
         });
     }
@@ -1806,6 +1716,79 @@ async fn named_transaction(
         flows,
         version: stored.version,
     })
+}
+
+/// Whose account a side of a stored flow is, with the owners of a household account.
+enum Side {
+    Household(Vec<Owner>),
+    Counterparty,
+    SystemParty,
+}
+
+impl Side {
+    fn attribution(&self) -> Attribution<'_> {
+        match self {
+            Self::Household(owners) => Attribution::Household(owners),
+            Self::Counterparty => Attribution::Counterparty,
+            Self::SystemParty => Attribution::SystemParty,
+        }
+    }
+}
+
+/// The flows of the current version of `transaction`, each with whose accounts its two
+/// sides are, `from` then `to`. None if it does not exist or is void.
+async fn sided_flows(
+    connection: &mut PgConnection,
+    transaction: TransactionId,
+) -> Result<Vec<(Flow, Side, Side)>, Unavailable> {
+    let Some(transaction) = ledger::transaction(connection, transaction)
+        .await
+        .map_err(unavailable)?
+    else {
+        return Ok(Vec::new());
+    };
+    let parties = household::current_parties(connection)
+        .await
+        .map_err(unavailable)?;
+    let mut sided = Vec::with_capacity(transaction.flows.len());
+    for flow in transaction.flows {
+        let from = side_of(connection, &parties, flow.from).await?;
+        let to = side_of(connection, &parties, flow.to).await?;
+        sided.push((flow, from, to));
+    }
+    Ok(sided)
+}
+
+async fn side_of(
+    connection: &mut PgConnection,
+    parties: &[Party],
+    account: AccountId,
+) -> Result<Side, Unavailable> {
+    let kind = ledger::account_kind(connection, account)
+        .await
+        .map_err(unavailable)?;
+    Ok(match kind {
+        Some(ledger::AccountKind::Implicit { party })
+            if parties
+                .iter()
+                .any(|known| known.id == party && known.kind == PartyKind::System) =>
+        {
+            Side::SystemParty
+        }
+        Some(ledger::AccountKind::Implicit { .. }) => Side::Counterparty,
+        _ => Side::Household(
+            ledger::account(connection, account)
+                .await
+                .map_err(unavailable)?
+                .map(|account| account.owners)
+                .unwrap_or_default(),
+        ),
+    })
+}
+
+/// The ID of a flow that continues none.
+fn new_flow_id() -> FlowId {
+    FlowId::from_uuid(Uuid::now_v7())
 }
 
 /// A note as stored: trimmed, and none if it is empty then (ADR-0061, decision 7).
@@ -1891,18 +1874,22 @@ async fn replaced_transaction(
     Ok(current)
 }
 
-/// The registered accounts `transaction` has flows on.
+/// The registered accounts `transaction` has flows from or to.
 async fn registered_accounts_of(
     connection: &mut PgConnection,
     transaction: &Transaction,
 ) -> Result<Vec<AccountId>, Unavailable> {
     let mut registered = Vec::new();
-    for flow in &transaction.flows {
-        let kind = ledger::account_kind(connection, flow.account)
+    for account in transaction
+        .flows
+        .iter()
+        .flat_map(|flow| [flow.from, flow.to])
+    {
+        let kind = ledger::account_kind(connection, account)
             .await
             .map_err(unavailable)?;
         if kind == Some(ledger::AccountKind::Registered) {
-            registered.push(flow.account);
+            registered.push(account);
         }
     }
     Ok(registered)
@@ -2018,8 +2005,8 @@ fn opening_of(starting_point: StartingPoint) -> Result<Opening, MoneyError> {
     })
 }
 
-/// Writes `account`'s opening balance: a checkpoint, and a transaction of two flows
-/// against the opening party's implicit account, as one fact (ADR-0011, ADR-0015). The
+/// Writes `account`'s opening balance: a checkpoint, and a transaction of one flow
+/// between it and the opening party's implicit account, as one fact (ADR-0011, ADR-0015). The
 /// rules are checked before. `None` if the opening party has no implicit account, which
 /// first setup always creates.
 async fn write_opening_balance(
@@ -2037,7 +2024,6 @@ async fn write_opening_balance(
     else {
         return Ok(None);
     };
-    let [on_account, on_opening] = iasion_ledger::opening_flows(account, opening_account, balance);
     let id = OpeningBalanceId::from_uuid(Uuid::now_v7());
     ledger::record_opening_balance(
         connection,
@@ -2048,18 +2034,8 @@ async fn write_opening_balance(
             balance,
             checkpoint: CheckpointId::from_uuid(Uuid::now_v7()),
             transaction: TransactionId::from_uuid(Uuid::now_v7()),
-            flows: [
-                (
-                    FlowId::from_uuid(Uuid::now_v7()),
-                    on_account.0,
-                    on_account.1,
-                ),
-                (
-                    FlowId::from_uuid(Uuid::now_v7()),
-                    on_opening.0,
-                    on_opening.1,
-                ),
-            ],
+            flow: iasion_ledger::opening_flow(account, opening_account, balance)
+                .with_id(new_flow_id()),
             recorded_by: acting,
         },
     )
@@ -2082,47 +2058,48 @@ fn transaction_unavailable(error: sqlx::Error) -> RecordTransactionError {
     RecordTransactionError::Unavailable
 }
 
-/// The flows of `movements` over `valid_time`, after every check, in the order of
-/// `crates/ledger/SPEC.md` (ADR-0072): the shape of the command first (every amount, a
-/// household account, each movement's sides differing), under the locks of the
-/// registered accounts named, then what each movement names, then the dates of every
+/// The flows of `entered` over `valid_time`, after every check, in the order of
+/// `crates/ledger/SPEC.md`: the shape of the command first (every amount, then flow by flow
+/// a registered account on one side and two sides that differ), under the locks of the
+/// registered accounts named, then what each flow names, then the dates of every
 /// registered account in the order first named. `replaced` are the registered accounts of
 /// the version a correction replaces, locked with them (ADR-0075, decision 18). Returns
 /// the valid time as stored: an interval of one day is a date.
-async fn movement_flows(
+async fn checked_flows(
     connection: &mut PgConnection,
     valid_time: ValidTime,
-    movements: &[Movement],
+    entered: &[EnteredFlow],
     replaced: &[AccountId],
     today: Date,
-) -> Result<(ValidTime, Vec<(AccountId, Money)>), RecordTransactionError> {
-    if movements.is_empty() {
-        return Err(RecordTransactionError::NoMovements);
+) -> Result<(ValidTime, Vec<NewFlow>), RecordTransactionError> {
+    if entered.is_empty() {
+        return Err(RecordTransactionError::NoFlows);
     }
-    let amounts = movements
+    let amounts = entered
         .iter()
         .enumerate()
-        .map(|(n, movement)| entered_amount(n, movement.amount))
+        .map(|(n, flow)| entered_amount(n, flow.amount))
         .collect::<Result<Vec<_>, _>>()?;
     // The registered accounts named, each once, with where it is first named.
     let mut accounts: Vec<(AccountId, Place)> = Vec::new();
-    for (n, movement) in movements.iter().enumerate() {
-        for (end, endpoint) in [(End::From, movement.from), (End::To, movement.to)] {
-            if let Endpoint::Account(account) = endpoint
+    for (n, flow) in entered.iter().enumerate() {
+        let sides = [(End::From, flow.from), (End::To, flow.to)];
+        if !sides
+            .iter()
+            .any(|(_, side)| matches!(side, Endpoint::Account(_)))
+        {
+            return Err(RecordTransactionError::NoHouseholdAccount { flow: n });
+        }
+        if flow.from == flow.to {
+            return Err(RecordTransactionError::SameAccount { flow: n });
+        }
+        for (end, side) in sides {
+            if let Endpoint::Account(account) = side
                 && !accounts.iter().any(|(known, _)| *known == account)
             {
-                accounts.push((account, Place { movement: n, end }));
+                accounts.push((account, Place { flow: n, end }));
             }
         }
-    }
-    if accounts.is_empty() {
-        return Err(RecordTransactionError::NoHouseholdAccount);
-    }
-    if let Some(n) = movements
-        .iter()
-        .position(|movement| movement.from == movement.to)
-    {
-        return Err(RecordTransactionError::SameAccount { movement: n });
     }
     let ids: Vec<AccountId> = accounts
         .iter()
@@ -2132,50 +2109,37 @@ async fn movement_flows(
     ledger::lock_accounts(connection, &ids)
         .await
         .map_err(transaction_unavailable)?;
-    let mut resolved = Vec::with_capacity(movements.len());
-    for (n, (movement, amount)) in movements.iter().zip(amounts).enumerate() {
-        let from = endpoint_account(
-            connection,
-            movement.from,
-            Place {
-                movement: n,
-                end: End::From,
-            },
-        )
-        .await?;
-        let to = endpoint_account(
-            connection,
-            movement.to,
-            Place {
-                movement: n,
-                end: End::To,
-            },
-        )
-        .await?;
-        resolved.push(iasion_ledger::Movement { from, to, amount });
+    let mut flows = Vec::with_capacity(entered.len());
+    for (n, (flow, amount)) in entered.iter().zip(amounts).enumerate() {
+        let at = |end: End| Place { flow: n, end };
+        flows.push(NewFlow {
+            from: endpoint_account(connection, flow.from, at(End::From)).await?,
+            to: endpoint_account(connection, flow.to, at(End::To)).await?,
+            amount,
+        });
     }
     let mut stored = valid_time;
     for (account, at) in accounts {
         stored = check_dates(connection, account, at, valid_time, today).await?;
     }
-    Ok((stored, iasion_ledger::movement_flows(&resolved)))
+    Ok((stored, flows))
 }
 
-/// The amount of the movement at `movement` as money in EUR, more than zero and without
-/// a sign (ADR-0030, ADR-0060, decision 3).
-fn entered_amount(movement: usize, amount: Decimal) -> Result<Money, RecordTransactionError> {
+/// The amount of the flow at `flow` as money in EUR, more than zero and without a sign
+/// (ADR-0013, ADR-0030).
+fn entered_amount(flow: usize, amount: Decimal) -> Result<Money, RecordTransactionError> {
     let amount = Money::eur(amount).map_err(|error| match error {
-        MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits { movement },
-        MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange { movement },
+        MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits { flow },
+        MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange { flow },
     })?;
     iasion_ledger::check_amount(&amount).map_err(|error| match error {
-        AmountError::Zero => RecordTransactionError::ZeroAmount { movement },
-        AmountError::Negative => RecordTransactionError::NegativeAmount { movement },
+        AmountError::Zero => RecordTransactionError::ZeroAmount { flow },
+        AmountError::Negative => RecordTransactionError::NegativeAmount { flow },
     })?;
     Ok(amount)
 }
 
-/// The account a side of a movement is on (ADR-0072, decision 2): a current registered
+/// The account a side of a flow is on (ADR-0072, decision 2): a current registered
 /// account, or the implicit account of a current party outside the boundary that is not
 /// a system party (ADR-0013).
 async fn endpoint_account(
