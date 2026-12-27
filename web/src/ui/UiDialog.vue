@@ -137,6 +137,8 @@ defineExpose({ show, close })
 
 @media (width < 35rem) {
   .dialog {
+    /* Near the edges: a period has to fit its field. */
+    inline-size: calc(100% - 2 * var(--space-2));
     padding: var(--space-5) var(--space-4);
   }
 }

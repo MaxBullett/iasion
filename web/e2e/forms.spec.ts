@@ -174,3 +174,68 @@ test('puts a message nearer its own control than the next', async ({ page }) => 
   const below = await spaceBelow(message, form.getByText('From', { exact: true }))
   expect(above).toBeLessThan(below)
 })
+
+/**
+ * ADR-0075, decision 21: every field that holds something has a button that empties it,
+ * as a combobox has, and leaves the focus in it.
+ */
+test('empties a field with its button', async ({ page }) => {
+  await open(page)
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const form = flowForm(page)
+
+  for (const [label, text] of [
+    ['When', '15.10'],
+    ['Amount', '54.20'],
+    ['Fee', '1.50'],
+    ['Note', 'Weekly shop'],
+  ] as const) {
+    const field = form.getByRole('textbox', { name: label })
+    const clear = form.getByRole('button', { name: `Clear ${label.toLowerCase()}`, exact: true })
+    await field.fill('')
+    await expect(clear).toHaveCount(0)
+    await field.fill(text)
+
+    await clear.click()
+
+    await expect(field).toHaveValue('')
+    await expect(field).toBeFocused()
+    await expect(clear).toHaveCount(0)
+  }
+})
+
+/**
+ * ADR-0075, decision 21: a date that cannot be read is emptied without being refused on
+ * the way, and nothing moves, whether the button is there or not.
+ */
+test('empties a date it cannot read without refusing it', async ({ page }) => {
+  await open(page)
+  await chooseMoneyIn(page)
+  const form = flowForm(page)
+  const when = form.getByRole('textbox', { name: 'When' })
+  // The page may scroll to reach the button: a size, and a distance within the form.
+  const layout = async () => ({
+    width: (await when.boundingBox())!.width,
+    below: await spaceBelow(when, form.getByText('Amount', { exact: true })),
+  })
+  const before = await layout()
+
+  await when.fill('xyz')
+  await form.getByRole('button', { name: 'Clear when' }).click()
+
+  await expect(when).toHaveValue('')
+  await expect(form.getByRole('alert')).toHaveCount(0)
+  expect(await layout()).toEqual(before)
+})
+
+/** ADR-0075, decision 21: Tab goes from field to field, past the button. */
+test('goes past the button that empties a field with Tab', async ({ page }) => {
+  await open(page)
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const amount = flowForm(page).getByRole('textbox', { name: 'Amount' })
+  await amount.fill('54.20')
+
+  await amount.press('Tab')
+
+  await expect(flowForm(page).getByRole('textbox', { name: 'Fee' })).toBeFocused()
+})

@@ -4,8 +4,12 @@
 // (docs/design/patterns.md, Validation), in a line kept for it whether there is one or
 // not, so nothing below moves when it appears (ADR-0062). Attributes such as type, autocomplete and list
 // go to the input. An amount field names its unit once, as a suffix, and right-aligns
-// its figures (docs/design/patterns.md, Entering data).
+// its figures (docs/design/patterns.md, Entering data). While it holds something, a
+// button at its end empties it (ADR-0075, decision 21). Tab goes past that button: with
+// the keyboard, the text is selected and deleted, and typing on to the next field takes
+// one key.
 import { ref } from 'vue'
+import UiClearButton from './UiClearButton.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
 
 export interface FieldMessage {
@@ -27,8 +31,15 @@ const props = defineProps<{
 
 const value = defineModel<string>({ required: true })
 const input = ref<HTMLInputElement | null>(null)
+const labelId = `${props.id}-label`
+const suffixId = `${props.id}-suffix`
 const messageId = `${props.id}-message`
 const hintId = `${props.id}-hint`
+
+function clear() {
+  value.value = ''
+  input.value?.focus()
+}
 
 defineExpose({
   focus: () => input.value?.focus(),
@@ -37,22 +48,26 @@ defineExpose({
 
 <template>
   <div class="field" :class="message?.level">
-    <label class="label" :for="id">
-      <span class="label-text">{{ label }}</span>
-      <span class="control">
-        <input
-          :id="id"
-          ref="input"
-          v-model="value"
-          class="input"
-          :class="{ amount: suffix }"
-          v-bind="$attrs"
-          :aria-invalid="message?.level === 'error'"
-          :aria-describedby="message ? messageId : hint ? hintId : undefined"
-        />
-        <span v-if="suffix" class="suffix">{{ suffix }}</span>
-      </span>
-    </label>
+    <div class="labelled">
+      <label :id="labelId" class="label-text" :for="id">{{ label }}</label>
+      <div class="control">
+        <span class="entry">
+          <input
+            :id="id"
+            ref="input"
+            v-model="value"
+            class="input"
+            :class="{ amount: suffix }"
+            v-bind="$attrs"
+            :aria-labelledby="suffix ? `${labelId} ${suffixId}` : undefined"
+            :aria-invalid="message?.level === 'error'"
+            :aria-describedby="message ? messageId : hint ? hintId : undefined"
+          />
+          <UiClearButton v-if="value" class="clear" tabindex="-1" :label="label" @click="clear" />
+        </span>
+        <span v-if="suffix" :id="suffixId" class="suffix">{{ suffix }}</span>
+      </div>
+    </div>
     <div class="slot">
       <p v-if="message" :id="messageId" class="message" role="alert">
         <UiValidationIcon :level="message.level" />
@@ -74,7 +89,7 @@ defineExpose({
   gap: var(--space-1);
 }
 
-.label {
+.labelled {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -86,7 +101,8 @@ defineExpose({
 
 .input {
   min-block-size: var(--control-lg);
-  padding: 0 var(--space-3);
+  /* Room for the button that empties it, there or not, so the text never moves. */
+  padding: 0 calc(var(--control-sm) + var(--space-1)) 0 var(--space-3);
   border: 1px solid var(--control);
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -101,9 +117,24 @@ defineExpose({
   gap: var(--space-2);
 }
 
+.entry {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
 .input {
   flex: 1 1 auto;
   min-inline-size: 0;
+}
+
+/* In line with a combobox's. */
+.clear {
+  position: absolute;
+  inset-inline-end: calc(var(--space-2) + 1px);
+  inset-block: 0;
+  margin-block: auto;
 }
 
 .amount {
@@ -117,7 +148,7 @@ defineExpose({
 
 .error .input {
   border: 2px solid var(--error);
-  padding: 0 calc(var(--space-3) - 1px);
+  padding: 0 calc(var(--control-sm) + var(--space-1) - 1px) 0 calc(var(--space-3) - 1px);
 }
 
 .message {

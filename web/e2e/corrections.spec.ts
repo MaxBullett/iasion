@@ -661,6 +661,26 @@ test('takes a starting point back by correcting it to later', async ({ page }) =
 })
 
 /**
+ * Decision 21: a starting point's form opens filled, and each field is emptied with one
+ * press, to type another value.
+ */
+test("empties the first day of a starting point's correction", async ({ page }) => {
+  await page.goto('/')
+  await startPencil(page, wallet).click()
+  const dialog = startCorrection(page)
+  const firstDay = dialog.getByRole('textbox', { name: 'First day' })
+
+  await dialog.getByRole('button', { name: 'Clear first day', exact: true }).click()
+
+  await expect(firstDay).toHaveValue('')
+  await expect(firstDay).toBeFocused()
+  await firstDay.pressSequentially('2.10.2026')
+  await save(dialog).click()
+  await expect(dialog).toBeHidden()
+  await expect(account(page, wallet)).toContainText('Tracked from Fri 2 Oct 2026')
+})
+
+/**
  * S-008: "Given an opening balance on an account with other flows …, and the UI does not
  * offer it". Decision 4: "Later" is no answer once the account has a flow, recorded on
  * this page, and is one again when that flow is voided, both without a reload.

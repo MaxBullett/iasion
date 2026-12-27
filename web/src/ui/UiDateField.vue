@@ -6,7 +6,8 @@
 // is left, and kept as typed. The line below is kept even when empty, as under every
 // control (ADR-0062), so nothing moves under the pointer as the reading comes and goes.
 // A button at its end opens the field's own calendar, on every device (ADR-0066);
-// nothing steps the date. Today, the latest date, only decides what a missing year means
+// nothing steps the date. While it holds something, a button inside it empties it, as in
+// every field (ADR-0075, decision 21). Today, the latest date, only decides what a missing year means
 // and which days can be picked: a date after it is still the API's to refuse (ADR-0030).
 //
 // An interval field takes a date or a period, and says so in its line. Its button picks
@@ -14,6 +15,7 @@
 // the end step the button changes its icon only. The calendar says what is missing, not
 // the line under the field it covers (ADR-0064, ADR-0066, ADR-0067).
 import { computed, ref } from 'vue'
+import UiClearButton from './UiClearButton.vue'
 import UiDateCalendar from './UiDateCalendar.vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
@@ -119,6 +121,12 @@ function settle() {
   if (shownAs !== null) text.value = shownAs
 }
 
+function clear() {
+  text.value = ''
+  left.value = false
+  inputElement.value?.focus()
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Enter') settle()
 }
@@ -151,9 +159,9 @@ function choose(date: string) {
 <template>
   <div class="field" :class="shown?.level">
     <div class="row">
-      <label class="label" :for="id">
-        <span class="label-text">{{ label }}</span>
-        <span ref="control" class="control">
+      <div class="labelled">
+        <label class="label-text" :for="id">{{ label }}</label>
+        <div ref="control" class="control">
           <input
             :id="id"
             ref="inputElement"
@@ -168,8 +176,9 @@ function choose(date: string) {
             @blur="settle"
             @keydown="onKeydown"
           />
-        </span>
-      </label>
+          <UiClearButton v-if="text" class="clear" tabindex="-1" :label="label" @click="clear" />
+        </div>
+      </div>
       <span class="opener">
         <button
           ref="button"
@@ -242,7 +251,7 @@ function choose(date: string) {
   gap: var(--space-2);
 }
 
-.label {
+.labelled {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -255,22 +264,29 @@ function choose(date: string) {
 }
 
 .control {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .input {
   flex: 1 1 auto;
   min-inline-size: 0;
   min-block-size: var(--control-lg);
-  padding: 0 var(--space-3);
+  /* Room for the button that empties it, there or not, so the text never moves. */
+  padding: 0 calc(var(--control-sm) + var(--space-1)) 0 var(--space-3);
   border: 1px solid var(--control);
   border-radius: var(--radius-md);
   background: var(--bg);
   color: var(--ink);
   font-weight: var(--label-weight);
   font-variant-numeric: tabular-nums;
+}
+
+.clear {
+  position: absolute;
+  inset-inline-end: calc(var(--space-2) + 1px);
+  inset-block: 0;
+  margin-block: auto;
 }
 
 .opener {
@@ -305,7 +321,7 @@ function choose(date: string) {
 
 .error .input {
   border: 2px solid var(--error);
-  padding: 0 calc(var(--space-3) - 1px);
+  padding: 0 calc(var(--control-sm) + var(--space-1) - 1px) 0 calc(var(--space-3) - 1px);
 }
 
 /* The line kept for the reading or the message, said or not, space-1 under the control

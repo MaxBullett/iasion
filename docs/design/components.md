@@ -76,6 +76,9 @@ Use:
 - One line kept under the control for the message, `space-1` below it, whether there
   is a message or not; it grows only for text longer than a line (ADR-0062,
   ADR-0063).
+- While it holds something, a button at its end, inside the border, that empties it and
+  puts the focus in the field ("Clear amount"). Its room is kept, so the text does not
+  move, and Tab goes past it (ADR-0075).
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
   suffix.
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
@@ -370,6 +373,8 @@ Use:
 - Every date and interval of dates a person enters; never `<input type="date">`.
 - A text input, `control-lg` tall, the label above and at most one message below, as on
   a field.
+- The button that empties it inside the field, as on every field; the calendar's button
+  stays outside, beside it.
 - While typing, the reading below in `ink-2`: "Wed 30 Sep 2026", or "Thu 1 Oct – Sat
   31 Oct 2026 · 31 days" for an interval. It sits in the line kept for the message,
   as on every field (ADR-0062); a message replaces it, so nothing below moves as the
@@ -513,7 +518,7 @@ Use:
   elsewhere, with Cancel before its primary button, opened from a combobox's last
   option and starting with what was typed there.
 - At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
-  of the window less `space-4` on each side.
+  of the window less `space-2` on each side, so that a period fits its field.
 - On success, it closes and the new value is chosen in the picker that opened it.
 - To correct a fact: the form it was recorded with, filled with the current version,
   opened from the row's pencil, with "Save correction" and "Cancel". The save button is

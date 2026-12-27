@@ -188,6 +188,13 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 20. **A toggle group keeps room for the longest of its help texts** at the width it has, so
     choosing an option moves nothing even where one wraps. ADR-0062 let the line grow.
 
+21. **Every field that holds something has a button that empties it,** the "x" a combobox
+    already has: at the end of the field, named after it ("Clear first day"), with the
+    focus in the field afterwards. A correction starts with filled fields, so replacing a
+    value is as common as entering one. Its room is kept, so the text does not move. Tab
+    goes past it, unlike a combobox's: text can be selected and deleted with the
+    keyboard, and an extra stop after each field would slow down entering a statement.
+
 ## Alternatives considered
 
 - **Undo on each row (ADR-0074):** see Context.
