@@ -304,6 +304,26 @@ pub fn movement_flows(movements: &[Movement]) -> Vec<(AccountId, Money)> {
         .collect()
 }
 
+/// The first flow named by a correction's movements that they cannot continue: one the
+/// replaced version, whose flows are `replaced`, does not have, or one named before
+/// (ADR-0075, decision 12). Each movement names the flow on its `from` and the one on its
+/// `to`, or neither. The answer is the movement, 0 for `from` or 1 for `to`, and the flow.
+pub fn not_continued(
+    replaced: &[FlowId],
+    continues: &[Option<[FlowId; 2]>],
+) -> Option<(usize, usize, FlowId)> {
+    let mut named: Vec<FlowId> = Vec::new();
+    for (movement, flows) in continues.iter().enumerate() {
+        for (side, flow) in flows.iter().flatten().enumerate() {
+            if !replaced.contains(flow) || named.contains(flow) {
+                return Some((movement, side, *flow));
+            }
+            named.push(*flow);
+        }
+    }
+    None
+}
+
 /// Why an amount entered is not one a flow is recorded with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AmountError {

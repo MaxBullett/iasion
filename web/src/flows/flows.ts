@@ -7,7 +7,7 @@
 // browser, not a fact, so it is kept in the browser's storage, never in the database
 // (ADR-0028).
 import { amountText, dateText, type AccountRow } from '../accounts/accounts'
-import type { ApiClient, NewTransaction, Transaction } from '../api/client'
+import type { ApiClient, FactVersion, NewTransaction, Problem, Transaction } from '../api/client'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
 import type { RecentEntry } from '../ui/recentEntries'
@@ -306,19 +306,19 @@ function readWhen(
   }
 }
 
+type Invalid = { kind: 'invalid'; field: FlowField; message: string }
+
+/** What the API takes for a flow as entered, or what to say at the field that is wrong. */
+type FlowBody = Pick<NewTransaction, 'date' | 'interval' | 'movements'> & { note: string | null }
+
 /**
- * Records money in or money out as movements (ADR-0061, ADR-0065, ADR-0072). What the
- * form can tell before asking (a choice missing, a date, period, amount or fee it
- * cannot read) is said at the field without a request.
+ * What was entered as movements (ADR-0061, ADR-0065, ADR-0072). What the form can tell
+ * before asking (a choice missing, a date, period, amount or fee it cannot read) is said
+ * at the field without a request.
  */
-export async function recordFlow(
-  client: ApiClient,
-  kind: FlowKind,
-  entry: FlowEntry,
-  today: string,
-): Promise<RecordMoneyInResult> {
-  const invalid = (field: FlowField, message: string) => ({
-    kind: 'invalid' as const,
+function flowBody(kind: FlowKind, entry: FlowEntry, today: string): FlowBody | Invalid {
+  const invalid = (field: FlowField, message: string): Invalid => ({
+    kind: 'invalid',
     field,
     message,
   })
@@ -350,21 +350,27 @@ export async function recordFlow(
       amount: { amount: fee, unit: 'EUR' },
     })
   }
-  const body: NewTransaction = {
-    ...when,
-    movements,
-    note: entry.note === '' ? null : entry.note,
-  }
+  return { ...when, movements, note: entry.note === '' ? null : entry.note }
+}
+
+/** A refusal about no field the form can say it at. */
+function refused(status: number, title: string | undefined) {
+  return { kind: 'refused' as const, status, title: title ?? `The server answered ${status}` }
+}
+
+/** Records money in or money out. */
+export async function recordFlow(
+  client: ApiClient,
+  kind: FlowKind,
+  entry: FlowEntry,
+  today: string,
+): Promise<RecordMoneyInResult> {
+  const body = flowBody(kind, entry, today)
+  if ('kind' in body) return body
   try {
     const { data, error, response } = await client.POST('/api/transactions', { body })
     if (data) return { kind: 'recorded', transaction: data }
-    const refusal = fieldRefusal(error, 'interval' in when, kind)
-    if (refusal) return refusal
-    return {
-      kind: 'refused',
-      status: response.status,
-      title: error?.title ?? `The server answered ${response.status}`,
-    }
+    return fieldRefusal(error, 'interval' in body, kind) ?? refused(response.status, error?.title)
   } catch {
     return { kind: 'unreachable' }
   }
@@ -379,37 +385,60 @@ export function recordMoneyIn(
   return recordFlow(client, 'money_in', entry, today)
 }
 
+type Flow = Transaction['flows'][number]
+
+/** The name of the account a flow is on, or of the party for one outside the household. */
+function flowParty(flow: Flow | undefined): string {
+  if (!flow) return ''
+  return flow.account.kind === 'registered' ? flow.account.name : (flow.account.party.name ?? '')
+}
+
+/** Whether a flow is on one of the household's accounts. */
+function onAccount(flow: Flow | undefined): boolean {
+  return flow?.account.kind === 'registered'
+}
+
+function whenText({ valid_time: validTime }: Transaction): string {
+  return 'date' in validTime
+    ? dateLabel(validTime.date)
+    : intervalLabel(validTime.first, validTime.last)
+}
+
 /**
- * What a save says to screen readers (ADR-0074, decision 4), read from the flows, two per
- * movement (ADR-0072, decision 3): "Recorded EUR 3,800.00 from ACME GmbH into Joint
- * current account, Wed 28 Oct 2026"; for money out "Recorded EUR 54.20 to Corner Grocer
- * from Joint current account, Wed 14 Oct 2026"; to another account "Recorded EUR 200.00
- * from Joint current account to Alex's cash wallet, Sat 10 Oct 2026". A fee adds ", fee
- * EUR 2.00 to Example Bank" before the date. A period is named as the date field shows
- * it.
+ * A flow as a sentence names it, read from the flows, two per movement (ADR-0072,
+ * decision 3): "EUR 3,800.00 from ACME GmbH into Joint current account, Wed 28 Oct 2026";
+ * for money out "EUR 54.20 to Corner Grocer from Joint current account, Wed 14 Oct 2026";
+ * to another account "EUR 200.00 from Joint current account to Alex's cash wallet, Sat 10
+ * Oct 2026". A fee adds ", fee EUR 2.00 to Example Bank" before the date. A period is
+ * named as the date field shows it.
  */
-export function statusText(transaction: Transaction): string {
-  const validTime = transaction.valid_time
-  const when =
-    'date' in validTime ? dateLabel(validTime.date) : intervalLabel(validTime.first, validTime.last)
-  type Flow = Transaction['flows'][number]
-  const name = (flow: Flow | undefined) =>
-    flow?.account.kind === 'registered'
-      ? flow.account.name
-      : flow?.account.kind === 'implicit'
-        ? (flow.account.party.name ?? '')
-        : ''
-  const registered = (flow: Flow | undefined) => flow?.account.kind === 'registered'
+export function flowText(transaction: Transaction): string {
   const [from, to, , charged] = transaction.flows
-  const amount = amountText(to?.amount.amount ?? '0')
-  const fee = charged ? `, fee EUR ${amountText(charged.amount.amount)} to ${name(charged)}` : ''
-  if (!registered(from)) {
-    return `Recorded EUR ${amount} from ${name(from)} into ${name(to)}${fee}, ${when}`
-  }
-  if (registered(to)) {
-    return `Recorded EUR ${amount} from ${name(from)} to ${name(to)}${fee}, ${when}`
-  }
-  return `Recorded EUR ${amount} to ${name(to)} from ${name(from)}${fee}, ${when}`
+  const amount = `EUR ${amountText(to?.amount.amount ?? '0')}`
+  const sides = !onAccount(from)
+    ? `from ${flowParty(from)} into ${flowParty(to)}`
+    : onAccount(to)
+      ? `from ${flowParty(from)} to ${flowParty(to)}`
+      : `to ${flowParty(to)} from ${flowParty(from)}`
+  const fee = charged
+    ? `, fee EUR ${amountText(charged.amount.amount)} to ${flowParty(charged)}`
+    : ''
+  return `${amount} ${sides}${fee}, ${whenText(transaction)}`
+}
+
+/**
+ * Which flow a row's buttons are about (ADR-0075, decision 1): "EUR 54.20 to Corner
+ * Grocer, Wed 14 Oct 2026", without the account and the fee.
+ */
+export function flowName(transaction: Transaction): string {
+  const [from, to] = transaction.flows
+  const side = onAccount(from) ? `to ${flowParty(to)}` : `from ${flowParty(from)}`
+  return `EUR ${amountText(to?.amount.amount ?? '0')} ${side}, ${whenText(transaction)}`
+}
+
+/** What a save says to screen readers (ADR-0074, decision 4). */
+export function statusText(transaction: Transaction): string {
+  return `Recorded ${flowText(transaction)}`
 }
 
 /**
@@ -420,29 +449,18 @@ export function statusText(transaction: Transaction): string {
  * (ADR-0072, decision 8).
  */
 export function recentEntry(transaction: Transaction): RecentEntry {
-  const validTime = transaction.valid_time
-  const when =
-    'date' in validTime ? dateLabel(validTime.date) : intervalLabel(validTime.first, validTime.last)
-  type Flow = Transaction['flows'][number]
-  const name = (flow: Flow | undefined) =>
-    flow?.account.kind === 'registered'
-      ? flow.account.name
-      : flow?.account.kind === 'implicit'
-        ? (flow.account.party.name ?? '')
-        : ''
   const [from, to, , charged] = transaction.flows
   // The direction of the first movement, for the household (ADR-0012): from a
   // counterparty is in, between household accounts a transfer, otherwise out.
-  const household = (flow: Flow | undefined) => flow?.account.kind === 'registered'
-  const direction = !household(from) ? 'in' : household(to) ? 'transfer' : 'out'
+  const direction = !onAccount(from) ? 'in' : onAccount(to) ? 'transfer' : 'out'
   const sign = { in: '+', out: '−', transfer: '' }[direction]
   const moved = amountText((to?.amount.amount ?? '0').replace(/^-/, ''))
   const kind = direction === 'transfer' ? ' · Transfer' : ''
-  const fee = charged ? ` · fee ${amountText(charged.amount.amount)} to ${name(charged)}` : ''
+  const fee = charged ? ` · fee ${amountText(charged.amount.amount)} to ${flowParty(charged)}` : ''
   return {
     id: transaction.id,
-    title: `${name(from)} → ${name(to)}`,
-    detail: `${when}${kind}${fee}`,
+    title: `${flowParty(from)} → ${flowParty(to)}`,
+    detail: `${whenText(transaction)}${kind}${fee}`,
     note: transaction.note,
     direction,
     amount: `${sign}${moved}`,
@@ -451,7 +469,7 @@ export function recentEntry(transaction: Transaction): RecentEntry {
 }
 
 export type LastRecordedResult =
-  | { kind: 'listed'; entries: RecentEntry[]; next: string | null }
+  | { kind: 'listed'; transactions: Transaction[]; next: string | null }
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
 
@@ -460,7 +478,7 @@ const firstPage = 3
 const nextPage = 10
 
 /**
- * What `member` recorded, latest first, as rows (ADR-0074, decisions 2 and 8): the last
+ * What `member` recorded, latest first (ADR-0074, decisions 2 and 8): the last
  * three, or after `after`, the next ten. `next` asks for the ones that follow.
  */
 export async function lastRecorded(
@@ -476,13 +494,171 @@ export async function lastRecorded(
     const { data, error, response } = await client.GET('/api/transactions', {
       params: { query },
     })
-    if (data)
-      return { kind: 'listed', entries: data.transactions.map(recentEntry), next: data.next }
+    if (data) return { kind: 'listed', transactions: data.transactions, next: data.next }
     return {
       kind: 'refused',
       status: response.status,
       title: error?.title ?? `The server answered ${response.status}`,
     }
+  } catch {
+    return { kind: 'unreachable' }
+  }
+}
+
+// --- Correcting and voiding (S-008, ADR-0075) -------------------------------------------
+
+/**
+ * What the form shows for a recorded transaction, to correct it, or `null` for one it
+ * cannot hold: the form has one movement and money out's fee, to an account or a
+ * counterparty.
+ */
+export function enteredFlow(transaction: Transaction): { kind: FlowKind; entry: FlowEntry } | null {
+  const { flows } = transaction
+  const [from, to, feeFrom, charged] = flows
+  if (!from || !to || (flows.length !== 2 && flows.length !== 4)) return null
+  const kind = onAccount(from) ? 'money_out' : 'money_in'
+  const [account, other] = kind === 'money_out' ? [from, to] : [to, from]
+  if (!onAccount(account)) return null
+  if (feeFrom && charged) {
+    const fromSameAccount = onAccount(feeFrom) && feeFrom.account.id === account.account.id
+    if (kind === 'money_in' || !fromSameAccount || onAccount(charged)) return null
+  }
+  return {
+    kind,
+    entry: {
+      account: account.account.id,
+      other:
+        other.account.kind === 'registered'
+          ? { account: other.account.id }
+          : { counterparty: other.account.party.id },
+      date: whenText(transaction),
+      amount: amountText(to.amount.amount),
+      note: transaction.note ?? '',
+      fee: charged ? amountText(charged.amount.amount) : '',
+      chargedBy: charged?.account.kind === 'implicit' ? charged.account.party.id : null,
+    },
+  }
+}
+
+/** A flow's body with its amounts and note as values, to compare two (decision 8). */
+function comparable(body: FlowBody): string {
+  // "054.2" and "54.20" are one value: without leading and trailing zeros.
+  const value = (amount: string) =>
+    amount.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0*$/, (_, kept) => (kept === '.' ? '' : kept))
+  const side = (endpoint: object) => Object.entries(endpoint)
+  return JSON.stringify([
+    body.date ?? null,
+    body.interval ? [body.interval.first, body.interval.last] : null,
+    body.movements.map(({ from, to, amount }) => [side(from), side(to), value(amount.amount)]),
+    body.note?.trim() ?? '',
+  ])
+}
+
+/**
+ * Whether what was entered differs from `replaced`, so that there is something to save
+ * (ADR-0075, decision 8). What cannot be read differs: saving says what is wrong.
+ */
+export function flowChanged(
+  replaced: Transaction,
+  kind: FlowKind,
+  entry: FlowEntry,
+  today: string,
+): boolean {
+  const recorded = enteredFlow(replaced)
+  if (!recorded) return true
+  const [before, after] = [
+    flowBody(recorded.kind, recorded.entry, today),
+    flowBody(kind, entry, today),
+  ]
+  if ('kind' in before || 'kind' in after) return true
+  return comparable(before) !== comparable(after)
+}
+
+/** What a correction or a void meets when the fact changed meanwhile (ADR-0031). */
+export type ChangedMeanwhile =
+  | { kind: 'not-current'; current: Transaction }
+  /** Who voided it, and when (ADR-0075, decision 10). */
+  | { kind: 'void'; voided: FactVersion }
+
+function changedMeanwhile(error: Problem | undefined): ChangedMeanwhile | null {
+  switch (error?.type) {
+    case '/problems/version-not-current':
+      return error.current && 'flows' in error.current
+        ? { kind: 'not-current', current: error.current }
+        : null
+    case '/problems/already-void':
+      return error.voided ? { kind: 'void', voided: error.voided } : null
+  }
+  return null
+}
+
+export type CorrectFlowResult =
+  | { kind: 'corrected'; transaction: Transaction }
+  /** Nothing was changed, so nothing was stored (ADR-0075, decision 8). */
+  | { kind: 'unchanged' }
+  | ChangedMeanwhile
+  | Invalid
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+/**
+ * Corrects `replaced` to what was entered. Each flow continues by its role (ADR-0075,
+ * decision 11): the account's flow stays the account's and the other side's the other
+ * side's, whichever way the money goes, and the fee's flows stay the fee's.
+ */
+export async function correctFlow(
+  client: ApiClient,
+  replaced: Transaction,
+  kind: FlowKind,
+  entry: FlowEntry,
+  today: string,
+): Promise<CorrectFlowResult> {
+  const body = flowBody(kind, entry, today)
+  if ('kind' in body) return body
+  const [from, to, feeFrom, feeTo] = replaced.flows.map(({ id }) => id)
+  const turned = onAccount(replaced.flows[0]) !== (kind === 'money_out')
+  const continued = [turned ? { from: to, to: from } : { from, to }, { from: feeFrom, to: feeTo }]
+  const movements = body.movements.map((movement, index) => {
+    const flows = continued[index]
+    return flows?.from !== undefined && flows.to !== undefined
+      ? { ...movement, continues: { from: flows.from, to: flows.to } }
+      : movement
+  })
+  try {
+    const { data, error, response } = await client.POST('/api/transactions/{id}/correction', {
+      params: { path: { id: replaced.id } },
+      body: { ...body, movements, version: replaced.version.number },
+    })
+    if (data) {
+      return data.version.number === replaced.version.number
+        ? { kind: 'unchanged' }
+        : { kind: 'corrected', transaction: data }
+    }
+    return (
+      changedMeanwhile(error) ??
+      fieldRefusal(error, 'interval' in body, kind) ??
+      refused(response.status, error?.title)
+    )
+  } catch {
+    return { kind: 'unreachable' }
+  }
+}
+
+export type VoidFlowResult =
+  | { kind: 'voided' }
+  | ChangedMeanwhile
+  | { kind: 'refused'; status: number; title: string }
+  | { kind: 'unreachable' }
+
+/** Voids `replaced`, in the version shown. */
+export async function voidFlow(client: ApiClient, replaced: Transaction): Promise<VoidFlowResult> {
+  try {
+    const { error, response } = await client.POST('/api/transactions/{id}/void', {
+      params: { path: { id: replaced.id } },
+      body: { version: replaced.version.number },
+    })
+    if (response.ok) return { kind: 'voided' }
+    return changedMeanwhile(error) ?? refused(response.status, error?.title)
   } catch {
     return { kind: 'unreachable' }
   }

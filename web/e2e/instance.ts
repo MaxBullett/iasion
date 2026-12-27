@@ -203,6 +203,12 @@ export async function create(request: APIRequestContext, path: string, data: obj
   return (await response.json()) as { id: string; name: string }
 }
 
+/** Sends a command as `create` does and returns the answer, whatever its status. */
+export async function command(request: APIRequestContext, path: string, data: object) {
+  if (!currentOrigin) throw new Error('command runs inside a test')
+  return request.post(path, { data, headers: { origin: currentOrigin } })
+}
+
 /** Console errors and uncaught exceptions, which include violations of the CSP. */
 export function collectErrors(page: Page): string[] {
   const errors: string[] = []

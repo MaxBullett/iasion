@@ -115,6 +115,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/opening-balances/{id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corrects an opening balance, recorded by the signed-in member (S-008, ADR-0028), with
+         *     its checkpoint and its transaction (ADR-0015). One that changes nothing stores nothing
+         *     (ADR-0075, decision 8).
+         */
+        post: operations["correct_opening_balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/opening-balances/{id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voids an opening balance, recorded by the signed-in member (S-008, ADR-0028), while no
+         *     other fact on the account needs it (ADR-0015, decision 6). A new one can be recorded
+         *     then.
+         */
+        post: operations["void_opening_balance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session": {
         parameters: {
             query?: never;
@@ -152,6 +194,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/transactions/{id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corrects a transaction, recorded by the signed-in member (S-008, ADR-0028): a new
+         *     version of the whole of it (ADR-0010). One that changes nothing stores nothing and
+         *     answers with the current version (ADR-0075, decision 8).
+         */
+        post: operations["correct_transaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transactions/{id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Voids a transaction, recorded by the signed-in member (S-008, ADR-0028): no figure uses
+         *     it any more, its versions stay stored, and none can follow (ADR-0010).
+         */
+        post: operations["void_transaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -178,15 +261,44 @@ export interface components {
          */
         AccountOpeningBalance: {
             balance: components["schemas"]["Money"];
+            /**
+             * @description Whether it can be voided: only while no other fact on the account needs it
+             *     (ADR-0015, decision 6).
+             */
+            can_void: boolean;
             /** Format: date */
             date: string;
             /** Format: date */
             first_day: string;
+            /**
+             * @description What its correction and void name (S-008), not the account: a new one after a void
+             *     starts again at version 1 (ADR-0075, decision 15).
+             */
+            id: string;
+            version: components["schemas"]["FactVersion"];
         };
         AccountOwner: {
             name: string;
             party: string;
             share: components["schemas"]["Share"];
+        };
+        /**
+         * @description The flows of the replaced version that a movement's two flows continue, keeping their
+         *     IDs (ADR-0016; ADR-0075, decision 12).
+         */
+        Continues: {
+            /** @description The flow that was on the movement's `from`. */
+            from: string;
+            /** @description The flow that was on its `to`. */
+            to: string;
+        };
+        /** @description A movement of a correction: as in a recording, with the flows it continues. */
+        CorrectionMovement: {
+            /** @description No sign, more than zero. */
+            amount: components["schemas"]["Money"];
+            continues?: components["schemas"]["Continues"] | null;
+            from: components["schemas"]["Endpoint"];
+            to: components["schemas"]["Endpoint"];
         };
         /** @description A party outside the household that is not a system party (S-002). */
         Counterparty: {
@@ -200,6 +312,17 @@ export interface components {
          * @enum {string}
          */
         CounterpartyKindName: "natural_person" | "legal_entity" | "institution" | "public_body" | "aggregate";
+        /** @description A fact as its own routes answer it, in its current version. */
+        Current: components["schemas"]["Transaction"] | components["schemas"]["Account"];
+        /** @description A transaction in the way of an opening balance's correction or void. */
+        DatedTransaction: {
+            /**
+             * Format: date
+             * @description Its date, or its interval's first day, `YYYY-MM-DD`.
+             */
+            date: string;
+            id: string;
+        };
         /**
          * @description One side of a movement: exactly one of `account`, a registered account, and
          *     `counterparty`, a current party outside the boundary that is not a system party,
@@ -209,6 +332,21 @@ export interface components {
             account: string;
         } | {
             counterparty: string;
+        };
+        /** @description One version of a fact (ADR-0010, ADR-0028). */
+        FactVersion: {
+            /**
+             * Format: int32
+             * @description 1 for the first version.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description When it was recorded, an RFC 3339 instant in UTC.
+             */
+            recorded_at: string;
+            /** @description The member who recorded it. */
+            recorded_by: string;
         };
         /** @description First setup: the first member's name and the household's time zone (S-001). */
         FirstSetup: {
@@ -353,6 +491,24 @@ export interface components {
             note?: string | null;
         };
         /**
+         * @description A correction (S-008): the starting point as it should be, in the shape of recording it
+         *     (ADR-0069), and the version it replaces.
+         */
+        OpeningBalanceCorrection: {
+            /** @description The balance at the start of `first_day`. */
+            balance: components["schemas"]["Money"];
+            /**
+             * Format: date
+             * @description Today at the latest, and no later than the first flow on the account.
+             */
+            first_day: string;
+            /**
+             * Format: int32
+             * @description The number of the version it replaces, which must be the current one (ADR-0031).
+             */
+            version: number;
+        };
+        /**
          * @description What sort of party it is.
          * @enum {string}
          */
@@ -364,6 +520,7 @@ export interface components {
              *     problems about one account of a recording: that account (ADR-0072, decision 7).
              */
             accounts?: string[] | null;
+            current?: components["schemas"]["Current"] | null;
             /**
              * Format: date
              * @description For `before-opening-balance`: the first day the account is tracked, the day after
@@ -403,13 +560,19 @@ export interface components {
              * @description `after-today` only: today in the household's time zone, `YYYY-MM-DD`.
              */
             today?: string | null;
+            /**
+             * @description `facts-before-first-day` and `opening-balance-in-use`: the transactions in the way,
+             *     earliest first (ADR-0075, decision 16).
+             */
+            transactions?: components["schemas"]["DatedTransaction"][] | null;
             type: components["schemas"]["ProblemType"];
+            voided?: components["schemas"]["FactVersion"] | null;
         };
         /**
          * @description The typed errors, each a relative URI under `/problems/` (ADR-0036, decision 9).
          * @enum {string}
          */
-        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/invalid-query" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount" | "/problems/ends-before-it-starts" | "/problems/same-account" | "/problems/no-household-account";
+        ProblemType: "/problems/unauthenticated" | "/problems/access-denied" | "/problems/cross-origin" | "/problems/unsupported-media-type" | "/problems/access-keys-unavailable" | "/problems/database-unavailable" | "/problems/not-found" | "/problems/invalid-body" | "/problems/invalid-query" | "/problems/first-setup-pending" | "/problems/household-exists" | "/problems/same-name" | "/problems/empty-name" | "/problems/unknown-time-zone" | "/problems/shares-do-not-sum-to-one" | "/problems/shares-too-precise" | "/problems/not-an-institution" | "/problems/owner-not-a-member" | "/problems/implicit-account" | "/problems/opening-balance-exists" | "/problems/after-today" | "/problems/not-whole-minor-units" | "/problems/amount-out-of-range" | "/problems/unknown-party" | "/problems/duplicate-owner" | "/problems/unknown-account" | "/problems/not-a-counterparty" | "/problems/not-tracked" | "/problems/before-opening-balance" | "/problems/zero-amount" | "/problems/ends-before-it-starts" | "/problems/same-account" | "/problems/no-household-account" | "/problems/version-not-current" | "/problems/already-void" | "/problems/unknown-transaction" | "/problems/unknown-opening-balance" | "/problems/unknown-flow" | "/problems/facts-before-first-day" | "/problems/opening-balance-in-use";
         /** @description A page of the transactions a member recorded (ADR-0074, decision 8). */
         RecordedPage: {
             /**
@@ -472,7 +635,28 @@ export interface components {
             /** @description `null` without a note. */
             note: string | null;
             valid_time: components["schemas"]["TransactionValidTime"];
-            version: components["schemas"]["TransactionVersion"];
+            version: components["schemas"]["FactVersion"];
+        };
+        /**
+         * @description A correction (S-008): the whole transaction as it should be, in the shape of recording
+         *     it, and the version it replaces (ADR-0075, decision 15).
+         */
+        TransactionCorrection: {
+            /**
+             * Format: date
+             * @description As in a recording: `date` or `interval`, never both and never neither.
+             */
+            date?: string | null;
+            interval?: components["schemas"]["NewInterval"] | null;
+            /** @description At least one, in the order their flows are built. */
+            movements: components["schemas"]["CorrectionMovement"][];
+            /** @description As in a recording; left out, the new version has none. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description The number of the version it replaces, which must be the current one (ADR-0031).
+             */
+            version: number;
         };
         TransactionFlow: {
             account: components["schemas"]["FlowAccount"];
@@ -494,26 +678,16 @@ export interface components {
             /** Format: date */
             last: string;
         };
-        /** @description One version of a fact (ADR-0010, ADR-0028). */
-        TransactionVersion: {
-            /**
-             * Format: int32
-             * @description 1 for the first version.
-             */
-            number: number;
-            /**
-             * Format: date-time
-             * @description When it was recorded, an RFC 3339 instant in UTC.
-             */
-            recorded_at: string;
-            /** @description The member who recorded it. */
-            recorded_by: string;
-        };
         /**
          * @description The units of R1: EUR only.
          * @enum {string}
          */
         UnitCode: "EUR";
+        /** @description The version a void replaces, which must be the current one (ADR-0031). */
+        VoidedVersion: {
+            /** Format: int32 */
+            version: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -958,6 +1132,141 @@ export interface operations {
             };
         };
     };
+    correct_opening_balance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The opening balance */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpeningBalanceCorrection"];
+            };
+        };
+        responses: {
+            /** @description The account with its corrected opening balance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not a correction: no version, or what recording an opening balance refuses to read (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No opening balance has this ID (`unknown-opening-balance`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Transactions on the account are before the first day (`facts-before-first-day`, naming them in `transactions`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    void_opening_balance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The opening balance */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidedVersion"];
+            };
+        };
+        responses: {
+            /** @description The account, without an opening balance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description No version (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No opening balance has this ID (`unknown-opening-balance`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another version is current (`version-not-current`, with the account in `current`); the opening balance is void (`already-void`, with who voided it and when in `voided`); transactions on the account need it (`opening-balance-in-use`, naming them in `transactions`); or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     session: {
         parameters: {
             query?: never;
@@ -1101,6 +1410,139 @@ export interface operations {
             };
             /** @description No flow on a household account (`no-household-account`); a movement to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a movement points at what it is about in `pointer`, such as `/movements/1/amount` or `/movements/0/to` (ADR-0072, decision 7) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    correct_transaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionCorrection"];
+            };
+        };
+        responses: {
+            /** @description The transaction in its new version, as recording answers it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transaction"];
+                };
+            };
+            /** @description Not a correction: no version, a `continues` without both flows, or what recording refuses to read (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No transaction has this ID, or it is an opening balance's (`unknown-transaction`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A flow continued that the version replaced does not have, or that is continued twice (`unknown-flow`, with a `pointer` such as `/movements/0/continues/from`), or a rejection of recording */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    void_transaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The transaction */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidedVersion"];
+            };
+        };
+        responses: {
+            /** @description The transaction is void */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No version (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No transaction has this ID, or it is an opening balance's (`unknown-transaction`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another version is current (`version-not-current`, with the transaction in `current`); the transaction is void (`already-void`, with who voided it and when in `voided`); or no household exists yet (`first-setup-pending`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

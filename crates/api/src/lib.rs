@@ -9,6 +9,7 @@ mod accounts;
 mod counterparties;
 mod frontend;
 mod household;
+mod opening_balances;
 pub mod problem;
 mod transactions;
 
@@ -115,6 +116,10 @@ fn routes() -> OpenApiRouter<AppState> {
             transactions::list_transactions,
             transactions::record_transaction
         ))
+        .routes(routes!(transactions::correct_transaction))
+        .routes(routes!(transactions::void_transaction))
+        .routes(routes!(opening_balances::correct_opening_balance))
+        .routes(routes!(opening_balances::void_opening_balance))
         // Any other path under /api is a problem, never the frontend's page.
         .route("/api/{*rest}", axum::routing::any(not_found))
 }

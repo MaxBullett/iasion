@@ -121,6 +121,33 @@ pub const SAME_ACCOUNT: &str = "/problems/same-account";
 /// 422: a transaction with no flow on a household account (ADR-0072, decision 5).
 pub const NO_HOUSEHOLD_ACCOUNT: &str = "/problems/no-household-account";
 
+/// 409: a correction or void of a version that is not the current one (ADR-0031;
+/// ADR-0075, decision 9). Shows the current one in `current`.
+pub const VERSION_NOT_CURRENT: &str = "/problems/version-not-current";
+
+/// 409: a correction or void of a fact that is void (ADR-0010). Says who voided it and
+/// when in `voided`.
+pub const ALREADY_VOID: &str = "/problems/already-void";
+
+/// 404: no transaction has the ID in the path, or it is an opening balance's (ADR-0015,
+/// decision 3).
+pub const UNKNOWN_TRANSACTION: &str = "/problems/unknown-transaction";
+
+/// 404: no opening balance has the ID in the path.
+pub const UNKNOWN_OPENING_BALANCE: &str = "/problems/unknown-opening-balance";
+
+/// 422: a correction continues a flow that the version it replaces does not have, or one
+/// twice (ADR-0075, decision 12).
+pub const UNKNOWN_FLOW: &str = "/problems/unknown-flow";
+
+/// 422: facts on the account are before the first day given to its opening balance
+/// (ADR-0015, decision 5). Names them in `transactions`.
+pub const FACTS_BEFORE_FIRST_DAY: &str = "/problems/facts-before-first-day";
+
+/// 409: an opening balance that other facts on the account need is not voided (ADR-0015,
+/// decision 6). Names them in `transactions`.
+pub const OPENING_BALANCE_IN_USE: &str = "/problems/opening-balance-in-use";
+
 /// A problem response's body (RFC 9457). Nothing in it comes from the request.
 #[derive(serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct Problem {
@@ -165,6 +192,35 @@ pub(crate) struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(format = Date)]
     first_day: Option<String>,
+    /// `version-not-current` only: the fact in its current version, a transaction, or for
+    /// an opening balance its account (ADR-0075, decision 9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current: Option<Current>,
+    /// `already-void` only: the version that voided the fact, with who recorded it and
+    /// when (ADR-0075, decision 10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voided: Option<crate::transactions::FactVersion>,
+    /// `facts-before-first-day` and `opening-balance-in-use`: the transactions in the way,
+    /// earliest first (ADR-0075, decision 16).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transactions: Option<Vec<DatedTransaction>>,
+}
+
+/// A fact as its own routes answer it, in its current version.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(untagged)]
+pub(crate) enum Current {
+    Transaction(Box<crate::transactions::Transaction>),
+    Account(Box<crate::accounts::Account>),
+}
+
+/// A transaction in the way of an opening balance's correction or void.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct DatedTransaction {
+    id: String,
+    /// Its date, or its interval's first day, `YYYY-MM-DD`.
+    #[schema(format = Date)]
+    date: String,
 }
 
 /// The exact sum of ownership shares, reduced (ADR-0019). Either part may exceed 2^53.
@@ -245,11 +301,25 @@ pub enum ProblemType {
     SameAccount,
     #[serde(rename = "/problems/no-household-account")]
     NoHouseholdAccount,
+    #[serde(rename = "/problems/version-not-current")]
+    VersionNotCurrent,
+    #[serde(rename = "/problems/already-void")]
+    AlreadyVoid,
+    #[serde(rename = "/problems/unknown-transaction")]
+    UnknownTransaction,
+    #[serde(rename = "/problems/unknown-opening-balance")]
+    UnknownOpeningBalance,
+    #[serde(rename = "/problems/unknown-flow")]
+    UnknownFlow,
+    #[serde(rename = "/problems/facts-before-first-day")]
+    FactsBeforeFirstDay,
+    #[serde(rename = "/problems/opening-balance-in-use")]
+    OpeningBalanceInUse,
 }
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 33] = [
+    pub const ALL: [ProblemType; 40] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -283,6 +353,13 @@ impl ProblemType {
         Self::EndsBeforeItStarts,
         Self::SameAccount,
         Self::NoHouseholdAccount,
+        Self::VersionNotCurrent,
+        Self::AlreadyVoid,
+        Self::UnknownTransaction,
+        Self::UnknownOpeningBalance,
+        Self::UnknownFlow,
+        Self::FactsBeforeFirstDay,
+        Self::OpeningBalanceInUse,
     ];
 
     /// The type's URI, as its constant above.
@@ -321,6 +398,13 @@ impl ProblemType {
             Self::EndsBeforeItStarts => ENDS_BEFORE_IT_STARTS,
             Self::SameAccount => SAME_ACCOUNT,
             Self::NoHouseholdAccount => NO_HOUSEHOLD_ACCOUNT,
+            Self::VersionNotCurrent => VERSION_NOT_CURRENT,
+            Self::AlreadyVoid => ALREADY_VOID,
+            Self::UnknownTransaction => UNKNOWN_TRANSACTION,
+            Self::UnknownOpeningBalance => UNKNOWN_OPENING_BALANCE,
+            Self::UnknownFlow => UNKNOWN_FLOW,
+            Self::FactsBeforeFirstDay => FACTS_BEFORE_FIRST_DAY,
+            Self::OpeningBalanceInUse => OPENING_BALANCE_IN_USE,
         }
     }
 }
@@ -419,6 +503,57 @@ pub(crate) fn after_today(today: String) -> axum::response::Response {
     })
 }
 
+/// 409 `version-not-current`, showing the current version (ADR-0031; ADR-0075,
+/// decision 9).
+pub(crate) fn version_not_current(current: Current) -> axum::response::Response {
+    send(Problem {
+        current: Some(current),
+        ..problem(
+            axum::http::StatusCode::CONFLICT,
+            ProblemType::VersionNotCurrent,
+            "Another version was recorded meanwhile",
+        )
+    })
+}
+
+/// 409 `already-void`, saying who voided the fact and when (ADR-0010; ADR-0075, decision
+/// 10).
+pub(crate) fn already_void(
+    title: &'static str,
+    voided: iasion_app::Version,
+) -> axum::response::Response {
+    send(Problem {
+        voided: Some(voided.into()),
+        ..problem(
+            axum::http::StatusCode::CONFLICT,
+            ProblemType::AlreadyVoid,
+            title,
+        )
+    })
+}
+
+/// A problem about the transactions in the way of an opening balance's correction or void,
+/// naming each with its date (ADR-0075, decision 16).
+pub(crate) fn about_transactions(
+    status: axum::http::StatusCode,
+    problem_type: ProblemType,
+    title: &'static str,
+    transactions: Vec<(iasion_app::TransactionId, jiff::civil::Date)>,
+) -> axum::response::Response {
+    send(Problem {
+        transactions: Some(
+            transactions
+                .into_iter()
+                .map(|(id, date)| DatedTransaction {
+                    id: id.to_string(),
+                    date: date.to_string(),
+                })
+                .collect(),
+        ),
+        ..problem(status, problem_type, title)
+    })
+}
+
 /// What a 422 about part of a recording names: the account or party it is about, by
 /// the ID the request gave, and a JSON Pointer to where (ADR-0072, decision 7). An ID
 /// says nothing about anyone, so it may be repeated.
@@ -494,6 +629,9 @@ fn problem(
         today: None,
         opening_balance_date: None,
         first_day: None,
+        current: None,
+        voided: None,
+        transactions: None,
     }
 }
 

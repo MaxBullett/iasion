@@ -875,7 +875,18 @@ for correcting an item (S-015). Open:
   [ADR-0059](adr/0059-flow-form-resets-after-save.md), a form that stays after a save and
   resets to its defaults.
 
-Status: open, parked until the app shell (OQ-049) or S-015, whichever comes first
+Status: decided in part with S-008, in
+[ADR-0075](adr/0075-correcting-and-voiding.md): correcting and voiding open a dialog from
+the item's row, for every kind of fact; a correction names the version it replaces and
+shows the current one on a conflict; creating from a picker inside a dialog is a detour
+in the same dialog. Still open, decided with the app shell (OQ-049), which is next after
+S-008: whether a dialog is what holds a form at all. Trying S-008, dialogs felt dated,
+and on a phone the back gesture leaves the page instead of closing them. Proposed, to
+be tried in mockups: each form has an address of its own, a full page on phone and a
+panel beside the list on desktop, so back closes it everywhere, and creating from a
+picker is one page further. Only a short question, such as the confirmation of a void,
+stays a dialog. An action beyond the two at the end of a form goes into a menu at its
+top
 
 ## OQ-049: When the app gets its shell and navigation
 
@@ -895,6 +906,9 @@ Status: first point resolved, recorded in [r1.md](releases/r1.md#enablers): an
 enabler of R1, built before the first view story (S-012, S-013, S-016) and starting
 from mockups. Until then each form is built so that it does not depend on where it is
 placed, and goes on the page. The second point is decided with the enabler, in an ADR.
+It comes next, after S-008 and before S-009: the single page is most of what makes the
+app awkward to use. It starts from what the household does most often and how each of
+those should go, then mockups for phone and desktop.
 
 ## OQ-050: How charts over time show aggregate flows
 
@@ -939,3 +953,27 @@ exists (R2) a standing order arrives as a statement line like any other. Options
   it. Preferred so far.
 
 Status: open, decide with the first story on scheduled generators (A1.14)
+
+## OQ-052: Voiding an account that has flows, or moving them to another
+
+Raised while starting S-008.
+
+An account registered by mistake, or twice, can be voided only once no current fact
+refers to it (ADR-0025), and its opening balance only once it has no flow or checkpoint
+(ADR-0015). With flows on it, a member has to correct or void each one first. A task that
+does it in one go would run in steps, the second only if the flows are moved:
+
+1. Void the flows, or move them to another account?
+2. Move them to which account?
+3. An overview of what will happen, to confirm.
+
+It would be the first use of a dialog's trail (docs/design/components.md, Dialog), and
+would start from the account's trash can (ADR-0075, decision 4). Open:
+
+- Is it one command, all or nothing? ADR-0015 rejected a cascade because it rewrites
+  facts silently; this one would name them and ask.
+- What happens to flows the other account cannot take, being before its opening balance,
+  or a transfer between the two accounts?
+- What happens to the checkpoints of the voided account?
+
+Status: open, decide with S-015 or S-016

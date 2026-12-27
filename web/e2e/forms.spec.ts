@@ -140,7 +140,8 @@ async function spaceBelow(control: Locator, next: Locator): Promise<number> {
 
 /**
  * ADR-0062, decision 2: a control that says nothing keeps the line too, as the date
- * field keeps its line for its reading.
+ * field keeps its line for its reading. A form's buttons are another space-3 below it
+ * (ADR-0075, decision 19).
  */
 test('keeps the line under a control that says nothing', async ({ page }) => {
   await open(page)
@@ -156,7 +157,7 @@ test('keeps the line under a control that says nothing', async ({ page }) => {
     form.getByRole('button', { name: 'Record', exact: true }),
   )
 
-  expect(underNote).toBe(underDate)
+  expect(underNote).toBe(underDate + 12)
 })
 
 /** ADR-0063: a message sits nearer its own control than the next control's label. */
@@ -172,4 +173,95 @@ test('puts a message nearer its own control than the next', async ({ page }) => 
   const above = await spaceBelow(form.getByRole('combobox', { name: 'Account' }), message)
   const below = await spaceBelow(message, form.getByText('From', { exact: true }))
   expect(above).toBeLessThan(below)
+})
+
+/**
+ * ADR-0075, decision 21: every field that holds something has a button that empties it,
+ * as a combobox has, and leaves the focus in it.
+ */
+test('empties a field with its button', async ({ page }) => {
+  await open(page)
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const form = flowForm(page)
+
+  for (const [label, text] of [
+    ['When', '15.10'],
+    ['Amount', '54.20'],
+    ['Fee', '1.50'],
+    ['Note', 'Weekly shop'],
+  ] as const) {
+    const field = form.getByRole('textbox', { name: label })
+    const clear = form.getByRole('button', { name: `Clear ${label.toLowerCase()}`, exact: true })
+    await field.fill('')
+    await expect(clear).toHaveCount(0)
+    await field.fill(text)
+
+    await clear.click()
+
+    await expect(field).toHaveValue('')
+    await expect(field).toBeFocused()
+    await expect(clear).toHaveCount(0)
+  }
+})
+
+/**
+ * ADR-0075, decision 21: a date that cannot be read is emptied without being refused on
+ * the way, and nothing moves, whether the button is there or not.
+ */
+test('empties a date it cannot read without refusing it', async ({ page }) => {
+  await open(page)
+  await chooseMoneyIn(page)
+  const form = flowForm(page)
+  const when = form.getByRole('textbox', { name: 'When' })
+  // The page may scroll to reach the button: a size, and a distance within the form.
+  const layout = async () => ({
+    width: (await when.boundingBox())!.width,
+    below: await spaceBelow(when, form.getByText('Amount', { exact: true })),
+  })
+  const before = await layout()
+
+  await when.fill('xyz')
+  await form.getByRole('button', { name: 'Clear when' }).click()
+
+  await expect(when).toHaveValue('')
+  await expect(form.getByRole('alert')).toHaveCount(0)
+  expect(await layout()).toEqual(before)
+})
+
+/**
+ * ADR-0075, decision 21: what a field holds ends before its button, also where the button
+ * shows its round background under the pointer. An amount, right-aligned, ends right there.
+ */
+test('keeps what a field holds clear of the button that empties it', async ({ page }) => {
+  await open(page)
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const form = flowForm(page)
+
+  for (const label of ['When', 'Amount', 'Fee', 'Note']) {
+    const field = form.getByRole('textbox', { name: label })
+    await field.fill('1')
+    const textEnd = await field.evaluate((element) => {
+      const style = getComputedStyle(element)
+      const inset = parseFloat(style.borderRightWidth) + parseFloat(style.paddingRight)
+      return element.getBoundingClientRect().right - inset
+    })
+    const button = await form
+      .getByRole('button', { name: `Clear ${label.toLowerCase()}`, exact: true })
+      .evaluate((element) => element.getBoundingClientRect().left)
+    // Within a tenth of a pixel, for float noise.
+    expect(button - textEnd, label).toBeGreaterThan(-0.1)
+    if (label === 'Amount' || label === 'Fee') expect(button - textEnd, label).toBeCloseTo(8, 1)
+  }
+})
+
+/** ADR-0075, decision 21: Tab goes from field to field, past the button. */
+test('goes past the button that empties a field with Tab', async ({ page }) => {
+  await open(page)
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const amount = flowForm(page).getByRole('textbox', { name: 'Amount' })
+  await amount.fill('54.20')
+
+  await amount.press('Tab')
+
+  await expect(flowForm(page).getByRole('textbox', { name: 'Fee' })).toBeFocused()
 })

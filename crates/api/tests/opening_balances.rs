@@ -106,7 +106,9 @@ fn joint_shown(opening_balance: Value) -> Value {
 }
 
 /// An opening balance as the API shows it: at the end of `date`, so tracked from the
-/// day after, its `first_day` (ADR-0069, decision 5).
+/// day after, its `first_day` (ADR-0069, decision 5). It is the first one the fake holds,
+/// recorded by Alex, on an account without flows, so it can be voided (S-008; ADR-0075,
+/// decision 15).
 fn opening_balance_shown(date: &str, amount: &str) -> Value {
     let first_day = date
         .parse::<jiff::civil::Date>()
@@ -115,9 +117,16 @@ fn opening_balance_shown(date: &str, amount: &str) -> Value {
         .unwrap()
         .to_string();
     json!({
+        "id": opening_balance_id(0),
+        "version": {
+            "number": 1,
+            "recorded_at": "2026-11-29T03:00:00Z",
+            "recorded_by": ALEX_ID,
+        },
         "date": date,
         "first_day": first_day,
         "balance": { "amount": amount, "unit": "EUR" },
+        "can_void": true,
     })
 }
 

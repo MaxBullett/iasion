@@ -4,6 +4,7 @@
 // of the whole request shows above the button (docs/design/patterns.md, Validation).
 import { ref } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
+import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
@@ -76,11 +77,11 @@ async function submit() {
         <option v-for="zone in suggestions" :key="zone" :value="zone" />
       </datalist>
       <UiErrorBox v-if="error?.field === 'form'">{{ error.message }}</UiErrorBox>
-      <div>
+      <UiActions>
         <UiButton variant="primary" size="lg" type="submit" :disabled="busy">
           Set up the household
         </UiButton>
-      </div>
+      </UiActions>
     </form>
   </section>
 </template>

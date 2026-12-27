@@ -9,5 +9,12 @@ export default withVueTs(
   pluginVue.configs['flat/recommended'],
   pluginVueA11y.configs['flat/recommended'],
   vueTsConfigs.recommended,
+  {
+    rules: {
+      // `for` alone ties a label to its field: a button inside the label would become part
+      // of the field's name (UiField, UiDateField).
+      'vuejs-accessibility/label-has-for': ['error', { required: { some: ['nesting', 'id'] } }],
+    },
+  },
   prettier,
 )

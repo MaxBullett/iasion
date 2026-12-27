@@ -12,6 +12,7 @@
 // label sits above and at most one message below (docs/design/patterns.md, Validation),
 // in a line kept for it (ADR-0062).
 import { computed, ref, watch } from 'vue'
+import UiClearButton from './UiClearButton.vue'
 import type { FieldMessage } from './UiField.vue'
 import UiValidationIcon from './UiValidationIcon.vue'
 
@@ -264,17 +265,7 @@ function onKeydown(event: KeyboardEvent) {
         @keydown="onKeydown"
         @blur="onBlur"
       />
-      <button
-        v-if="!multiple && value"
-        type="button"
-        class="clear"
-        :aria-label="`Clear ${label.toLocaleLowerCase()}`"
-        @click="clear"
-      >
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-          <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" />
-        </svg>
-      </button>
+      <UiClearButton v-if="!multiple && value" :label="label" @click="clear" />
       <ul v-if="open" :id="listId" class="list" role="listbox" :aria-labelledby="labelId">
         <!-- Options take no focus: it stays in the field, which names the active option
              with aria-activedescendant and handles the keys (WAI-ARIA combobox pattern). -->
@@ -392,8 +383,7 @@ function onKeydown(event: KeyboardEvent) {
   font-weight: var(--label-weight);
 }
 
-.chip-remove,
-.clear {
+.chip-remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -407,14 +397,12 @@ function onKeydown(event: KeyboardEvent) {
   cursor: pointer;
 }
 
-.chip-remove:hover,
-.clear:hover {
+.chip-remove:hover {
   background: var(--surface-3);
   color: var(--ink);
 }
 
-.chip-remove:focus-visible,
-.clear:focus-visible {
+.chip-remove:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }

@@ -68,7 +68,14 @@ const accountRows: AccountRow[] = [
     institution: 'Example Bank',
     institutionId: exampleBank.id,
     owners: [],
-    openingBalance: { date: '2026-09-30', firstDay: '2026-10-01', amount: '2450.00' },
+    openingBalance: {
+      id: '019acb3e-0000-7000-b000-000000000001',
+      version: 1,
+      date: '2026-09-30',
+      firstDay: '2026-10-01',
+      amount: '2450.00',
+      canVoid: true,
+    },
   },
   {
     id: wallet,
@@ -1205,10 +1212,10 @@ describe('lastRecorded', () => {
   const salaryRecorded = moneyInAnswer(moneyIn(acme, '3800.00', { date: '2026-10-28' }))
 
   /**
-   * ADR-0074, decisions 2 and 8: the member's last three, as rows, with the cursor for
-   * what follows.
+   * ADR-0074, decisions 2 and 8: the member's last three, with the cursor for what
+   * follows: the transactions themselves, which a correction needs (S-008), not only rows.
    */
-  it("asks for the member's last three and makes rows of them", async () => {
+  it("asks for the member's last three", async () => {
     const asked: URL[] = []
     server.use(
       recordedTransactionsHandler(
@@ -1220,7 +1227,7 @@ describe('lastRecorded', () => {
 
     expect(await lastRecorded(client, member)).toEqual({
       kind: 'listed',
-      entries: [recentEntry(salaryRecorded)],
+      transactions: [salaryRecorded],
       next: 'cursor-1',
     })
     expect(asked).toHaveLength(1)
@@ -1240,7 +1247,7 @@ describe('lastRecorded', () => {
 
     expect(await lastRecorded(client, member, 'cursor-1')).toEqual({
       kind: 'listed',
-      entries: [recentEntry(salaryRecorded)],
+      transactions: [salaryRecorded],
       next: null,
     })
     expect(asked[0]!.searchParams.get('limit')).toBe('10')

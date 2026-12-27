@@ -1,18 +1,21 @@
 //! Recording a transaction (S-005 to S-007): `POST /api/transactions`, a date or an
 //! interval, a list of movements and an optional note (ADR-0061, ADR-0065, ADR-0072).
 //! Listing them: `GET /api/transactions`, the ones a member recorded, latest first, in
-//! pages (ADR-0074, decision 8). The rules are the application layer's; this maps its
+//! pages (ADR-0074, decision 8). Correcting and voiding one (S-008): `POST
+//! /api/transactions/{id}/correction` and `/void`, naming the version replaced
+//! (ADR-0075, decisions 15 to 17). The rules are the application layer's; this maps its
 //! answers to responses and its errors to problem types (ADR-0036, decision 9).
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
-    End, MemberId, Movement, PartyId, Place, RecordTransaction, RecordTransactionError,
-    RecordedCursor, RecordedTransaction, RecordedTransactions, TransactionAccount, TransactionId,
-    TransactionPage, ValidTime,
+    CorrectTransaction, CorrectTransactionError, CorrectedMovement, End, FlowId, MemberId,
+    Movement, PartyId, Place, RecordTransaction, RecordTransactionError, RecordedCursor,
+    RecordedTransaction, RecordedTransactions, TransactionAccount, TransactionId, TransactionPage,
+    ValidTime, Version, VoidTransaction, VoidTransactionError,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -20,7 +23,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::accounts::{AmountError, Money, UnitCode, amount, civil_date};
 use crate::household::{acting_member, first_setup_pending, invalid_body};
-use crate::problem::{self, About, ProblemType};
+use crate::problem::{self, About, Current, ProblemType};
 use crate::{AppState, Caller};
 
 /// A transaction as recorded (ADR-0072, decision 1). The client sends no flows: the
@@ -123,6 +126,20 @@ impl Endpoint {
     }
 }
 
+/// The movement at index `n` of a request.
+fn movement(
+    from: &Endpoint,
+    to: &Endpoint,
+    amount: &Money,
+    n: usize,
+) -> Result<Movement, BodyError> {
+    Ok(Movement {
+        from: from.command()?,
+        to: to.command()?,
+        amount: unsigned(amount, n)?,
+    })
+}
+
 impl NewTransaction {
     fn command(self) -> Result<RecordTransaction, BodyError> {
         let valid_time = valid_time(self.date, self.interval)?;
@@ -133,15 +150,91 @@ impl NewTransaction {
             .movements
             .iter()
             .enumerate()
-            .map(|(n, movement)| {
-                Ok(Movement {
-                    from: movement.from.command()?,
-                    to: movement.to.command()?,
-                    amount: unsigned(&movement.amount, n)?,
+            .map(|(n, new)| movement(&new.from, &new.to, &new.amount, n))
+            .collect::<Result<_, BodyError>>()?;
+        Ok(RecordTransaction {
+            valid_time,
+            movements,
+            note: self.note,
+        })
+    }
+}
+
+/// A correction (S-008): the whole transaction as it should be, in the shape of recording
+/// it, and the version it replaces (ADR-0075, decision 15).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct TransactionCorrection {
+    /// The number of the version it replaces, which must be the current one (ADR-0031).
+    version: u32,
+    /// As in a recording: `date` or `interval`, never both and never neither.
+    #[schema(format = Date)]
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    interval: Option<NewInterval>,
+    /// At least one, in the order their flows are built.
+    #[schema(min_items = 1)]
+    movements: Vec<CorrectionMovement>,
+    /// As in a recording; left out, the new version has none.
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// A movement of a correction: as in a recording, with the flows it continues.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct CorrectionMovement {
+    from: Endpoint,
+    to: Endpoint,
+    /// No sign, more than zero.
+    amount: Money,
+    /// `null` or missing for a new movement.
+    #[serde(default)]
+    continues: Option<Continues>,
+}
+
+/// The flows of the replaced version that a movement's two flows continue, keeping their
+/// IDs (ADR-0016; ADR-0075, decision 12).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct Continues {
+    /// The flow that was on the movement's `from`.
+    from: String,
+    /// The flow that was on its `to`.
+    to: String,
+}
+
+/// The version a void replaces, which must be the current one (ADR-0031).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct VoidedVersion {
+    pub(crate) version: u32,
+}
+
+impl TransactionCorrection {
+    fn command(self, transaction: TransactionId) -> Result<CorrectTransaction, BodyError> {
+        let valid_time = valid_time(self.date, self.interval)?;
+        if self.movements.is_empty() {
+            return Err(BodyError::Malformed);
+        }
+        let movements = self
+            .movements
+            .iter()
+            .enumerate()
+            .map(|(n, corrected)| {
+                let continues = match &corrected.continues {
+                    None => None,
+                    Some(flows) => Some(iasion_app::Continues {
+                        from: id::<FlowId>(&flows.from)?,
+                        to: id::<FlowId>(&flows.to)?,
+                    }),
+                };
+                Ok(CorrectedMovement {
+                    movement: movement(&corrected.from, &corrected.to, &corrected.amount, n)?,
+                    continues,
                 })
             })
             .collect::<Result<_, BodyError>>()?;
-        Ok(RecordTransaction {
+        Ok(CorrectTransaction {
+            transaction,
+            version: self.version,
             valid_time,
             movements,
             note: self.note,
@@ -154,7 +247,7 @@ impl NewTransaction {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Transaction {
     id: String,
-    version: TransactionVersion,
+    version: FactVersion,
     valid_time: TransactionValidTime,
     /// `null` without a note.
     #[schema(required = true)]
@@ -165,7 +258,7 @@ pub(crate) struct Transaction {
 
 /// One version of a fact (ADR-0010, ADR-0028).
 #[derive(Serialize, ToSchema)]
-pub(crate) struct TransactionVersion {
+pub(crate) struct FactVersion {
     /// 1 for the first version.
     number: u32,
     /// When it was recorded, an RFC 3339 instant in UTC.
@@ -218,6 +311,16 @@ pub(crate) struct FlowParty {
     name: Option<String>,
 }
 
+impl From<Version> for FactVersion {
+    fn from(version: Version) -> Self {
+        Self {
+            number: version.number,
+            recorded_at: version.recorded_at.to_string(),
+            recorded_by: version.recorded_by.to_string(),
+        }
+    }
+}
+
 impl From<RecordedTransaction> for Transaction {
     fn from(recorded: RecordedTransaction) -> Self {
         let valid_time = match recorded.valid_time {
@@ -231,11 +334,7 @@ impl From<RecordedTransaction> for Transaction {
         };
         Self {
             id: recorded.id.to_string(),
-            version: TransactionVersion {
-                number: recorded.version.number,
-                recorded_at: recorded.version.recorded_at.to_string(),
-                recorded_by: recorded.version.recorded_by.to_string(),
-            },
+            version: recorded.version.into(),
             valid_time,
             note: recorded.note,
             flows: recorded
@@ -318,6 +417,149 @@ pub(crate) async fn record_transaction(
         Ok(recorded) => (StatusCode::CREATED, Json(Transaction::from(recorded))).into_response(),
         Err(error) => transaction_problem(error),
     }
+}
+
+/// Corrects a transaction, recorded by the signed-in member (S-008, ADR-0028): a new
+/// version of the whole of it (ADR-0010). One that changes nothing stores nothing and
+/// answers with the current version (ADR-0075, decision 8).
+#[utoipa::path(
+    post,
+    path = "/api/transactions/{id}/correction",
+    params(("id" = String, Path, description = "The transaction")),
+    request_body = TransactionCorrection,
+    responses(
+        (status = OK, body = Transaction, description = "The transaction in its new version, as recording answers it"),
+        (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "Not a correction: no version, a `continues` without both flows, or \
+                what recording refuses to read (`invalid-body`)"),
+        (status = NOT_FOUND, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No transaction has this ID, or it is an opening balance's \
+                (`unknown-transaction`)"),
+        (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "Another version is current (`version-not-current`, with the \
+                transaction in `current`); the transaction is void (`already-void`, with \
+                who voided it and when in `voided`); or no \
+                household exists yet (`first-setup-pending`)"),
+        (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "A flow continued that the version replaced does not have, or that is \
+                continued twice (`unknown-flow`, with a `pointer` such as \
+                `/movements/0/continues/from`), or a rejection of recording"),
+        (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No database"),
+    ),
+)]
+pub(crate) async fn correct_transaction(
+    State(state): State<AppState>,
+    Extension(Caller(caller)): Extension<Caller>,
+    Path(id): Path<String>,
+    body: Result<Json<TransactionCorrection>, JsonRejection>,
+) -> Response {
+    let Some(acting) = acting_member(&caller) else {
+        return first_setup_pending();
+    };
+    let Ok(transaction) = id.parse::<TransactionId>() else {
+        return unknown_transaction();
+    };
+    let command = match body.map(|Json(body)| body.command(transaction)) {
+        Ok(Ok(command)) => command,
+        Ok(Err(BodyError::OutOfRange(movement))) => {
+            return amount_problem(ProblemType::AmountOutOfRange, movement);
+        }
+        Ok(Err(BodyError::Malformed)) | Err(_) => return invalid_body(),
+    };
+    match state.app.correct_transaction(acting, command).await {
+        Ok(corrected) => Json(Transaction::from(corrected)).into_response(),
+        Err(error) => match error {
+            CorrectTransactionError::UnknownTransaction => unknown_transaction(),
+            CorrectTransactionError::AlreadyVoid { voided } => transaction_void(voided),
+            CorrectTransactionError::VersionNotCurrent { current } => {
+                transaction_not_current(*current)
+            }
+            CorrectTransactionError::UnknownFlow { at, .. } => problem::about(
+                ProblemType::UnknownFlow,
+                "The version replaced has no such flow to continue",
+                About {
+                    pointer: Some(format!(
+                        "/movements/{}/continues/{}",
+                        at.movement,
+                        end(at.end)
+                    )),
+                    ..About::default()
+                },
+            ),
+            CorrectTransactionError::Rejected(rejected) => transaction_problem(rejected),
+            CorrectTransactionError::Unavailable => crate::database_unavailable(),
+        },
+    }
+}
+
+/// Voids a transaction, recorded by the signed-in member (S-008, ADR-0028): no figure uses
+/// it any more, its versions stay stored, and none can follow (ADR-0010).
+#[utoipa::path(
+    post,
+    path = "/api/transactions/{id}/void",
+    params(("id" = String, Path, description = "The transaction")),
+    request_body = VoidedVersion,
+    responses(
+        (status = NO_CONTENT, description = "The transaction is void"),
+        (status = BAD_REQUEST, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No version (`invalid-body`)"),
+        (status = NOT_FOUND, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No transaction has this ID, or it is an opening balance's \
+                (`unknown-transaction`)"),
+        (status = CONFLICT, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "Another version is current (`version-not-current`, with the \
+                transaction in `current`); the transaction is void (`already-void`, with \
+                who voided it and when in `voided`); or no \
+                household exists yet (`first-setup-pending`)"),
+        (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
+            description = "No database"),
+    ),
+)]
+pub(crate) async fn void_transaction(
+    State(state): State<AppState>,
+    Extension(Caller(caller)): Extension<Caller>,
+    Path(id): Path<String>,
+    body: Result<Json<VoidedVersion>, JsonRejection>,
+) -> Response {
+    let Some(acting) = acting_member(&caller) else {
+        return first_setup_pending();
+    };
+    let Ok(transaction) = id.parse::<TransactionId>() else {
+        return unknown_transaction();
+    };
+    let Ok(Json(VoidedVersion { version })) = body else {
+        return invalid_body();
+    };
+    let command = VoidTransaction {
+        transaction,
+        version,
+    };
+    match state.app.void_transaction(acting, command).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(VoidTransactionError::UnknownTransaction) => unknown_transaction(),
+        Err(VoidTransactionError::AlreadyVoid { voided }) => transaction_void(voided),
+        Err(VoidTransactionError::VersionNotCurrent { current }) => {
+            transaction_not_current(*current)
+        }
+        Err(VoidTransactionError::Unavailable) => crate::database_unavailable(),
+    }
+}
+
+fn unknown_transaction() -> Response {
+    problem::response(
+        StatusCode::NOT_FOUND,
+        ProblemType::UnknownTransaction,
+        "No transaction has this ID",
+    )
+}
+
+fn transaction_void(voided: Version) -> Response {
+    problem::already_void("The transaction is void", voided)
+}
+
+fn transaction_not_current(current: RecordedTransaction) -> Response {
+    problem::version_not_current(Current::Transaction(Box::new(current.into())))
 }
 
 /// How many a page of recorded transactions holds when the request does not say, and
@@ -444,11 +686,14 @@ pub(crate) async fn list_transactions(
 
 /// A JSON Pointer (RFC 6901) to a side of a movement in the request.
 fn side(at: Place) -> String {
-    let end = match at.end {
+    format!("/movements/{}/{}", at.movement, end(at.end))
+}
+
+fn end(end: End) -> &'static str {
+    match end {
         End::From => "from",
         End::To => "to",
-    };
-    format!("/movements/{}/{end}", at.movement)
+    }
 }
 
 /// A problem about the amount of the movement at `movement`, pointing at it (ADR-0072,

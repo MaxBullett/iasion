@@ -472,8 +472,8 @@ test('adds each save at the top of the recent entries', async ({ page, request }
  * ADR-0074, decision 2: a row names from and to, the date, the note in full when there is
  * one, and the amount with its unit, signed for the household, with an icon for the
  * direction named for screen readers (components.md, Recent entries). Direction is never
- * told by colour: the amount is in the title's colour. No action until S-008 brings undo
- * (decision 7).
+ * told by colour: the amount is in the title's colour. Its only actions correct and void
+ * it (ADR-0075).
  */
 test('names in a row what was saved', async ({ page, request }) => {
   await trackJoint(request)
@@ -495,7 +495,7 @@ test('names in a row what was saved', async ({ page, request }) => {
   expect(await colour(signed)).toBe(
     await colour(row.getByText('ACME GmbH → Joint current account', { exact: true })),
   )
-  await expect(row.getByRole('button')).toHaveCount(0)
+  await expect(row.getByRole('button')).toHaveCount(2)
 })
 
 /** Decision 2: a row without a note has no line for it. */
