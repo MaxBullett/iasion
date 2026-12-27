@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-16
-- Refined by: ADR-0065, ADR-0071
+- Refined by: ADR-0065, ADR-0071, ADR-0075
 - Superseded in part by: ADR-0072 (decisions 1 to 4)
 - Related: ADR-0010, ADR-0013, ADR-0017, ADR-0030, ADR-0031, ADR-0036, ADR-0060
 

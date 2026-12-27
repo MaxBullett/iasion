@@ -481,6 +481,10 @@ Acceptance criteria:
 - Given a checkpoint at 2026-10-31, when I record another checkpoint for the same
   account at 2026-10-31, then it is rejected; the first is corrected instead
   (ADR-0030).
+- Given a checkpoint at 2026-10-31 on an account with no flows, when I correct the
+  account's first day to a day after 2026-10-31, or void its opening balance, then it is
+  rejected with a typed error naming the checkpoint, and the UI does not offer "Later"
+  as its starting point. S-008 built these checks for flows (ADR-0015, ADR-0075).
 - Given an opening balance at 2026-09-30, when I record a checkpoint at 2026-09-30,
   then it is rejected: the opening balance is that date's checkpoint (ADR-0030).
 - Given today is 2026-10-31, when I record a checkpoint dated 2026-11-01, then it is

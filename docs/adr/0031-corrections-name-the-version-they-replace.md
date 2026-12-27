@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-11-17
 - Refines: ADR-0010
-- Refined by: ADR-0033
+- Refined by: ADR-0033, ADR-0075
 - Resolves: OQ-030
 
 ## Context

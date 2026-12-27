@@ -1,6 +1,6 @@
 # 0075: Correcting and voiding start from the fact's row, one dialog per intent
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-27
 - Supersedes: ADR-0074, decision 7
 - Refines: ADR-0016, decision 7; ADR-0025, decision 6; ADR-0031, decision 1; ADR-0061,
@@ -57,9 +57,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    field filled with the current version, "Save correction" and "Cancel". It does not
    void. The trash can opens a confirmation that names the fact, says that it will no
    longer count in any figure and that this cannot be reversed, with "Void transaction"
-   and "Keep it", where focus starts, so that pressing Enter
-   twice voids nothing. The UI calls an opening balance a starting point, as it does when
-   recording one (ADR-0069).
+   and "Keep it", where focus starts, so that pressing Enter twice voids nothing. The UI
+   calls an opening balance a starting point, as it does when recording one (ADR-0069).
 6. **Creating a party from a picker is a detour in the same dialog,** never a second one.
    The dialog's content changes to the party's form, with the task it belongs to on a
    line above its title. "Register" registers the party at once and returns with it
@@ -70,8 +69,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    and flashes once, and focus goes back to its pencil. **After a void** the row goes, and
    focus goes to the trash can of the next row, or of the one before it, or with none
    left to the form's first control. Taking an opening balance back puts "No starting
-   point" and "Record starting point" back, with focus on that button. Either is said once in the
-   visually hidden status region (ADR-0074, decision 4).
+   point" and "Record starting point" back, with focus on that button. Either is said once
+   in the visually hidden status region (ADR-0074, decision 4).
 8. **A correction that changes nothing cannot be saved:** "Save correction" is disabled
    until a value differs from the current version. Values are compared, not how they are
    written: "54.2" is 54.20. Input that cannot be read counts as a change, so that saving
@@ -187,7 +186,6 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
       right; on phone it is below them at full width.
 20. **A toggle group keeps room for the longest of its help texts** at the width it has, so
     choosing an option moves nothing even where one wraps. ADR-0062 let the line grow.
-
 21. **Every field that holds something has a button that empties it,** the "x" a combobox
     already has: at the end of the field, named after it ("Clear first day"), with the
     focus in the field afterwards. A correction starts with filled fields, so replacing a
