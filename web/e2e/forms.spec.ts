@@ -228,6 +228,32 @@ test('empties a date it cannot read without refusing it', async ({ page }) => {
   expect(await layout()).toEqual(before)
 })
 
+/**
+ * ADR-0075, decision 21: what a field holds ends before its button, also where the button
+ * shows its round background under the pointer. An amount, right-aligned, ends right there.
+ */
+test('keeps what a field holds clear of the button that empties it', async ({ page }) => {
+  await open(page)
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const form = flowForm(page)
+
+  for (const label of ['When', 'Amount', 'Fee', 'Note']) {
+    const field = form.getByRole('textbox', { name: label })
+    await field.fill('1')
+    const textEnd = await field.evaluate((element) => {
+      const style = getComputedStyle(element)
+      const inset = parseFloat(style.borderRightWidth) + parseFloat(style.paddingRight)
+      return element.getBoundingClientRect().right - inset
+    })
+    const button = await form
+      .getByRole('button', { name: `Clear ${label.toLowerCase()}`, exact: true })
+      .evaluate((element) => element.getBoundingClientRect().left)
+    // Within a tenth of a pixel, for float noise.
+    expect(button - textEnd, label).toBeGreaterThan(-0.1)
+    if (label === 'Amount' || label === 'Fee') expect(button - textEnd, label).toBeCloseTo(8, 1)
+  }
+})
+
 /** ADR-0075, decision 21: Tab goes from field to field, past the button. */
 test('goes past the button that empties a field with Tab', async ({ page }) => {
   await open(page)

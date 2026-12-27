@@ -101,8 +101,9 @@ defineExpose({
 
 .input {
   min-block-size: var(--control-lg);
-  /* Room for the button that empties it, there or not, so the text never moves. */
-  padding: 0 calc(var(--control-sm) + var(--space-1)) 0 var(--space-3);
+  /* Room for the button that empties it, there or not, so the text never moves, and
+     space-2 before it: an amount ends right there. */
+  padding: 0 calc(var(--control-sm) + 2 * var(--space-2)) 0 var(--space-3);
   border: 1px solid var(--control);
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -148,7 +149,7 @@ defineExpose({
 
 .error .input {
   border: 2px solid var(--error);
-  padding: 0 calc(var(--control-sm) + var(--space-1) - 1px) 0 calc(var(--space-3) - 1px);
+  padding: 0 calc(var(--control-sm) + 2 * var(--space-2) - 1px) 0 calc(var(--space-3) - 1px);
 }
 
 .message {

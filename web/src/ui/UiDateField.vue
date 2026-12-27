@@ -273,7 +273,7 @@ function choose(date: string) {
   min-inline-size: 0;
   min-block-size: var(--control-lg);
   /* Room for the button that empties it, there or not, so the text never moves. */
-  padding: 0 calc(var(--control-sm) + var(--space-1)) 0 var(--space-3);
+  padding: 0 calc(var(--control-sm) + var(--space-2)) 0 var(--space-3);
   border: 1px solid var(--control);
   border-radius: var(--radius-md);
   background: var(--bg);
@@ -321,7 +321,7 @@ function choose(date: string) {
 
 .error .input {
   border: 2px solid var(--error);
-  padding: 0 calc(var(--control-sm) + var(--space-1) - 1px) 0 calc(var(--space-3) - 1px);
+  padding: 0 calc(var(--control-sm) + var(--space-2) - 1px) 0 calc(var(--space-3) - 1px);
 }
 
 /* The line kept for the reading or the message, said or not, space-1 under the control
