@@ -385,7 +385,10 @@ Acceptance criteria:
   it, then it is rejected with a typed error naming them, and the UI does not offer it
   (ADR-0015, ADR-0075).
 - Given an opening balance on an account with no other facts, when I void it, then a
-  new opening balance can be recorded for that account.
+  new opening balance can be recorded for that account. In the UI this is correcting the
+  account's starting point to "Later" (ADR-0075).
+- Given Sam voided a transaction after Alex opened it, when Alex corrects or voids it,
+  then the typed error and the dialog say that Sam voided it, and when (ADR-0075).
 
 ### S-009: Define purposes
 
@@ -635,8 +638,9 @@ Acceptance criteria:
   typed error naming the facts that refer to it.
 - Given a purpose that no current fact refers to, when I void it, then it can no longer
   be assigned, and its versions are still stored.
-- Given an account with an opening balance, when I void the account, then it is
-  rejected. Given an account that no current fact refers to, then it is voided.
+- Given an account with an opening balance and no flow or checkpoint besides it, when I
+  void the account, then it is voided together with its opening balance (ADR-0075). Given
+  an account with other flows or checkpoints, then it is rejected (OQ-052).
 - Given a party with a flow on its implicit account, when I void the party, then it is
   rejected. Given a party that no current fact refers to, then it is voided together
   with its implicit account.

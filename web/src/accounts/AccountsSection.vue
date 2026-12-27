@@ -12,14 +12,15 @@
 // starting point with it (S-004, ADR-0015). Each account shows its opening balance, or
 // that it has no starting point, not zero, with a button that records one in the
 // "Starting point" dialog. The line with the starting point ends in a pencil that corrects
-// it and, while the account has no flow, a trash can that voids it (S-008, ADR-0075); what
-// either did is said once to screen readers. The list goes out as it changes, for the flow form (S-005).
+// it, or takes it back while the account has no flow (S-008, ADR-0075); what it did is said
+// once to screen readers. The list goes out as it changes, for the flow form (S-005).
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import type { ApiClient, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { usePartyDirectory } from '../household/directory'
 import MemberForm from '../members/MemberForm.vue'
+import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiCombobox from '../ui/UiCombobox.vue'
 import UiDialog from '../ui/UiDialog.vue'
@@ -42,7 +43,6 @@ import {
 } from './accounts'
 import OpeningBalanceForm from './OpeningBalanceForm.vue'
 import StartingPointCorrection from './StartingPointCorrection.vue'
-import StartingPointVoiding from './StartingPointVoiding.vue'
 import StartTracking from './StartTracking.vue'
 import { allocation, allocationText, equalShares, parseShare, shareValue } from './shares'
 import { dateLabel } from '../ui/readDate'
@@ -174,8 +174,8 @@ function setAccounts(rows: AccountRow[]) {
 }
 
 /**
- * Reads the list again after a flow changed: whether a starting point can be voided
- * depends on the flows (ADR-0075, decision 4). The list stays as it is meanwhile, and
+ * Reads the list again after a flow changed: whether a starting point can be taken
+ * back depends on the flows (ADR-0075, decision 4). The list stays as it is meanwhile, and
  * when it cannot be read; the backend checks again anyway.
  */
 async function reload() {
@@ -277,11 +277,10 @@ function startingPointRecorded(account: AccountRow) {
   startingPointDialog.value?.close()
 }
 
-// --- Correcting and voiding a starting point (S-008, ADR-0075) ---
+// --- Correcting a starting point (S-008, ADR-0075) ---
 
 const correction = ref<InstanceType<typeof StartingPointCorrection> | null>(null)
-const voiding = ref<InstanceType<typeof StartingPointVoiding> | null>(null)
-/** What a screen reader hears after a starting point was corrected or voided. */
+/** What a screen reader hears after a starting point was corrected or removed. */
 const status = ref('')
 
 function replaceAccount(account: AccountRow) {
@@ -294,13 +293,13 @@ function startingPointCorrected(account: AccountRow) {
 }
 
 /** The account has no starting point again, with focus on the button that records one. */
-async function startingPointVoided(account: AccountRow) {
+async function startingPointRemoved(account: AccountRow) {
   replaceAccount(account)
-  status.value = `Voided starting point for ${account.name}`
+  status.value = `Removed starting point for ${account.name}`
   await focusStartingPoint(account.id)
 }
 
-/** It was voided elsewhere, and maybe recorded again since: the list knows. */
+/** It was removed elsewhere, and maybe recorded again since: the list knows. */
 async function startingPointGone(account: AccountRow) {
   await reload()
   await focusStartingPoint(account.id)
@@ -355,17 +354,18 @@ onMounted(() => {
             <span class="detail">{{ openingBalanceText(account) }}</span>
             <UiRowActions
               :id="`starting-point-${account.id}`"
+              class="row-actions"
               :name="`starting point for ${account.name}`"
               correctable
-              :voidable="account.openingBalance.canVoid"
+              :voidable="false"
               @correct="correction?.show(account, $event)"
-              @void="voiding?.show(account, $event)"
             />
           </span>
           <span v-else class="starting-point">
             <UiPill level="info">No starting point</UiPill>
             <UiButton
               :id="`starting-point-${account.id}-record`"
+              class="record"
               :aria-label="`Record starting point for ${account.name}`"
               @click="recordStartingPoint(account, $event.currentTarget)"
             >
@@ -446,17 +446,19 @@ onMounted(() => {
         :message="startTrackingMessage"
       />
       <UiErrorBox v-if="message?.kind === 'failed'">{{ message.text }}</UiErrorBox>
-      <div class="actions">
-        <template v-if="message?.kind === 'same-name'">
-          <UiButton variant="primary" size="lg" type="submit" :disabled="busy">
-            Register anyway
-          </UiButton>
-          <UiButton size="lg" :disabled="busy" @click="cancelSameName">Cancel</UiButton>
-        </template>
-        <UiButton v-else variant="primary" size="lg" type="submit" :disabled="busy">
-          Register
+      <UiActions>
+        <UiButton
+          v-if="message?.kind === 'same-name'"
+          size="lg"
+          :disabled="busy"
+          @click="cancelSameName"
+        >
+          Cancel
         </UiButton>
-      </div>
+        <UiButton variant="primary" size="lg" type="submit" :disabled="busy">
+          {{ message?.kind === 'same-name' ? 'Register anyway' : 'Register' }}
+        </UiButton>
+      </UiActions>
     </form>
     <UiDialog id="new-member" ref="memberDialog" title="New member">
       <template #default="{ titleId }">
@@ -490,15 +492,7 @@ onMounted(() => {
       :today="today"
       :time-zone="timeZone"
       @corrected="startingPointCorrected"
-      @current="replaceAccount"
-      @gone="startingPointGone"
-    />
-    <StartingPointVoiding
-      ref="voiding"
-      :client="client"
-      :today="today"
-      :time-zone="timeZone"
-      @voided="startingPointVoided"
+      @removed="startingPointRemoved"
       @current="replaceAccount"
       @gone="startingPointGone"
     />
@@ -576,10 +570,31 @@ onMounted(() => {
   gap: var(--space-2) var(--space-3);
 }
 
-/* The buttons keep to the line of the words, whose first and last line stay beside them. */
-.tracked {
+/* What can be done with a line is at its right edge (ADR-0075, decision 19). */
+.starting-point {
   flex: 1 0 100%;
+}
+
+.record {
+  margin-inline-start: auto;
+}
+
+@media (width < 35rem) {
+  .record {
+    flex: 1 0 100%;
+  }
+}
+
+/* The button stays beside words that wrap. */
+.tracked {
   flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+/* In one column with the icons of the recent entries, and no taller than the words. */
+.row-actions {
+  margin-block: calc(-1 * var(--space-3));
+  margin-inline-end: var(--space-1);
 }
 
 .form {
@@ -599,11 +614,5 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
   gap: var(--space-3);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 </style>

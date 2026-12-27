@@ -32,11 +32,17 @@ Use:
   One per view.
 - Secondary: every other action, `surface-2` with a `control` border.
 - Icon-only: square, with an `aria-label` ("Previous day").
+- The buttons that end a form or a dialog (`UiActions`): at its right edge on desktop, the
+  primary one last; stacked at full width on phone, the primary one on top. `space-6`
+  below what they end, each at least 7rem wide, at most two. The same on the page and in a
+  dialog (ADR-0075).
 - Row actions: a pencil that corrects the row's fact and a trash can that voids it, in
   that order at the row's end, icon-only, 44px square on every screen, `space-1` apart
   (ADR-0075). The icon in `ink-2`, never `error`. Always visible, not on hover only. The
   `aria-label` names the fact ("Correct EUR 54.20 to Corner Grocer, Wed 14 Oct 2026"); a
-  tooltip on hover and focus says only the act ("Correct"), as the row says the rest.
+  tooltip on hover and focus says only the act ("Correct"), as the row says the rest. What
+  can be done with a line in a list, icon or button, is at its right edge, icons in one
+  column across lists; a button wraps to full width on phone.
 - Large (`control-lg`): on phone, and for the save button of a form.
 - A form's save button says what its request is doing: while it runs ("Recording…"),
   and for about two seconds after it succeeds, with a check ("Recorded"), or until the
@@ -295,7 +301,9 @@ Use:
 - Help text, in `ink-2` at label size below the options, only where an option's label
   leaves a real question about what choosing it means: "From a day" says that earlier
   transactions are left out. It follows the chosen option and comes before the
-  message. Both sit in the line kept under the options, as on a field (ADR-0062).
+  message. Both sit in the line kept under the options, as on a field (ADR-0062), which
+  is as tall as the longest of the help texts at this width, so choosing moves nothing
+  (ADR-0075).
 
 Provide:
 
@@ -502,7 +510,7 @@ it was, such as registering a party from a picker.
 Use:
 
 - One form with its own title ("New institution"), the same form the task has
-  elsewhere, with Cancel next to its primary button, opened from a combobox's last
+  elsewhere, with Cancel before its primary button, opened from a combobox's last
   option and starting with what was typed there.
 - At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
   of the window less `space-4` on each side.
@@ -516,6 +524,8 @@ Use:
   transaction") and "Keep it", where focus starts.
 - A conflict (ADR-0031): an Error box above the buttons says who changed the fact, when
   and what it is now, with "Use current version". The save button is disabled until then.
+  If the fact was voided, only who did it and when ("Sam voided this transaction at
+  14:32."), with "Close".
 
 Detour: creating something a picker in the dialog lacks.
 
@@ -664,7 +674,8 @@ Use:
   `aria-busy="true"`. No spinners for content; the pulse stops under reduced motion.
 - Error box (`role="alert"`, `error` on `error-bg`, with the error icon): what failed,
   in plain words. When loading failed, with a "Try again" button; when a form's request
-  failed as a whole, above its save button.
+  failed as a whole, above its save button. Its button is beside words that fit on its
+  line, else below them at the right; on phone below them at full width.
 
 Provide:
 

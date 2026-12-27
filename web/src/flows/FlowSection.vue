@@ -21,6 +21,7 @@ import type { ApiClient, Transaction } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { usePartyDirectory } from '../household/directory'
+import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
@@ -291,7 +292,7 @@ void directory.load()
         @create-institution="createInstitution"
       />
       <UiErrorBox v-if="message && message.field === null">{{ message.text }}</UiErrorBox>
-      <div class="actions">
+      <UiActions>
         <UiButton class="save" variant="primary" size="lg" type="submit" :busy="busy || done">
           <template v-if="busy">Recording…</template>
           <template v-else-if="done">
@@ -311,7 +312,7 @@ void directory.load()
           </template>
           <template v-else>Record</template>
         </UiButton>
-      </div>
+      </UiActions>
     </form>
     <UiRecentEntries
       id="record-flow-recent"
@@ -402,12 +403,6 @@ void directory.load()
   /* Each control keeps a line for its message; that line does the rest (ADR-0062,
      ADR-0063). */
   gap: var(--space-3);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 /* One width for Record, Recording… and Recorded, so nothing moves (ADR-0074, 1). */

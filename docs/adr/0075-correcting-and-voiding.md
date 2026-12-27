@@ -1,12 +1,12 @@
 # 0075: Correcting and voiding start from the fact's row, one dialog per intent
 
 - Status: proposed
-- Date: 2026-12-23
+- Date: 2026-12-27
 - Supersedes: ADR-0074, decision 7
-- Refines: ADR-0016, decision 7; ADR-0031, decision 1; ADR-0061, decision 8; ADR-0074,
-  decisions 2 and 8
+- Refines: ADR-0016, decision 7; ADR-0025, decision 6; ADR-0031, decision 1; ADR-0061,
+  decision 8; ADR-0062, decision 3; ADR-0074, decisions 2 and 8
 - Related: ADR-0010, ADR-0015, ADR-0017, ADR-0051, ADR-0062, ADR-0067, ADR-0069,
-  ADR-0072, S-008, OQ-048, OQ-052
+  ADR-0072, S-008, S-015, OQ-048, OQ-049, OQ-052
 
 ## Context
 
@@ -38,11 +38,18 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    transaction.
 3. **For an opening balance, it is the line of its own in the account's row** ("Tracked
    from …"), not the row as a whole: the account is another fact, and S-015 gives it its
-   own pair.
-4. **The trash can of an opening balance shows only while it can be voided,** which is
-   while the account has no flow or checkpoint besides it (ADR-0015, decision 6). After
-   that, nothing a member wants is served by voiding it: a wrong balance or first day is
-   corrected. Voiding an account together with its flows, or moving them, is OQ-052.
+   own pair. The line has only the pencil.
+4. **Taking an opening balance back is a correction of the account, not a void of its
+   own.** To the member, an account without a starting point is still there, only not
+   tracked yet, as when "Later" was chosen while registering it (ADR-0069). So the
+   pencil's form asks "Start tracking" as registering does, and "Later" voids the opening
+   balance. A new one can be recorded, so nothing asks for confirmation. The question
+   shows only while the opening balance can be voided: while the account has no flow or
+   checkpoint besides it (ADR-0015, decision 6). After that, what is wrong is the balance
+   or the first day. The trash can is the account's own, and comes with S-015: it voids
+   the account with its opening balance, which does not count as a fact that refers to it,
+   as a party's implicit account does not (ADR-0025, decision 7). Voiding an account
+   together with its flows, or moving them, is OQ-052.
 
 ### The dialogs
 
@@ -50,7 +57,7 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    field filled with the current version, "Save correction" and "Cancel". It does not
    void. The trash can opens a confirmation that names the fact, says that it will no
    longer count in any figure and that this cannot be reversed, with "Void transaction"
-   (or "Void starting point") and "Keep it", where focus starts, so that pressing Enter
+   and "Keep it", where focus starts, so that pressing Enter
    twice voids nothing. The UI calls an opening balance a starting point, as it does when
    recording one (ADR-0069).
 6. **Creating a party from a picker is a detour in the same dialog,** never a second one.
@@ -62,8 +69,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 7. **After a correction** the dialog closes, the row shows the new version in its place
    and flashes once, and focus goes back to its pencil. **After a void** the row goes, and
    focus goes to the trash can of the next row, or of the one before it, or with none
-   left to the form's first control. Voiding an opening balance puts "No starting point"
-   and "Record starting point" back, with focus on that button. Either is said once in the
+   left to the form's first control. Taking an opening balance back puts "No starting
+   point" and "Record starting point" back, with focus on that button. Either is said once in the
    visually hidden status region (ADR-0074, decision 4).
 8. **A correction that changes nothing cannot be saved:** "Save correction" is disabled
    until a value differs from the current version. Values are compared, not how they are
@@ -79,8 +86,9 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
    version", which fills the form with it. "Save correction" cannot be pressed until
    then, and what was typed stays visible. There is no way to save over it. The
    confirmation of a void shows the new values and has to be pressed again.
-10. **If the fact was voided meanwhile,** both dialogs say so and offer only "Close", and
-    the row goes.
+10. **If the fact was voided meanwhile,** both dialogs say by whom and when ("Sam voided
+    this transaction at 14:32.") and offer only "Close", and the row goes. The typed error
+    carries the version that voided it.
 
 ### Which flows continue
 
@@ -144,7 +152,8 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
 16. **New problems,** besides those of recording:
     - `version-not-current` (409): with `current`, the current transaction, or the
       account for an opening balance (decision 9);
-    - `already-void` (409): the fact is void;
+    - `already-void` (409): the fact is void; with `voided`, the version that voided it:
+      its number, when and by whom (decision 10);
     - `unknown-transaction`, `unknown-opening-balance` (404): no such fact, or a path
       whose ID is not one;
     - `unknown-flow` (422, decision 12), with a `pointer` such as
@@ -165,6 +174,20 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
     locks the same way. An opening balance is corrected and voided under its account's
     lock. Recording takes account locks only, so no two commands wait in a circle.
 
+### Where things are
+
+19. **What can be done is in the same place everywhere,** on the page as in a dialog.
+    - The buttons that end a form or a dialog are at its right edge on desktop, the
+      primary one last, and stacked at full width on phone, the primary one on top. They
+      are `space-6` below what they end, and each is at least 7rem wide. At most two; a
+      third action needs another place.
+    - What can be done with a row or a line of it is at its right edge, icons in one
+      column.
+    - An error box's button is beside words that fit on its line, else below them at the
+      right; on phone it is below them at full width.
+20. **A toggle group keeps room for the longest of its help texts** at the width it has, so
+    choosing an option moves nothing even where one wraps. ADR-0062 let the line grow.
+
 ## Alternatives considered
 
 - **Undo on each row (ADR-0074):** see Context.
@@ -178,8 +201,11 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
   answers; most corrections change one field, and each adds a screen to that. The trail is
   kept as the pattern for such tasks (docs/design/components.md, Dialog).
 - **Creating the party in the picker's list:** it needs a kind as well as a name.
-- **Always showing an opening balance's trash can, with a dialog that explains why not:**
-  a button that never works once the account is in use.
+- **A trash can on the opening balance's line:** built first. On an account just
+  registered by mistake it reads as "remove this account", and only the starting point
+  went.
+- **Buttons at the left of a page's form, and at the right of a dialog's:** a common
+  convention, but the same form has its buttons in two places.
 - **"Save mine anyway" on a conflict:** the last write wins, which ADR-0031 rejects.
 - **Matching flows by account and amount:** the backend would guess, and guess wrong when
   the account is what is corrected.
@@ -194,10 +220,14 @@ ADR-0010, which is final, on a row that may be weeks old: "Undo" says less than 
   the dialog's `cancel` event: a browser may close a dialog on a second Escape whatever
   `cancel` says. Tested in Chromium and Firefox; Safari is not.
 - The accounts are read again after a flow is recorded, corrected or voided, so that an
-  opening balance's trash can comes and goes with the account's flows.
+  opening balance's "Later" comes and goes with the account's flows.
 - The form can hold one movement and a fee. That is all the UI records; a transaction
   recorded through the API with other movements needs a form of its own.
 - Purposes do not exist before S-009 and S-010. S-008 stores what lets them follow their
   flow; the warning before a correction ends one (ADR-0017) comes with S-010.
 - Figures as known on an instant are a capability of the backend, without UI (OQ-031).
-- S-015, S-011 and S-016 use the same row buttons, dialogs and conflict handling.
+- On phone the stack is painted in reverse order, so that the primary button is on top;
+  the keyboard still reaches it last, as on desktop.
+- S-015, S-011 and S-016 use the same row buttons and conflict handling. What holds their
+  forms is reconsidered with the app shell (OQ-048): a dialog has no address, so a phone's
+  back gesture may leave the page instead of closing it. The forms do not depend on it.

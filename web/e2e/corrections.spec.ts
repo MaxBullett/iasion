@@ -1,7 +1,7 @@
 // S-008: correcting and voiding a flow and a starting point (ADR-0075). Each row of "Last
-// recorded" ends in a pencil that corrects it and a trash can that voids it; so does the
-// line of an account that says from when it is tracked, the trash can only while the
-// account has no flow. One dialog per intent: the pencil's holds the form the fact was
+// recorded" ends in a pencil that corrects it and a trash can that voids it. The line of
+// an account that says from when it is tracked has only the pencil: taking the starting
+// point back is a correction of the account, to "Later". One dialog per intent: the pencil's holds the form the fact was
 // recorded with, filled; the trash can's asks once. Registering a counterparty from the
 // correction is a detour in the same dialog. A fact changed meanwhile is a conflict that
 // shows the current version. The rules are the backend's; these tests drive the page
@@ -160,13 +160,6 @@ function account(page: Page, name: string) {
 function startPencil(page: Page, name: string) {
   return account(page, name).getByRole('button', {
     name: `Correct starting point for ${name}`,
-    exact: true,
-  })
-}
-
-function startTrash(page: Page, name: string) {
-  return account(page, name).getByRole('button', {
-    name: `Void starting point for ${name}`,
     exact: true,
   })
 }
@@ -564,7 +557,10 @@ test('asks again when a void comes too late', async ({ page, request }) => {
   expect(await recorded(request)).toEqual([])
 })
 
-/** Decision 10: void meanwhile. Both dialogs say so, offer only "Close", and the row goes. */
+/**
+ * Decision 10: void meanwhile. Both dialogs say by whom and when, offer only "Close", and
+ * the row goes.
+ */
 test('says when the flow was voided meanwhile', async ({ page, request }) => {
   for (const [open, dialog, act] of [
     [pencil, correction, 'Save correction'],
@@ -577,7 +573,9 @@ test('says when the flow was voided meanwhile', async ({ page, request }) => {
 
     if (dialog === correction) await amount(dialog(page)).fill('45.20')
     await dialog(page).getByRole('button', { name: act, exact: true }).click()
-    await expect(dialog(page).getByText('This transaction was voided meanwhile.')).toBeVisible()
+    await expect(
+      dialog(page).getByText(/^Alex voided this transaction at \d\d:\d\d\.$/),
+    ).toBeVisible()
     await expect(dialog(page).getByRole('button')).toHaveText(['Close'])
     await dialog(page).getByRole('button', { name: 'Close', exact: true }).click()
     await expect(rows(page)).toHaveCount(0)
@@ -634,34 +632,58 @@ test('refuses a first day after a flow at the first day', async ({ page, request
 
 /**
  * S-008: "Given an opening balance on an account with no other facts, when I void it, then
- * a new opening balance can be recorded for that account." Decision 7: the account has no
- * starting point again, with focus on the button that records one.
+ * a new opening balance can be recorded for that account." Decision 4: taking it back is
+ * correcting the account to "Later". Decision 7: the account has no starting point again,
+ * with focus on the button that records one.
  */
-test('voids a starting point while the account has no flow', async ({ page }) => {
+test('takes a starting point back by correcting it to later', async ({ page }) => {
   await page.goto('/')
 
-  await startTrash(page, wallet).click()
-  const dialog = page.getByRole('dialog', { name: 'Void this starting point?' })
-  await expect(dialog).toContainText(wallet)
-  await expect(dialog).toContainText('Tracked from Thu 1 Oct 2026, starting at EUR 20.00')
-  await dialog.getByRole('button', { name: 'Void starting point', exact: true }).click()
+  await startPencil(page, wallet).click()
+  const dialog = startCorrection(page)
+  await expect(dialog.getByRole('radio', { name: 'From a day' })).toBeChecked()
+  await dialog.getByRole('radio', { name: 'Later' }).check()
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  await save(dialog).click()
 
   await expect(dialog).toBeHidden()
   await expect(account(page, wallet)).toContainText('No starting point')
-  await expect(
-    page.getByRole('button', { name: `Record starting point for ${wallet}` }),
-  ).toBeFocused()
   await expect(startPencil(page, wallet)).toHaveCount(0)
+  const record = page.getByRole('button', { name: `Record starting point for ${wallet}` })
+  await expect(record).toBeFocused()
+
+  await record.click()
+  await page
+    .getByRole('dialog', { name: 'Starting point' })
+    .getByRole('button', { name: 'Record', exact: true })
+    .click()
+  await expect(startPencil(page, wallet)).toBeVisible()
 })
 
 /**
  * S-008: "Given an opening balance on an account with other flows …, and the UI does not
- * offer it". Decision 4: the trash can goes with the first flow, recorded on this page,
- * and is back when that flow is voided, both without a reload. The pencil stays.
+ * offer it". Decision 4: "Later" is no answer once the account has a flow, recorded on
+ * this page, and is one again when that flow is voided, both without a reload.
  */
-test('offers to void a starting point only while the account has no flow', async ({ page }) => {
+test('offers to take a starting point back only while the account has no flow', async ({
+  page,
+}) => {
+  const later = startCorrection(page).getByRole('radio', { name: 'Later' })
+  const offered = async (count: number) => {
+    await expect(async () => {
+      await startPencil(page, joint).click()
+      try {
+        await expect(
+          startCorrection(page).getByRole('textbox', { name: 'First day' }),
+        ).toBeVisible()
+        expect(await later.count()).toBe(count)
+      } finally {
+        await page.keyboard.press('Escape')
+      }
+    }).toPass()
+  }
   await page.goto('/')
-  await expect(startTrash(page, joint)).toBeVisible()
+  await offered(1)
 
   const form = section(page).getByRole('form', { name: 'Record a flow' })
   await form.getByRole('radio', { name: 'Money out' }).check()
@@ -670,14 +692,27 @@ test('offers to void a starting point only while the account has no flow', async
   await form.getByRole('textbox', { name: 'When' }).fill('14.10.2026')
   await form.getByRole('textbox', { name: 'Amount' }).fill('54.20')
   await form.getByRole('button', { name: 'Record', exact: true }).click()
-
-  await expect(startTrash(page, joint)).toHaveCount(0)
-  await expect(startPencil(page, joint)).toBeVisible()
-  await expect(startTrash(page, wallet)).toBeVisible()
+  await expect(rows(page)).toHaveCount(1)
+  await offered(0)
 
   await trash(page, groceriesName('54.20')).click()
   await voiding(page).getByRole('button', { name: 'Void transaction', exact: true }).click()
-  await expect(startTrash(page, joint)).toBeVisible()
+  await offered(1)
+})
+
+/** The backend decides: a flow recorded in another tab keeps the starting point. */
+test('says that a flow recorded meanwhile needs the starting point', async ({ page, request }) => {
+  await page.goto('/')
+  await startPencil(page, joint).click()
+  const dialog = startCorrection(page)
+  await recordGroceries(request)
+
+  await dialog.getByRole('radio', { name: 'Later' }).check()
+  await save(dialog).click()
+
+  await expect(
+    dialog.getByText('This account has flows now, so it needs its starting point.'),
+  ).toBeVisible()
 })
 
 /** Decisions 9 and 10 for a starting point: corrected and then voided in another tab. */
@@ -705,9 +740,88 @@ test('shows the current starting point when a change comes too late', async ({ p
   await elsewhere('void', { version: 2 })
   await balance.fill('40.00')
   await save(dialog).click()
-  await expect(dialog.getByText('This starting point was voided meanwhile.')).toBeVisible()
+  await expect(dialog.getByText(/^Alex removed this starting point at \d\d:\d\d\.$/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(
     page.getByRole('button', { name: `Record starting point for ${wallet}` }),
   ).toBeFocused()
+})
+
+// --- Where things are ---------------------------------------------------------------------------
+
+async function box(locator: Locator) {
+  const found = await locator.boundingBox()
+  if (!found) throw new Error('not on the page')
+  return { ...found, right: found.x + found.width, bottom: found.y + found.height }
+}
+
+/** Whether the page has phone width, as the design system draws the line. */
+function onPhone(page: Page) {
+  return page.viewportSize()!.width < 560
+}
+
+/**
+ * Decision 19: a form's buttons are at the right on desktop, the primary one last, and
+ * stacked at full width on phone, the primary one on top; in dialogs and on the page.
+ */
+test('puts the buttons in the same place everywhere', async ({ page, request }) => {
+  await recordGroceries(request)
+  await page.goto('/')
+  const field = await box(section(page).getByRole('radiogroup', { name: 'Recording' }))
+  const record = await box(section(page).getByRole('button', { name: 'Record', exact: true }))
+  expect(record.right).toBeCloseTo(field.right, 0)
+
+  await pencil(page, groceriesName('54.20')).click()
+  const note = await box(correction(page).getByRole('textbox', { name: 'Note' }))
+  const primary = await box(save(correction(page)))
+  const cancel = await box(correction(page).getByRole('button', { name: 'Cancel', exact: true }))
+  expect(primary.right).toBeCloseTo(note.right, 0)
+  if (onPhone(page)) {
+    expect(primary.x).toBeCloseTo(note.x, 0)
+    expect(cancel.width).toBeCloseTo(primary.width, 0)
+    expect(cancel.y).toBeGreaterThanOrEqual(primary.bottom)
+  } else {
+    expect(cancel.y).toBeCloseTo(primary.y, 0)
+    expect(cancel.right).toBeLessThan(primary.x)
+  }
+})
+
+/** Decision 19: the pencil of a starting point is in one column with the rows' last icon. */
+test('lines up the icons of accounts and flows', async ({ page, request }) => {
+  await recordGroceries(request)
+  await page.goto('/')
+
+  const start = await box(startPencil(page, joint))
+  const last = await box(trash(page, groceriesName('54.20')))
+  expect(start.right).toBeCloseTo(last.right, 0)
+})
+
+/** Decision 19: words longer than a line get it to themselves, with the button below. */
+test('puts the button below a long conflict', async ({ page, request }) => {
+  const transaction = await recordGroceries(request)
+  await page.goto('/')
+  await pencil(page, groceriesName('54.20')).click()
+  await correctElsewhere(request, transaction, '45.20')
+  const dialog = correction(page)
+  await amount(dialog).fill('44.20')
+  await save(dialog).click()
+
+  const said = await box(dialog.getByText(/^Alex corrected this at/))
+  const use = await box(dialog.getByRole('button', { name: 'Use current version', exact: true }))
+  expect(use.y).toBeGreaterThanOrEqual(said.bottom)
+  expect(await overflow(page)).toBeLessThanOrEqual(0)
+})
+
+/** Decision 20: help texts of one line and of two leave what is below where it is. */
+test('moves nothing when a help text wraps', async ({ page, request }) => {
+  await recordGroceries(request)
+  await page.goto('/')
+  await pencil(page, groceriesName('54.20')).click()
+  const dialog = correction(page)
+  const field = dialog.getByRole('combobox', { name: 'Account' })
+  const before = await box(field)
+
+  await dialog.getByRole('radio', { name: 'Money in' }).check()
+  await expect(dialog.getByText('Arriving from a counterparty.')).toBeVisible()
+  expect((await box(field)).y).toBeCloseTo(before.y, 0)
 })

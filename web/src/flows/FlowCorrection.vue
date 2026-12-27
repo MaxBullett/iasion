@@ -8,11 +8,12 @@
 // (decision 10).
 import { computed, nextTick, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
-import type { ApiClient, Transaction } from '../api/client'
+import type { ApiClient, FactVersion, Transaction } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
-import { conflictText } from '../household/conflict'
+import { changedText, conflictText } from '../household/conflict'
 import { usePartyDirectory } from '../household/directory'
+import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiDialog from '../ui/UiDialog.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
@@ -53,7 +54,8 @@ const fillings = ref(0)
 const message = ref<{ field: FlowField | null; text: string } | null>(null)
 /** The version recorded meanwhile, until the form uses it. */
 const newer = ref<Transaction | null>(null)
-const gone = ref(false)
+/** Who voided it meanwhile, and when; then only that is said. */
+const gone = ref<FactVersion | null>(null)
 const busy = ref(false)
 const detour = ref<{
   title: string
@@ -85,6 +87,15 @@ const conflict = computed(() =>
     : null,
 )
 
+const goneText = computed(() =>
+  gone.value
+    ? changedText(gone.value, 'voided this transaction', directory.members.value ?? [], {
+        timeZone: props.timeZone,
+        today: props.today,
+      })
+    : null,
+)
+
 function fill(transaction: Transaction) {
   const shown = enteredFlow(transaction)
   if (!shown) return
@@ -103,7 +114,7 @@ function focusStart() {
 
 /** Opens the dialog for `transaction`; `from` gets focus back. */
 async function show(transaction: Transaction, from: HTMLElement) {
-  gone.value = false
+  gone.value = null
   detour.value = null
   fill(transaction)
   await dialog.value?.show(from)
@@ -143,7 +154,7 @@ async function submit() {
       emit('current', result.current)
       break
     case 'void':
-      gone.value = true
+      gone.value = result.voided
       break
     case 'invalid':
       message.value = { field: result.field, text: result.message }
@@ -191,12 +202,12 @@ defineExpose({ show })
     @close="closed"
   >
     <template #default="{ titleId }">
-      <template v-if="gone">
-        <UiErrorBox>This transaction was voided meanwhile.</UiErrorBox>
-        <div class="actions">
+      <div v-if="gone" class="form">
+        <UiErrorBox>{{ goneText }}</UiErrorBox>
+        <UiActions>
           <UiButton size="lg" @click="dialog?.close()">Close</UiButton>
-        </div>
-      </template>
+        </UiActions>
+      </div>
       <form
         v-else-if="entry"
         class="form"
@@ -227,7 +238,8 @@ defineExpose({ show })
           </template>
         </UiErrorBox>
         <UiErrorBox v-else-if="message && message.field === null">{{ message.text }}</UiErrorBox>
-        <div class="actions">
+        <UiActions>
+          <UiButton size="lg" @click="dialog?.close()">Cancel</UiButton>
           <UiButton
             variant="primary"
             size="lg"
@@ -237,8 +249,7 @@ defineExpose({ show })
           >
             Save correction
           </UiButton>
-          <UiButton size="lg" @click="dialog?.close()">Cancel</UiButton>
-        </div>
+        </UiActions>
       </form>
     </template>
     <template #detour="{ titleId }">
@@ -265,11 +276,5 @@ defineExpose({ show })
   /* Each control keeps a line for its message; that line does the rest (ADR-0062,
      ADR-0063). */
   gap: var(--space-3);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 </style>

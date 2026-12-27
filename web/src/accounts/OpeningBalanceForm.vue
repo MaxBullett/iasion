@@ -6,6 +6,7 @@
 // is about, a failure of the whole request above the buttons.
 import { reactive, ref, watch } from 'vue'
 import type { ApiClient } from '../api/client'
+import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import {
@@ -85,10 +86,10 @@ watch(entry, () => {
       :message="message && message.field ? { field: message.field, text: message.text } : null"
     />
     <UiErrorBox v-if="message && message.field === null">{{ message.text }}</UiErrorBox>
-    <div class="actions">
-      <UiButton variant="primary" size="lg" type="submit" :disabled="busy">Record</UiButton>
+    <UiActions>
       <UiButton size="lg" @click="emit('cancel')">Cancel</UiButton>
-    </div>
+      <UiButton variant="primary" size="lg" type="submit" :disabled="busy">Record</UiButton>
+    </UiActions>
   </form>
 </template>
 
@@ -99,11 +100,5 @@ watch(entry, () => {
   /* Each control keeps a line for its message; that line does the rest (ADR-0062,
      ADR-0063). */
   gap: var(--space-3);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 </style>

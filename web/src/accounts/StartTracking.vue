@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // "Start tracking" (S-004, ADR-0069): from a day, the first day tracked, with the
-// balance at its start, EUR 0.00 for a new account; or, while registering, later. No
-// answer is chosen in advance: there is no reason to guess. In a dialog there is one
-// way to start, so no question: the fields show with what starting means above them,
-// and closing the dialog is later. The first day is a date field (ADR-0057) starting on
-// today (docs/design/patterns.md, Entering data), up to today: tracking starts today at
-// the latest (ADR-0069, decision 4). Whole cents and "not after today" are the
-// backend's rules (ADR-0019, ADR-0030), shown at the field.
+// balance at its start, EUR 0.00 for a new account; or later. The question is asked only
+// where both answers are open: while registering, with none chosen in advance, as there is
+// no reason to guess, and when correcting a starting point nothing depends on yet
+// (ADR-0075, decision 4). Otherwise the fields show with what starting means above them.
+// The first day is a date field (ADR-0057) starting on today (docs/design/patterns.md,
+// Entering data), up to today: tracking starts today at the latest (ADR-0069, decision
+// 4). Whole cents and "not after today" are the backend's rules (ADR-0019, ADR-0030),
+// shown at the field.
 import { computed } from 'vue'
 import UiDateField from '../ui/UiDateField.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
@@ -17,7 +18,7 @@ const props = defineProps<{
   id: string
   /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
   today: string
-  /** Asks "Start tracking", offering "Later": while registering. A dialog asks no question. */
+  /** Asks "Start tracking", offering "Later". */
   later?: boolean
   message?: { field: 'startTracking' | StartingPointField; text: string } | null
 }>()
@@ -37,7 +38,7 @@ const options = [
   { value: 'later' as const, label: 'Later' },
 ]
 
-/** The fields show once "From a day" is chosen, and always in a dialog. */
+/** The fields show once "From a day" is chosen, and always when there is no question. */
 const fromDay = computed(() => !props.later || answer.value === 'from-day')
 
 function fieldMessage(field: 'startTracking' | StartingPointField): FieldMessage | null {
@@ -52,7 +53,7 @@ function fieldMessage(field: 'startTracking' | StartingPointField): FieldMessage
     v-model="answer"
     label="Start tracking"
     :options="options"
-    :hint="answer ? hints[answer] : null"
+    :hint="(option) => hints[option]"
     :message="fieldMessage('startTracking')"
   />
   <p v-else class="lead">{{ hints['from-day'] }}</p>

@@ -3,8 +3,8 @@
 // A flow corrected meanwhile shows its current values and has to be voided again
 // (decision 9).
 import { computed, ref } from 'vue'
-import type { ApiClient, Transaction } from '../api/client'
-import { conflictText } from '../household/conflict'
+import type { ApiClient, FactVersion, Transaction } from '../api/client'
+import { changedText, conflictText } from '../household/conflict'
 import { usePartyDirectory } from '../household/directory'
 import UiVoidDialog from '../ui/UiVoidDialog.vue'
 import { flowText, voidFlow } from './flows'
@@ -23,16 +23,25 @@ const directory = usePartyDirectory()
 const dialog = ref<InstanceType<typeof UiVoidDialog> | null>(null)
 const shown = ref<Transaction | null>(null)
 const failure = ref<string | null>(null)
-const gone = ref(false)
+/** Who voided it meanwhile, and when. */
+const gone = ref<FactVersion | null>(null)
 const busy = ref(false)
 
 const fact = computed(() => (shown.value ? flowText(shown.value) : ''))
+const goneText = computed(() =>
+  gone.value
+    ? changedText(gone.value, 'voided this transaction', directory.members.value ?? [], {
+        timeZone: props.timeZone,
+        today: props.today,
+      })
+    : null,
+)
 
 /** Opens the dialog for `transaction`; `from` gets focus back. */
 function show(transaction: Transaction, from: HTMLElement) {
   shown.value = transaction
   failure.value = null
-  gone.value = false
+  gone.value = null
   void dialog.value?.show(from)
 }
 
@@ -57,7 +66,7 @@ async function confirm() {
       emit('current', result.current)
       break
     case 'void':
-      gone.value = true
+      gone.value = result.voided
       break
     case 'refused':
       failure.value = result.title
@@ -84,7 +93,7 @@ defineExpose({ show })
     consequence="It will no longer count in any figure. This cannot be reversed: to get it back, record it again."
     act="Void transaction"
     :failure="failure"
-    :gone="gone ? 'This transaction was voided meanwhile.' : null"
+    :gone="goneText"
     :busy="busy"
     @confirm="confirm"
     @close="closed"

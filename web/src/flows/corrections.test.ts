@@ -93,6 +93,13 @@ function nextVersion(transaction: Transaction): Transaction {
   return { ...transaction, version: { ...transaction.version, number: 2 } }
 }
 
+/** Sam voided the fact in another tab (ADR-0075, decision 10). */
+const voided = {
+  number: 2,
+  recorded_at: '2026-11-29T05:32:00Z',
+  recorded_by: '019acb3e-0000-7000-8000-000000000002',
+}
+
 describe('flowText', () => {
   /** One wording for the status line and the dialogs. */
   it('names money in, money out and a move with a fee', () => {
@@ -329,9 +336,13 @@ describe('correctFlow', () => {
         type: '/problems/already-void',
         title: 'The transaction is void',
         status: 409,
+        voided,
       }),
     )
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({ kind: 'void' })
+    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+      kind: 'void',
+      voided,
+    })
   })
 
   /** Decision 16: the refusals of recording, at the same fields with the same words. */
@@ -403,9 +414,10 @@ describe('voidFlow', () => {
         type: '/problems/already-void',
         title: 'The transaction is void',
         status: 409,
+        voided,
       }),
     )
-    expect(await voidFlow(client, groceries)).toEqual({ kind: 'void' })
+    expect(await voidFlow(client, groceries)).toEqual({ kind: 'void', voided })
 
     server.use(changeUnreachableHandler(baseUrl, 'transactions', 'void'))
     expect(await voidFlow(client, groceries)).toEqual({ kind: 'unreachable' })

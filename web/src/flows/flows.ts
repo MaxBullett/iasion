@@ -7,7 +7,7 @@
 // browser, not a fact, so it is kept in the browser's storage, never in the database
 // (ADR-0028).
 import { amountText, dateText, type AccountRow } from '../accounts/accounts'
-import type { ApiClient, NewTransaction, Problem, Transaction } from '../api/client'
+import type { ApiClient, FactVersion, NewTransaction, Problem, Transaction } from '../api/client'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
 import type { RecentEntry } from '../ui/recentEntries'
@@ -575,7 +575,10 @@ export function flowChanged(
 }
 
 /** What a correction or a void meets when the fact changed meanwhile (ADR-0031). */
-export type ChangedMeanwhile = { kind: 'not-current'; current: Transaction } | { kind: 'void' }
+export type ChangedMeanwhile =
+  | { kind: 'not-current'; current: Transaction }
+  /** Who voided it, and when (ADR-0075, decision 10). */
+  | { kind: 'void'; voided: FactVersion }
 
 function changedMeanwhile(error: Problem | undefined): ChangedMeanwhile | null {
   switch (error?.type) {
@@ -584,7 +587,7 @@ function changedMeanwhile(error: Problem | undefined): ChangedMeanwhile | null {
         ? { kind: 'not-current', current: error.current }
         : null
     case '/problems/already-void':
-      return { kind: 'void' }
+      return error.voided ? { kind: 'void', voided: error.voided } : null
   }
   return null
 }

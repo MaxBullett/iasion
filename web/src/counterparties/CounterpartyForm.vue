@@ -8,6 +8,7 @@
 // Cancel is always there and closes it.
 import { computed, ref } from 'vue'
 import type { ApiClient, CounterpartyKindName } from '../api/client'
+import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
 import UiField, { type FieldMessage } from '../ui/UiField.vue'
@@ -139,15 +140,12 @@ function cancel() {
       v-model="chosenKind"
       label="Kind"
       :options="kindOptions"
-      :hint="kindHint(chosenKind)"
+      :hint="kindHint"
       :message="kindMessage"
       @update:model-value="changed"
     />
     <UiErrorBox v-if="message?.kind === 'failed'">{{ message.text }}</UiErrorBox>
-    <div class="actions">
-      <UiButton variant="primary" size="lg" type="submit" :disabled="busy">
-        {{ message?.kind === 'same-name' ? 'Register anyway' : 'Register' }}
-      </UiButton>
+    <UiActions>
       <UiButton
         v-if="cancellable || message?.kind === 'same-name'"
         size="lg"
@@ -156,7 +154,10 @@ function cancel() {
       >
         {{ cancelLabel ?? 'Cancel' }}
       </UiButton>
-    </div>
+      <UiButton variant="primary" size="lg" type="submit" :disabled="busy">
+        {{ message?.kind === 'same-name' ? 'Register anyway' : 'Register' }}
+      </UiButton>
+    </UiActions>
   </form>
 </template>
 
@@ -172,11 +173,5 @@ function cancel() {
 /* A heading passed in sits a little apart from the first control. */
 .form > :slotted(h3) {
   margin-block-end: var(--space-2);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 </style>

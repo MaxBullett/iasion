@@ -58,7 +58,7 @@ export type RegisterAccountForm = {
 /** The fields of a starting point that a refusal can point at. */
 export type StartingPointField = 'firstDay' | 'balance'
 
-/** The answers to "Start tracking" (S-004, ADR-0069); "Later" only while registering. */
+/** The answers to "Start tracking" (S-004, ADR-0069). */
 export type StartTrackingAnswer = 'from-day' | 'later'
 
 /** "Start tracking" as entered: the answer, the first day and the balance at its start. */
@@ -403,7 +403,9 @@ export function startingPointChanged(
 /** What a correction or a void meets when the starting point changed meanwhile. */
 export type StartingPointConflict =
   /** The account as it is now, and who recorded that version, when (ADR-0031). */
-  { kind: 'not-current'; account: AccountRow; version: FactVersion } | { kind: 'void' }
+  | { kind: 'not-current'; account: AccountRow; version: FactVersion }
+  /** Who took it back, and when (ADR-0075, decision 10). */
+  | { kind: 'void'; voided: FactVersion }
 
 function startingPointConflict(error: Problem | undefined): StartingPointConflict | null {
   switch (error?.type) {
@@ -416,7 +418,7 @@ function startingPointConflict(error: Problem | undefined): StartingPointConflic
           }
         : null
     case '/problems/already-void':
-      return { kind: 'void' }
+      return error.voided ? { kind: 'void', voided: error.voided } : null
   }
   return null
 }
@@ -487,11 +489,16 @@ export async function correctOpeningBalance(
 
 export type VoidOpeningBalanceResult =
   | { kind: 'voided'; account: AccountRow }
+  /** A flow recorded meanwhile needs it. */
+  | { kind: 'invalid'; field: 'startTracking'; message: string }
   | StartingPointConflict
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
 
-/** Voids the starting point `replaced`, in the version shown. */
+/**
+ * Voids the starting point `replaced`, in the version shown: what "Later" does when
+ * correcting it (ADR-0075, decision 4).
+ */
 export async function voidOpeningBalance(
   client: ApiClient,
   replaced: AccountOpeningBalance,
@@ -503,10 +510,11 @@ export async function voidOpeningBalance(
     })
     if (data) return { kind: 'voided', account: row(data) }
     if (error?.type === '/problems/opening-balance-in-use') {
-      return refused(
-        response.status,
-        'This account has flows now, so its starting point cannot be voided.',
-      )
+      return {
+        kind: 'invalid',
+        field: 'startTracking',
+        message: 'This account has flows now, so it needs its starting point.',
+      }
     }
     return startingPointConflict(error) ?? refused(response.status, error?.title)
   } catch {

@@ -1,7 +1,7 @@
 // What a dialog says when the fact changed meanwhile (S-008, ADR-0031; ADR-0075,
 // decision 9).
 import { describe, expect, it } from 'vitest'
-import { conflictText } from './conflict'
+import { changedText, conflictText } from './conflict'
 
 const alex = '019acb3e-0000-7000-8000-000000000001'
 const sam = '019acb3e-0000-7000-8000-000000000002'
@@ -16,6 +16,19 @@ const version = (recorded_at: string, recorded_by = sam) => ({
   number: 2,
   recorded_at,
   recorded_by,
+})
+
+describe('changedText', () => {
+  /** Decision 10: who voided it, and when. */
+  it('says who did what, when', () => {
+    const said = (recorded_at: string) =>
+      changedText(version(recorded_at), 'voided this transaction', members, tokyo)
+
+    expect(said('2026-11-29T05:32:10Z')).toBe('Sam voided this transaction at 14:32.')
+    expect(said('2026-11-27T05:05:00Z')).toBe(
+      'Sam voided this transaction on Fri 27 Nov 2026 at 14:05.',
+    )
+  })
 })
 
 describe('conflictText', () => {

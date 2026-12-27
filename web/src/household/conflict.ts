@@ -3,15 +3,19 @@
 import type { FactVersion } from '../api/client'
 import { dateLabel } from '../ui/readDate'
 
+type Members = readonly { id: string; name: string }[]
+type Household = { timeZone: string; today: string }
+
 /**
- * "Sam corrected this at 14:32. It is now EUR 45.20 to Corner Grocer …": the time in the
- * household's time zone, with the date unless it is `today`.
+ * Who recorded `version`, when: "Sam voided this transaction at 14:32.", with `act` being
+ * "voided this transaction". The time is in the household's time zone, with the date
+ * unless it is `today`.
  */
-export function conflictText(
+export function changedText(
   version: FactVersion,
-  members: readonly { id: string; name: string }[],
-  household: { timeZone: string; today: string },
-  current: string,
+  act: string,
+  members: Members,
+  household: Household,
 ): string {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: household.timeZone,
@@ -27,5 +31,15 @@ export function conflictText(
   const day = `${part('year')}-${part('month')}-${part('day')}`
   const on = day === household.today ? '' : `on ${dateLabel(day)} `
   const who = members.find(({ id }) => id === version.recorded_by)?.name ?? 'Someone'
-  return `${who} corrected this ${on}at ${part('hour')}:${part('minute')}. It is now ${current}.`
+  return `${who} ${act} ${on}at ${part('hour')}:${part('minute')}.`
+}
+
+/** "Sam corrected this at 14:32. It is now EUR 45.20 to Corner Grocer …". */
+export function conflictText(
+  version: FactVersion,
+  members: Members,
+  household: Household,
+  current: string,
+): string {
+  return `${changedText(version, 'corrected this', members, household)} It is now ${current}.`
 }

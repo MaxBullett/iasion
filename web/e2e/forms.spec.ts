@@ -140,7 +140,8 @@ async function spaceBelow(control: Locator, next: Locator): Promise<number> {
 
 /**
  * ADR-0062, decision 2: a control that says nothing keeps the line too, as the date
- * field keeps its line for its reading.
+ * field keeps its line for its reading. A form's buttons are another space-3 below it
+ * (ADR-0075, decision 19).
  */
 test('keeps the line under a control that says nothing', async ({ page }) => {
   await open(page)
@@ -156,7 +157,7 @@ test('keeps the line under a control that says nothing', async ({ page }) => {
     form.getByRole('button', { name: 'Record', exact: true }),
   )
 
-  expect(underNote).toBe(underDate)
+  expect(underNote).toBe(underDate + 12)
 })
 
 /** ADR-0063: a message sits nearer its own control than the next control's label. */

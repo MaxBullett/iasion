@@ -113,7 +113,7 @@ watch([feeEntered, () => entry.value.account], ([entered]) => {
     v-model="kind"
     label="Recording"
     :options="kindOptions"
-    :hint="kindHint(kind)"
+    :hint="kindHint"
     :message="fieldMessage('kind')"
   />
   <template v-if="kind">

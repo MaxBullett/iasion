@@ -47,6 +47,13 @@ const corrected: Account = {
   },
 }
 
+/** Sam voided the fact in another tab (ADR-0075, decision 10). */
+const voided = {
+  number: 2,
+  recorded_at: '2026-11-29T05:32:00Z',
+  recorded_by: '019acb3e-0000-7000-8000-000000000002',
+}
+
 describe('AccountRow.openingBalance', () => {
   /** ADR-0075, decisions 4 and 15: what the row's buttons need. */
   it('has its ID, its version and whether it can be voided', async () => {
@@ -190,9 +197,10 @@ describe('correctOpeningBalance', () => {
         type: '/problems/already-void',
         title: 'The opening balance is void',
         status: 409,
+        voided,
       }),
     )
-    expect(await correctOpeningBalance(client, shown, form)).toEqual({ kind: 'void' })
+    expect(await correctOpeningBalance(client, shown, form)).toEqual({ kind: 'void', voided })
   })
 })
 
@@ -228,9 +236,9 @@ describe('voidOpeningBalance', () => {
     )
 
     expect(await voidOpeningBalance(client, shown)).toEqual({
-      kind: 'refused',
-      status: 409,
-      title: 'This account has flows now, so its starting point cannot be voided.',
+      kind: 'invalid',
+      field: 'startTracking',
+      message: 'This account has flows now, so it needs its starting point.',
     })
   })
 })

@@ -5,6 +5,7 @@
 // it did not go through, such as the fact having changed meanwhile: `fact` is then the
 // current one and the button asks again. Once `gone`, void already, only "Close" is left.
 import { ref } from 'vue'
+import UiActions from './UiActions.vue'
 import UiButton from './UiButton.vue'
 import UiDialog from './UiDialog.vue'
 import UiErrorBox from './UiErrorBox.vue'
@@ -36,37 +37,37 @@ defineExpose({
 
 <template>
   <UiDialog :id="id" ref="dialog" :title="title" @close="$emit('close')">
-    <template v-if="gone">
+    <div v-if="gone" class="body">
       <UiErrorBox>{{ gone }}</UiErrorBox>
-      <div class="actions">
+      <UiActions>
         <UiButton size="lg" @click="dialog?.close()">Close</UiButton>
-      </div>
-    </template>
-    <template v-else>
+      </UiActions>
+    </div>
+    <div v-else class="body">
       <p class="fact">{{ fact }}</p>
       <p>{{ consequence }}</p>
       <UiErrorBox v-if="failure">{{ failure }}</UiErrorBox>
-      <div class="actions">
-        <UiButton variant="primary" size="lg" :busy="busy" @click="$emit('confirm')">
-          {{ act }}
-        </UiButton>
+      <UiActions>
         <!-- Where focus goes as the dialog opens, not as the page loads. -->
         <!-- eslint-disable-next-line vuejs-accessibility/no-autofocus -->
         <UiButton size="lg" autofocus @click="dialog?.close()">Keep it</UiButton>
-      </div>
-    </template>
+        <UiButton variant="primary" size="lg" :busy="busy" @click="$emit('confirm')">
+          {{ act }}
+        </UiButton>
+      </UiActions>
+    </div>
   </UiDialog>
 </template>
 
 <style scoped>
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .fact {
   font-weight: var(--body-strong-weight);
   overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 </style>

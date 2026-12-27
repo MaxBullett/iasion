@@ -5,7 +5,8 @@
 // option, invisible, so a click anywhere on the option is a click on it. Like a field,
 // its label sits above and at most one message below (docs/design/patterns.md,
 // Validation), after the help text, if the chosen option needs one (docs/design/
-// components.md, Field). Joined segments of one width in a row; stacked when its
+// components.md, Field). The room for the help text is that of the longest one at this
+// width, so choosing moves nothing (ADR-0075, decision 20). Joined segments of one width in a row; stacked when its
 // container is narrow.
 import { computed } from 'vue'
 import type { FieldMessage } from './UiField.vue'
@@ -16,17 +17,26 @@ const props = defineProps<{
   label: string
   options: readonly { value: T; label: string }[]
   message?: FieldMessage | null
-  /** Help text: what the chosen option means, where its label leaves a real question. */
-  hint?: string | null
+  /** Help text: what an option means, said once it is chosen. */
+  hint?: (value: T) => string | null
 }>()
 
 const value = defineModel<T | null>({ required: true })
 const labelId = computed(() => `${props.id}-label`)
 const messageId = computed(() => `${props.id}-message`)
 const hintId = computed(() => `${props.id}-hint`)
+const hints = computed(() =>
+  props.options.flatMap(({ value: option }) => {
+    const text = props.hint?.(option)
+    return text ? [{ option, text }] : []
+  }),
+)
+const chosenHint = computed(
+  () => hints.value.find(({ option }) => option === value.value)?.text ?? null,
+)
 const describedBy = computed(
   () =>
-    [props.hint ? hintId.value : null, props.message ? messageId.value : null]
+    [chosenHint.value ? hintId.value : null, props.message ? messageId.value : null]
       .filter((id) => id !== null)
       .join(' ') || undefined,
 )
@@ -60,8 +70,9 @@ const describedBy = computed(
       </label>
     </div>
     <div class="slot">
-      <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
-      <p v-if="message" :id="messageId" class="message" role="alert">
+      <span v-for="{ option, text } in hints" :key="option" class="room" :data-text="text" />
+      <p v-if="chosenHint" :id="hintId" class="hint">{{ chosenHint }}</p>
+      <p v-if="message" :id="messageId" class="message" :class="{ below: chosenHint }" role="alert">
         <UiValidationIcon :level="message.level" />
         <span>{{ message.text }}</span>
       </p>
@@ -71,11 +82,12 @@ const describedBy = computed(
 
 <style scoped>
 /* The line kept for the help text and the message, said or not, space-1 under the
-   options; the two space-1 apart within it (ADR-0062, ADR-0063). */
+   options; the two space-1 apart within it (ADR-0062, ADR-0063). All help texts share one
+   cell, which is as tall as the longest; a message takes it while none is said. */
 .slot {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  display: grid;
+  align-content: start;
+  row-gap: var(--space-1);
   min-block-size: var(--message-line);
   margin-block-start: var(--space-1);
 }
@@ -194,6 +206,26 @@ const describedBy = computed(
   outline: none;
 }
 
+.room,
+.hint,
+.message {
+  grid-area: 1 / 1;
+}
+
+.message.below {
+  grid-row: 2;
+}
+
+/* Takes a help text's room without saying it to anyone: the words are not in the page. */
+.room {
+  visibility: hidden;
+}
+
+.room::before {
+  content: attr(data-text);
+}
+
+.room,
 .hint {
   color: var(--ink-2);
   font-size: var(--label-size);

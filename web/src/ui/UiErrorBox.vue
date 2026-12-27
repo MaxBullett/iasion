@@ -1,14 +1,17 @@
 <script setup lang="ts">
 // An error box (docs/design/components.md, States): what failed, in plain words, where
 // the content or the form's answer would be, with "Try again" in `action` when loading
-// failed. Not for a field's own validation; that is the field's message.
+// failed. The action sits beside words that fit on its line and goes below longer ones; on
+// phone it is below them at full width (ADR-0075, decision 19). Not for a field's own validation; that is the field's message.
 import UiValidationIcon from './UiValidationIcon.vue'
 </script>
 
 <template>
   <p class="error-box" role="alert">
-    <UiValidationIcon level="error" />
-    <span class="text"><slot /></span>
+    <span class="said">
+      <UiValidationIcon level="error" />
+      <span class="text"><slot /></span>
+    </span>
     <span v-if="$slots.action" class="action"><slot name="action" /></span>
   </p>
 </template>
@@ -16,8 +19,9 @@ import UiValidationIcon from './UiValidationIcon.vue'
 <style scoped>
 .error-box {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
   max-inline-size: var(--measure);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
@@ -26,9 +30,13 @@ import UiValidationIcon from './UiValidationIcon.vue'
   font-weight: var(--label-weight);
 }
 
-/* With "Try again", the icon and the words centre on the button. */
-.error-box:has(.action) {
-  align-items: center;
+/* As wide as the words, so that the button wraps when they need more than its line. */
+.said {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-inline-size: 0;
 }
 
 .text {
@@ -36,6 +44,14 @@ import UiValidationIcon from './UiValidationIcon.vue'
 }
 
 .action {
+  display: grid;
   flex: none;
+  margin-inline-start: auto;
+}
+
+@media (width < 35rem) {
+  .action {
+    flex: 1 0 100%;
+  }
 }
 </style>
