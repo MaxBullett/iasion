@@ -182,7 +182,7 @@ Status: open, parked until R2
 
 For the investment release.
 
-Household in and out are the flows on non-household accounts (ADR-0013), attributed
+Household in and out are the flows from and to counterparties (ADR-0013), attributed
 per unit (ADR-0018). An exchange with an outside party, e.g. buying a security from a
 broker, then shows as out in one unit (the money paid) and in in another (the security
 received), although the household is no richer or poorer. Open:
@@ -264,8 +264,8 @@ In R1 every flow is in EUR and an account records no currency (ADR-0055). One mo
 for later: each household account names one currency, and an institution that holds
 several has one account per currency, as banks show them. Statements, checkpoints and
 opening balances are then single-currency, and a flow in the wrong currency is
-rejected. An exchange is a transaction with flows in both currencies, netting per unit
-through the party that exchanged (ADR-0013); the rate paid follows from the amounts.
+rejected. An exchange is a transaction of two flows, one in each currency, to and from the
+party that exchanged (ADR-0013); the rate paid follows from the amounts.
 Open:
 
 - Implicit accounts receive several currencies (a merchant abroad, the party that

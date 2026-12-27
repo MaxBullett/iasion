@@ -229,11 +229,11 @@ Acceptance criteria:
 - Given I register an account and choose to start tracking it later, then it is
   registered without an opening balance.
 - Given an opening balance of EUR 2,450.00, then it is stored as a checkpoint and a
-  transaction with two flows, EUR +2,450.00 on the account and EUR -2,450.00 on the
-  opening party's implicit account, and the derived position equals the sum of flows.
-- Given an opening balance, then neither of its flows counts as in or out: the
-  opposite flow is on a system party's account (ADR-0011). How in and out shows it is
-  S-013's.
+  transaction with one flow of EUR 2,450.00 from the opening party to the account, and the
+  derived position follows from flows alone. A negative balance is a flow from the account
+  to the opening party.
+- Given an opening balance, then its flow counts as neither in nor out: one side is a
+  system party's account (ADR-0011). How in and out shows it is S-013's.
 - Given a household is created, then exactly one opening party exists for it, with one
   implicit account.
 
@@ -247,13 +247,17 @@ Acceptance criteria:
 
 - Given an account with an opening balance at 2026-09-30 and employer party "ACME GmbH",
   when I record income of EUR 3,800.00 from ACME GmbH into the account at 2026-10-28,
-  then one transaction is stored with two flows, EUR +3,800.00 on the account and
-  EUR -3,800.00 on ACME GmbH's implicit account, and the derived position at
-  2026-10-28 has increased by EUR 3,800.00.
-- Given any recorded transaction, then its flows net to zero per unit and the flow on
-  the counterparty's account is visible.
-- Given flows that do not net to zero per unit, when the transaction is recorded, then
-  it is rejected with a typed error (ADR-0013).
+  then one transaction is stored with one flow of EUR 3,800.00 from ACME GmbH to the
+  account, and the derived position at 2026-10-28 has increased by EUR 3,800.00.
+- Given any recorded transactions, then what one account gains another loses: the
+  positions of all accounts, implicit ones included, sum to zero per unit (ADR-0013).
+- Given a flow between two counterparties, when I record it, then it is rejected with a
+  typed error: every flow has a household account on at least one side (ADR-0013).
+- Given a salary of EUR 4,000.00 from ACME GmbH of which EUR 1,000.00 is withheld for
+  "Tax office", when I record EUR 4,000.00 from ACME GmbH to the account and
+  EUR 1,000.00 from the account to Tax office in one transaction, then the position
+  increases by EUR 3,000.00, the first flow counts as in and the second as out
+  (ADR-0013).
 - Given any recorded transaction, then it carries a valid time (the date entered) and a
   recorded time (when it was saved).
 - Given a transaction I record, when I add a note such as "October salary, includes
@@ -279,13 +283,13 @@ Acceptance criteria:
 Acceptance criteria:
 
 - Given an account and party "Corner Grocer", when I record spending of EUR 54.20 at
-  Corner Grocer at 2026-10-14, then one transaction is stored with two flows,
-  EUR -54.20 on the account and EUR +54.20 on Corner Grocer's implicit account, and
-  the derived position decreases by EUR 54.20 from that date.
+  Corner Grocer at 2026-10-14, then one transaction is stored with one flow of
+  EUR 54.20 from the account to Corner Grocer, and the derived position decreases by
+  EUR 54.20 from that date.
 - Given an account and aggregate party "Grocery merchants", when I record an aggregate
   flow of EUR 640.00 for 2026-10-01 to 2026-10-31, then it is stored as one
-  transaction with that valid-time interval and two flows, EUR -640.00 on the account
-  and EUR +640.00 on the implicit account of Grocery merchants.
+  transaction with that valid-time interval and one flow from the account to Grocery
+  merchants.
 - Given that aggregate flow, when I view the derived position as of 2026-10-15, then
   it excludes the EUR 640.00 and is marked approximate.
 - Given that aggregate flow, when I view the derived position as of 2026-10-01, the
@@ -294,9 +298,8 @@ Acceptance criteria:
   later, then it includes the full EUR 640.00 and is not marked approximate.
 - Given an account and aggregate party "Tips", when I record an aggregate flow of
   money in of EUR 120.00 for 2026-10-01 to 2026-10-31, then it is stored as one
-  transaction with that interval and two flows, EUR +120.00 on the account and
-  EUR -120.00 on the implicit account of Tips. Money in and money out take an
-  interval alike.
+  transaction with that interval and one flow from Tips to the account. Money in and
+  money out take an interval alike.
 - Given an interval whose end is before its start, when I record the flow, then it is
   rejected.
 - Given Alex's cash wallet with a derived position of EUR 20.00, when I record spending
@@ -317,15 +320,14 @@ Acceptance criteria:
 Acceptance criteria:
 
 - Given Alex's current account and Alex's cash wallet, when I record a cash withdrawal of
-  EUR 200.00 at 2026-10-10, then it is one transaction with two flows: EUR -200.00 on
-  the current account and EUR +200.00 on the wallet.
+  EUR 200.00 at 2026-10-10, then it is one transaction with one flow of EUR 200.00 from
+  the current account to the wallet.
 - Given the same withdrawal with a EUR 2.00 fee, when I record it, then it is one
-  transaction with four flows: EUR -200.00 and EUR -2.00 on the current account,
-  EUR +200.00 on the wallet and EUR +2.00 on Example Bank's implicit account
-  (ADR-0072).
+  transaction with two flows: EUR 200.00 from the current account to the wallet, and
+  EUR 2.00 from the current account to Example Bank.
 - Given that withdrawal with a fee, when I view household in and out, then only the
-  EUR 2.00 on Example Bank's account appears, as out; the flows on household accounts
-  do not.
+  EUR 2.00 to Example Bank appears, as out; the flow between household accounts does
+  not.
 - Given a transfer of EUR 1,000.00 from Alex's account to the joint 50/50 account, when
   I view per member, then Alex shows EUR -500.00 and Sam EUR +500.00 under "between
   members", and neither shows it as in or out (ADR-0012).
@@ -337,11 +339,10 @@ Acceptance criteria:
   accounts are approximate as of any date from 2026-10-01 up to, but not including,
   2026-10-31 (ADR-0009, ADR-0014).
 - Given that aggregate transfer, when I add a fee of EUR 6.00 charged by Example Bank,
-  then it is one transaction with that interval and four flows: EUR -400.00 and
-  EUR -6.00 on Alex's current account, EUR +400.00 on the wallet and EUR +6.00 on
-  Example Bank's implicit account (ADR-0072).
+  then it is one transaction with that interval and two flows: EUR 400.00 from Alex's
+  current account to the wallet, and EUR 6.00 from the current account to Example Bank.
 - Given Alex's current account, when I record a transfer from it to itself, then it is
-  rejected with a typed error (ADR-0072).
+  rejected with a typed error (ADR-0013).
 
 ### S-008: Correct or void a flow
 
@@ -356,8 +357,7 @@ Acceptance criteria:
 - Given a recorded flow, when I void it, then it no longer affects any view, and the
   original fact is still stored.
 - Given a cash withdrawal with a fee, when I correct the fee, then a new version of the
-  whole transaction is stored and it still nets to zero; a version that does not net to
-  zero is rejected.
+  whole transaction is stored, with both flows.
 - Given a corrected flow, when figures are queried as known on a time before the
   correction was recorded, then the original amount is used. The time is a UTC
   instant, not a date. In R1 this is a query capability of the backend, covered by
@@ -374,11 +374,10 @@ Acceptance criteria:
   stored. Given the joint account's opening balance is on or after the flow's date, then
   it is rejected with a typed error (ADR-0014, ADR-0017).
 - Given money in recorded by mistake for money out, when I correct it to money out, then
-  each flow keeps its ID and has the opposite sign, and `from` is listed before `to`
-  (ADR-0075).
-- Given a payment with a fee, when I correct the fee's amount, then its flows keep their
-  IDs; when I remove the fee, then its flows are not in the new version; when I add a fee
-  again, then its flows have new IDs (ADR-0016, ADR-0075).
+  the flow keeps its ID and its two sides have changed places (ADR-0016).
+- Given a payment with a fee, when I correct the fee's amount, then its flow keeps its ID;
+  when I remove the fee, then its flow is not in the new version; when I add a fee again,
+  then its flow has a new ID (ADR-0016).
 - Given a recorded flow, when I save a correction that changes nothing, then no new
   version is stored (ADR-0075).
 - Given a void transaction, when I correct or void it, then it is rejected with a typed
@@ -437,19 +436,17 @@ Acceptance criteria:
 Acceptance criteria:
 
 - Given spending of EUR 54.20 at Corner Grocer and the purpose "Groceries", when I
-  assign it, then the assignment is on the flow of EUR +54.20 on Corner Grocer's
-  implicit account and has provenance: assigned by me, confirmed, with confidence
-  certain (ADR-0017).
-- Given a payment of EUR 80.00 from the joint current account with two flows on Corner
-  Grocer's implicit account, EUR +50.00 and EUR +30.00, when I assign "Groceries" to
-  the first and "Household goods" to the second, then each flow has its own purpose.
+  assign it, then the assignment is on that flow and has provenance: assigned by me,
+  confirmed, with confidence certain (ADR-0017).
+- Given a payment of EUR 80.00 from the joint current account to Corner Grocer, recorded
+  as two flows of EUR 50.00 and EUR 30.00, when I assign "Groceries" to the first and
+  "Household goods" to the second, then each flow has its own purpose.
 - Given a cash withdrawal with a EUR 2.00 fee (S-007), when I assign the purpose "Bank
-  fees", then it is on the flow of EUR +2.00 on Example Bank's implicit account.
+  fees", then it is on the flow of EUR 2.00 to Example Bank.
 - Given the aggregate flow of EUR 640.00 (S-006), when I assign "Groceries", then the
-  assignment is on the flow on the implicit account of Grocery merchants.
-- Given a flow on a household account, a flow on a system party's account, or a flow
-  of a transaction that has no flow on a household account, when I assign a purpose
-  to it, then it is rejected with a typed error (ADR-0016).
+  assignment is on that flow.
+- Given a flow between two household accounts, or one from or to a system party, when I
+  assign a purpose to it, then it is rejected with a typed error (ADR-0016).
 - Given a flow that can carry a purpose and has none, when I view in and out, then it
   appears under "Unclassified", never dropped.
 - Given a flow with a purpose, when I change the purpose, then the previous assignment
@@ -460,7 +457,7 @@ Acceptance criteria:
   the purpose and the other appears under "Unclassified".
 - Given a flow with a purpose, when a correction removes the flow or the transaction
   is voided, then the assignment is no longer current and is still stored.
-- Given a flow with a purpose, when a correction moves it to a household account, then
+- Given a flow with a purpose, when a correction makes it a transfer, then
   I am warned before saving, and afterwards the assignment is no longer current and
   is still stored (ADR-0017).
 - Given a flow with a purpose, when I remove the purpose, then the flow appears under
@@ -555,11 +552,9 @@ Acceptance criteria:
 - Given a purpose whose in and out net to exactly zero in the period, then it is
   listed in a group of its own, "Netted to zero", below income and spending, with its
   gross in and out visible on expansion. It never disappears.
-- Given a transaction whose flows are all on household accounts (a transfer), then it
-  adds nothing to the household view.
-- Given a transaction with no flow on a household account, then it appears in no in
-  and out view (ADR-0013).
-- Given flows on a system party's account (e.g. the opening party's, for opening
+- Given a transaction whose flows are all between household accounts, then it adds
+  nothing to the household view.
+- Given flows from or to a system party (e.g. the opening party, for opening
   balances), then they are neither in nor out. They appear on that party's line of
   the reconciliation, "Opening balances" (ADR-0020).
 - Given spending of EUR 54.20 from the joint account with shares 50/50, when I view per
@@ -573,9 +568,12 @@ Acceptance criteria:
   with a EUR 2.00 fee, then out is EUR 1.00 for each member, and between members is
   EUR +100.00 for Alex and EUR -100.00 for Sam (ADR-0018).
 - Given income of EUR 3,800.00 from ACME GmbH from which Example Bank withholds a fee
-  of EUR 5.00, so that EUR 3,795.00 arrive on Alex's current account, then Alex shows
-  in EUR 3,800.00 and out EUR 5.00 (ADR-0018, no household flow of the opposite
-  sign).
+  of EUR 5.00, so that EUR 3,795.00 arrive on Alex's current account, recorded in full
+  (ADR-0013), then Alex shows in EUR 3,800.00 and out EUR 5.00.
+- Given one transaction that pays EUR 50.00 from the joint account and EUR 10.00 from
+  Alex's current account, then out is EUR 35.00 for Alex and EUR 25.00 for Sam, and
+  between members is zero: each flow is split by the shares of its own account
+  (ADR-0018).
 - Given a period that starts on or before the date of an account's opening balance,
   then the view is flagged partial once, with a note naming the account as not
   tracked before that date. Purpose lines are not flagged one by one (ADR-0021).

@@ -26,7 +26,7 @@ Iasion has no closed periods, and recorded time already provides the audit trail
    current view.
 4. **The transaction is the versioned unit.** Flows are never corrected on their own;
    correcting any flow creates a new version of the whole transaction, which must
-   satisfy the netting invariant again.
+   satisfy all its rules again.
 5. **Corrections apply retroactively in valid time.** A corrected October flow changes
    October's figures. "As known on date X" queries use the version that was current at
    recorded time X.
@@ -37,8 +37,8 @@ Iasion has no closed periods, and recorded time already provides the audit trail
 - **Reversal plus new entry:** keeps every effect visible as flows, but duplicates the
   audit trail that recorded time already gives, and clutters period views with
   offsetting entries unless the UI hides them.
-- **Versioning individual flows:** finer-grained, but a single changed flow can break
-  the netting invariant of its transaction.
+- **Versioning individual flows:** finer-grained, but the flows of a transaction happened
+  together and share its valid time, which a version of one flow could contradict.
 
 ## Consequences
 

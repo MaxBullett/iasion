@@ -22,7 +22,7 @@ positions directly, and what happens when history before it is backfilled.
    household. It is outside the boundary and has party kind `system`, a new kind for
    parties that exist for bookkeeping rather than in the world. Its balance per
    account is that account's starting equity.
-3. **Positions are always the sum of flows.** There is no second derivation rule.
+3. **Positions always follow from flows alone.** There is no second derivation rule.
 4. **Views exclude opening flows from in and out.** Flows against the opening party
    affect positions and the balance sheet, but never appear as income or spending.
 5. **One opening balance per account.** Changing it is a correction: a new version of
@@ -41,7 +41,7 @@ positions directly, and what happens when history before it is backfilled.
 ## Consequences
 
 - ADR-0006 holds without exceptions: every position change has a counterparty.
-- One property test covers all positions: derived position = sum of flows.
+- One property test covers all positions: the derived position is what arrived minus what left.
 - Opening balance and (in R2) suspense booking share one mechanism: a checkpoint plus a
   transaction against a `system` party. The suspense party is likely the second
   `system` party (input to OQ-011).
