@@ -38,6 +38,7 @@ After a change:
 
 | Command | What it does |
 |---|---|
+| `./dev seed` | Fills the empty dev database with [seed data](#seed-data); `--wipe` empties it first |
 | `./dev check` | Everything CI's `rust` job checks, without the tests |
 | `./dev test` | Every Rust test |
 | `./dev x web-check` | Everything CI's `web` job runs |
@@ -49,6 +50,19 @@ After a change:
 
 It runs from one checkout at a time. In a second git worktree, `./dev` refuses and names the
 checkout it runs from.
+
+### Seed data
+
+`./dev seed` starts everything and loads the reference household
+([fixtures/README.md](../fixtures/README.md)) with three full months of flows and the month still
+running. You are signed in as Alex.
+
+- It refuses a database that has a household. `./dev seed --wipe` **deletes the dev database** and
+  starts over, also when the dates have grown old: they follow the day it is loaded.
+- It goes through the application layer, as a member's input does, so every rule holds for it.
+- It holds one of each: a fee, a transfer, a refund, an interval, a salary with tax withheld, a
+  correction, a void, and an account that is not tracked.
+- It is in `crates/app/examples/seed/`. A story that adds something to record adds it there.
 
 ### Without `./dev`
 
