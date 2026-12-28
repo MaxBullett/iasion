@@ -110,7 +110,7 @@ fn write_certs(encoding: &EncodingKey, kid: &str) -> Result<(), String> {
 
 /// A setting from the environment, or else from `.env`, so that the command works
 /// without direnv too.
-fn setting(name: &str) -> Result<String, String> {
+pub fn setting(name: &str) -> Result<String, String> {
     if let Ok(value) = std::env::var(name)
         && !value.trim().is_empty()
     {

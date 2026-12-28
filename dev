@@ -17,6 +17,8 @@ Usage: ./dev <command>
   restart [service]   Restart a service, api by default: after changing Rust code, a
                       migration or .env. The API is built first and restarted only if
                       the build succeeds; restart web installs changed dependencies.
+  seed [--wipe]       Fill the empty dev database with the reference household and a few
+                      months of flows; --wipe removes the dev database first.
   status              What runs.
   logs [service]      The logs of every service, or of one, followed.
   psql                psql on the dev database, as the application role.
@@ -71,6 +73,25 @@ db_volume() {
     compose config --format json | sed -n 's/.*"name": *"\([^"]*_db-data\)".*/\1/p' | head -n 1
 }
 
+# Stops everything and removes the dev database.
+wipe() {
+    volume=$(db_volume)
+    [ -n "$volume" ] || fail "cannot tell the dev database's volume from the Compose configuration"
+    compose down
+    docker volume rm --force "$volume" >/dev/null
+}
+
+up() {
+    prepare_host
+    compose build --quiet workspace
+    say "starting; the first build of the API takes a few minutes (./dev logs api)"
+    if ! compose up --detach --remove-orphans --wait --wait-timeout 1800; then
+        compose ps --all
+        fail "not everything started; ./dev logs prepare shows a failed build, ./dev logs <service> the rest"
+    fi
+    say "up: the app on http://localhost:5173, with the built frontend on http://localhost:8080"
+}
+
 # The workspace container, started if it is not running, for the commands run in it.
 in_workspace() {
     prepare_host
@@ -90,34 +111,34 @@ command=${1:-help}
 [ "$#" -gt 0 ] && shift
 
 case "$command" in
-    up | down | restart | status | logs | psql | token | check | test | e2e | x | sh) same_checkout ;;
+    up | down | seed | restart | status | logs | psql | token | check | test | e2e | x | sh) same_checkout ;;
 esac
 
 case "$command" in
     up)
         [ "$#" -eq 0 ] || fail "up takes no arguments"
-        prepare_host
-        compose build --quiet workspace
-        say "starting; the first build of the API takes a few minutes (./dev logs api)"
-        if ! compose up --detach --remove-orphans --wait --wait-timeout 1800; then
-            compose ps --all
-            fail "not everything started; ./dev logs prepare shows a failed build, ./dev logs <service> the rest"
-        fi
-        say "up: the app on http://localhost:5173, with the built frontend on http://localhost:8080"
+        up
         say "the frontend reloads on change; after changing Rust code or a migration, ./dev restart"
         ;;
     down)
         case "${1:-}" in
             '') compose down ;;
             --wipe)
-                volume=$(db_volume)
-                [ -n "$volume" ] || fail "cannot tell the dev database's volume from the Compose configuration"
-                compose down
-                docker volume rm --force "$volume" >/dev/null
+                wipe
                 say "removed the dev database; ./dev up creates a new one"
                 ;;
             *) fail "down takes only --wipe" ;;
         esac
+        ;;
+    seed)
+        case "${1:-}" in
+            '') ;;
+            --wipe) wipe ;;
+            *) fail "seed takes only --wipe" ;;
+        esac
+        # Everything, not only the database: the API migrates it.
+        up
+        in_workspace cargo xtask seed
         ;;
     restart)
         [ "$#" -le 1 ] || fail "restart takes one service"

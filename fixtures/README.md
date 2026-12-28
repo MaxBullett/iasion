@@ -21,6 +21,9 @@ elsewhere.
 | Sam | natural person, member | |
 | ACME GmbH | legal entity | Employer |
 | Corner Grocer | legal entity | Merchant |
+| Noodle Bar | legal entity | Merchant, for eating out |
+| Example Energy | legal entity | Electricity |
+| Example Transit | legal entity | Monthly tickets |
 | Grocery merchants | aggregate | For aggregate flows |
 | Example Bank | institution | Holds the bank accounts and the mortgage |
 | Tax office | public body | |

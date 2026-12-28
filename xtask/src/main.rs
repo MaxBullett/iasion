@@ -55,6 +55,8 @@ commands:
             (ADR-0043)
   dev-token [--email <email>]  print a dev Access token, by default for the setup
                  email; creates the dev key pair on first use (ADR-0038)
+  seed      fill the empty dev database with the reference household
+            (docs/development.md, Seed data)
   install-hooks  use the versioned git hooks in .githooks (ADR-0041)
   hooks-test     run the tests of the git hooks (needs Docker or Betterleaks)";
 
@@ -86,6 +88,10 @@ fn main() -> ExitCode {
         Some("supply-chain") => supply_chain::check(),
         Some("notices") => notices::write(&args[1..]),
         Some("dev-token") => dev_access::dev_token(&args[1..]),
+        Some("seed") => match &args[1..] {
+            [] => seed(),
+            _ => Err("usage: cargo xtask seed".into()),
+        },
         Some("install-hooks") => install_hooks(),
         Some("hooks-test") => run("sh", &[".githooks/test.sh"]),
         _ => Err(USAGE.to_string()),
@@ -156,6 +162,29 @@ fn openapi(check: bool) -> Result<(), String> {
         Err(format!(
             "openapi: {OPENAPI} differs from the code; run `cargo xtask openapi` and commit it"
         ))
+    }
+}
+
+/// The seed is an example of `app`, so that xtask does not compile the application for every
+/// other command.
+fn seed() -> Result<(), String> {
+    let mut command = Command::new(cargo_binary());
+    command.args([
+        "run",
+        "--quiet",
+        "--package",
+        "iasion-app",
+        "--example",
+        "seed",
+    ]);
+    for name in ["IASION_DATABASE_URL", "IASION_SETUP_EMAIL"] {
+        command.env(name, dev_access::setting(name)?);
+    }
+    let status = command.status().map_err(|error| format!("seed: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("seed: failed".into())
     }
 }
 
