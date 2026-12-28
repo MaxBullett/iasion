@@ -1,105 +1,55 @@
-# 0037: Authentication: verify the Cloudflare Access JWT, map its email to a member
+# 0037: Cloudflare Access decides who gets in, Iasion who they are
 
 - Status: accepted
 - Date: 2026-11-18
-- Refines: ADR-0024, ADR-0036
-- Refined by: ADR-0038, ADR-0043, ADR-0050
 
 ## Context
 
-Cloudflare Access decides who reaches the app; the mapping of login identities decides
-who they are (ADR-0024). S-014 rejects a request without a valid Access JWT, even if an
-email header is present. The authentication enabler in `docs/releases/r1.md` had no
-ADR. Sign-ins and denied requests are operational logs only (ADR-0028).
-
-Cloudflare's documentation on validating the Access JWT says: the token arrives in the
-`Cf-Access-Jwt-Assertion` header, and the `CF_Authorization` cookie is not guaranteed
-to be passed; tokens are signed with RS256; the public keys are fetched from the team's
-`/cdn-cgi/access/certs` endpoint and matched by `kid` in `public_certs`; `aud`, `iss`,
-`exp` and `nbf` must be validated, because a valid signature alone does not make a
-token valid for the application; keys rotate every six weeks and the previous keys stay
-valid for seven days.
+The instance is behind Cloudflare Access, which adds a signed token to every request it lets
+through. Cloudflare's documentation says to read it from the header `Cf-Access-Jwt-Assertion`, as the
+cookie may not arrive, and to check its signature, audience, issuer and times. Its keys rotate.
+Something also has to say which member a request is, and who the first one is. How it works is in
+the [Access spec](../../crates/access/SPEC.md).
 
 ## Decision
 
-### Verifying a request
+Code cites these by number, so the numbers stay.
 
-1. **Only the `Cf-Access-Jwt-Assertion` header is read,** never the cookie and never an
-   email header.
-2. **The token is verified with RS256 only,** against a key from the team's certs
-   endpoint whose `kid` matches. `aud` must contain the application's AUD tag, `iss`
-   must be the team domain, and `exp` and `nbf` must hold, with a tolerance of 60
-   seconds. All four claims are required.
-3. **The team domain and the AUD tag come from the environment:**
-   `IASION_ACCESS_TEAM_DOMAIN` and `IASION_ACCESS_AUD`, listed in `.env.example` with
-   placeholders. The real values are deployment details and never enter the
-   repository.
-4. **Library:** `jsonwebtoken`. Its defaults do not fit and are set explicitly: the
-   accepted algorithms (default HS256), `nbf` validation (off by default) and the
-   required claims (default `exp` only).
-
-### Keys
-
-5. **Keys are fetched at startup and kept in memory.** They are fetched again when a
-   token names an unknown `kid` (at most once a minute) and every hour.
-6. **Fail closed.** If no valid key is available, a request is refused with 503 and
-   nothing is served.
-
-### From token to member
-
-7. **The `email` claim is looked up as a login identity** (ADR-0024). A token without
-   an email claim is denied, whatever kind of token it is; R1 has no machine clients.
-8. **Emails are stored trimmed and lowercased and compared that way,** including
-   `IASION_SETUP_EMAIL`.
-9. **A tower layer in `api`** verifies the token, resolves the login identity through
-   Access, and passes the acting member into `app` (ADR-0034, ADR-0035). While no
-   household exists, only first setup is served, and only for the setup email
-   (ADR-0024).
-
-### Cross-site requests
-
-10. **Commands accept only `application/json`,** and the API sends no CORS headers that
-    would allow another origin.
-11. **Every request other than GET must carry an `Origin` header** equal to the app's
-    own origin, set as `IASION_PUBLIC_ORIGIN`. Otherwise it is rejected. The browser
-    sends the `CF_Authorization` cookie with cross-site requests too, and Access then
-    adds the header, so without these checks another site could issue commands in a
-    member's name.
-
-### Development and tests
-
-12. **There is no switch that disables authentication.** For local development, a
-    dev-only tool serves a local key set and issues tokens; the verification code is
-    the same, only its configuration points elsewhere.
-13. **Acceptance tests need no token:** they call `app` with the acting member directly
-    (ADR-0034). API tests use a test key pair.
-
-### Logs
-
-14. **Logs contain no email and no token.** A denied request is logged with its reason
-    and a request ID (ADR-0028).
+1. **Only that header is read,** never the cookie or a header with an email.
+2. **The token is verified in full:** RS256, key, audience, issuer and times.
+3. **Team and audience come from the environment.**
+4. **The library is `jsonwebtoken`,** with its defaults overridden where they are too loose.
+5. **Keys are fetched at startup and kept in memory,** and refreshed.
+6. **Without a key, nothing is served.**
+7. **The email in the token is looked up as a login identity.** The mapping from email to member is
+   kept in the app, on its own, not as an attribute of the member. Its last entry cannot be removed.
+8. **Emails are compared trimmed and in lower case.**
+9. **A layer in `api` does this for every request.** While no household exists, only first setup is
+   served, and only for the email that an environment variable names.
+10. **Commands take only `application/json`,** and no other origin is allowed.
+11. **A command must carry the app's own `Origin`.** The browser sends the cookie with requests from
+    other sites too, and Access would then add the token.
+12. **No switch turns authentication off.** Development has its own keys and token tool.
+13. **Tests below the API need no token.** API tests use a test key pair.
+14. **Logs contain no email and no token.**
+15. **The list in Cloudflare Access stays closed and kept by hand.** The app has no credentials for
+    Cloudflare.
 
 ## Alternatives considered
 
-- **Trusting the email header Access also sets:** anyone who reaches the origin
-  without passing Access could set it (S-014).
-- **Reading the cookie as a fallback:** the documentation says it is not guaranteed to
-  arrive, and the header carries the same token.
-- **A hard-coded public key:** keys rotate every six weeks.
-- **Serving without a valid key when the certs endpoint is down:** requests would be
-  served unverified.
-- **Comparing emails exactly as given:** "Alex@" and "alex@" would be two login
-  identities for one mailbox in practice.
+- **Trusting the email header:** whoever reaches the server without passing Access could set it.
+- **An Access policy that admits every verified email:** anyone on the internet would reach the
+  server, with only the app's check in the way.
+- **The app updating the list in Cloudflare:** the token for that could change every list in the
+  account.
+- **Sign-in built into the app:** a large, sensitive part to build and run.
+- **The first person to sign in becomes the first member:** whoever comes first owns the instance.
+- **The setup email as a way back in:** a second entrance that never closes.
+- **Relying on the cookie's SameSite setting:** it is set in Cloudflare and can change unnoticed.
 - **A flag that disables authentication in development:** it can reach production.
-- **Relying on the cookie's SameSite attribute against cross-site requests:** it is
-  configured in Cloudflare, outside the repository, and can change unnoticed.
-- **Logging emails of denied requests:** every log file would hold personal data.
 
 ## Consequences
 
-- `.env.example` gains three variables. `docs/releases/r1.md` links the authentication
-  enabler to this ADR, and `architecture.md` lists it.
-- Emails that differ only in case are one login identity.
-- The dev environment ADR provides the local key set and token tool.
-- If a later release adds machine clients through Access service tokens, how they are
-  identified is decided then.
+- Letting a member in takes two steps, one in the app and one in Cloudflare.
+- If the last login identity is lost, someone with access to the server has to help.
+- Clients that are machines are not covered.

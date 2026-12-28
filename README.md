@@ -45,7 +45,7 @@ what is built.
 ## Development approach
 
 Spec-driven and test-first. Specs are the source of truth, tests are derived from
-acceptance criteria, code follows. See [ADR-0001](docs/adr/0001-spec-driven-test-first.md).
+acceptance criteria, code follows. See [AGENTS.md](AGENTS.md).
 
 ## Development
 

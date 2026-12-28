@@ -2,7 +2,6 @@
 
 - Status: accepted
 - Date: 2026-09-25
-- Refined by: ADR-0036, ADR-0043
 
 ## Context
 
@@ -20,5 +19,4 @@ description so types cannot drift.
 
 ## Consequences
 
-- Choice of build tooling, state management and charting library is deferred to the
-  code conventions.
+- The client is typed by the API's description (ADR-0036).

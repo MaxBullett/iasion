@@ -23,7 +23,7 @@ A purpose is what the household calls a reason for money to move, such as "Groce
 ## Assignments
 
 An assignment gives one flow one purpose.
-([ADR-0016](../../docs/adr/0016-purposes-on-counterparty-flows.md))
+([ADR-0016](../../docs/adr/0016-purposes-on-flows.md))
 
 - Only a flow that is in or out can have one. A transfer or an opening balance cannot, and
   assigning one is rejected. Ledger says which flows can.
