@@ -7,7 +7,14 @@
 // browser, not a fact, so it is kept in the browser's storage, never in the database
 // (ADR-0028).
 import { amountText, dateText, type AccountRow } from '../accounts/accounts'
-import type { ApiClient, FactVersion, NewTransaction, Problem, Transaction } from '../api/client'
+import type {
+  ApiClient,
+  Currency,
+  FactVersion,
+  NewTransaction,
+  Problem,
+  Transaction,
+} from '../api/client'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
 import type { RecentEntry } from '../ui/recentEntries'
@@ -364,7 +371,9 @@ export async function recordFlow(
   kind: FlowKind,
   entry: FlowEntry,
   today: string,
+  currency?: Currency,
 ): Promise<RecordMoneyInResult> {
+  void currency // not used yet (S-017)
   const body = flowBody(kind, entry, today)
   if ('kind' in body) return body
   try {
@@ -381,7 +390,9 @@ export function recordMoneyIn(
   client: ApiClient,
   entry: FlowEntry,
   today: string,
+  currency?: Currency,
 ): Promise<RecordMoneyInResult> {
+  void currency // not used yet (S-017)
   return recordFlow(client, 'money_in', entry, today)
 }
 
@@ -608,7 +619,9 @@ export async function correctFlow(
   kind: FlowKind,
   entry: FlowEntry,
   today: string,
+  currency?: Currency,
 ): Promise<CorrectFlowResult> {
+  void currency // not used yet (S-017)
   const body = flowBody(kind, entry, today)
   if ('kind' in body) return body
   const flows = body.flows.map((flow, index) => ({

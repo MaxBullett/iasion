@@ -20,6 +20,8 @@ import {
 const baseUrl = 'http://iasion.test'
 const server = setupServer()
 const client = createApiClient(baseUrl)
+/** What the household counts in (S-017). */
+const euro = { code: 'EUR', decimals: 2 }
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
@@ -35,6 +37,7 @@ const shown: AccountOpeningBalance = {
   date: '2026-09-30',
   firstDay: '2026-10-01',
   amount: '2450.00',
+  unit: 'EUR',
   canVoid: true,
 }
 
@@ -94,10 +97,15 @@ describe('correctOpeningBalance', () => {
       ),
     )
 
-    const result = await correctOpeningBalance(client, shown, {
-      firstDay: '2026-10-01',
-      balance: '2,540.00',
-    })
+    const result = await correctOpeningBalance(
+      client,
+      shown,
+      {
+        firstDay: '2026-10-01',
+        balance: '2,540.00',
+      },
+      euro,
+    )
 
     expect(received).toEqual([
       {
@@ -120,7 +128,12 @@ describe('correctOpeningBalance', () => {
     server.use(changeOpeningBalanceHandler(baseUrl, 'correction', joint))
 
     expect(
-      await correctOpeningBalance(client, shown, { firstDay: '2026-10-01', balance: '2450.00' }),
+      await correctOpeningBalance(
+        client,
+        shown,
+        { firstDay: '2026-10-01', balance: '2450.00' },
+        euro,
+      ),
     ).toEqual({ kind: 'unchanged' })
   })
 
@@ -142,7 +155,12 @@ describe('correctOpeningBalance', () => {
           })),
         }),
       )
-      const result = await correctOpeningBalance(client, shown, { firstDay, balance: '2450.00' })
+      const result = await correctOpeningBalance(
+        client,
+        shown,
+        { firstDay, balance: '2450.00' },
+        euro,
+      )
       if (result.kind !== 'invalid') throw new Error(`not invalid: ${result.kind}`)
       expect(result.field).toBe('firstDay')
       return result.message
@@ -171,7 +189,12 @@ describe('correctOpeningBalance', () => {
     )
 
     expect(
-      await correctOpeningBalance(client, shown, { firstDay: '2026-11-30', balance: '2450.00' }),
+      await correctOpeningBalance(
+        client,
+        shown,
+        { firstDay: '2026-11-30', balance: '2450.00' },
+        euro,
+      ),
     ).toEqual({ kind: 'invalid', field: 'firstDay', message: 'Choose today or an earlier day.' })
   })
 
@@ -186,7 +209,7 @@ describe('correctOpeningBalance', () => {
         current: corrected,
       }),
     )
-    expect(await correctOpeningBalance(client, shown, form)).toMatchObject({
+    expect(await correctOpeningBalance(client, shown, form, euro)).toMatchObject({
       kind: 'not-current',
       account: { openingBalance: { version: 2, amount: '2540.00' } },
       version: corrected.opening_balance!.version,
@@ -200,7 +223,7 @@ describe('correctOpeningBalance', () => {
         voided,
       }),
     )
-    expect(await correctOpeningBalance(client, shown, form)).toEqual({ kind: 'void', voided })
+    expect(await correctOpeningBalance(client, shown, form, euro)).toEqual({ kind: 'void', voided })
   })
 })
 

@@ -2,12 +2,17 @@
 // docs/conventions.md: view logic outside components).
 import type { ApiClient, MemberRef } from '../api/client'
 
-export type SetupForm = { memberName: string; timeZone: string }
+export type SetupForm = {
+  memberName: string
+  timeZone: string
+  /** The code of the currency chosen, or `null` (S-017). */
+  currency?: string | null
+}
 
 export type SetupResult =
   | { kind: 'done'; member: MemberRef }
   /** The backend rejected a field; the screen shows the message at it. */
-  | { kind: 'invalid'; field: 'member_name' | 'time_zone'; message: string }
+  | { kind: 'invalid'; field: 'member_name' | 'time_zone' | 'currency'; message: string }
   /** Someone set the household up meanwhile; the screen loads the session again. */
   | { kind: 'household-exists' }
   | { kind: 'refused'; status: number; title: string }

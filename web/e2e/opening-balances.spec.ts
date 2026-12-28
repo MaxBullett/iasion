@@ -260,7 +260,9 @@ test('asks for the first day and the balance at its start, today and EUR 0.00 by
  * ADR-0019, ADR-0033 decision 11: EUR amounts are in whole cents. docs/design/patterns.md,
  * Validation: the message shows at the field, and what was typed is kept.
  */
-test('rejects a balance that is not in whole cents at the balance field', async ({ page }) => {
+test('rejects a balance with more decimals than the euro has at the balance field', async ({
+  page,
+}) => {
   await page.goto('/')
   await recordButton(page, joint).click()
 
@@ -268,7 +270,7 @@ test('rejects a balance that is not in whole cents at the balance field', async 
   await submit(page)
 
   await expect(
-    form(page).getByText('Enter the balance in whole cents, like 2450.00.'),
+    form(page).getByText('Enter the balance with two decimals at most, like 2450.00.'),
   ).toBeVisible()
   await expect(dialog(page)).toBeVisible()
   await expect(balance(page)).toHaveValue('2450.005')
@@ -492,7 +494,9 @@ test('registers nothing when the starting point is rejected, and keeps what was 
   await fromADay(page, '2450.005', '2026-10-01', within)
   await register(page)
 
-  await expect(within.getByText('Enter the balance in whole cents, like 2450.00.')).toBeVisible()
+  await expect(
+    within.getByText('Enter the balance with two decimals at most, like 2450.00.'),
+  ).toBeVisible()
   await expect(account(page, "Alex's current account")).toHaveCount(0)
   await expect(within.getByRole('textbox', { name: 'Name' })).toHaveValue("Alex's current account")
   await expect(answer(page, 'From a day', within)).toBeChecked()

@@ -17,7 +17,10 @@ const emit = defineEmits<{ done: [member: MemberRef]; reload: [] }>()
 const memberName = ref('')
 const timeZone = ref(browserTimeZone())
 const suggestions = timeZoneSuggestions()
-const error = ref<{ field: 'member_name' | 'time_zone' | 'form'; message: string } | null>(null)
+const error = ref<{
+  field: 'member_name' | 'time_zone' | 'currency' | 'form'
+  message: string
+} | null>(null)
 const busy = ref(false)
 
 function fieldMessage(field: 'member_name' | 'time_zone'): FieldMessage | null {

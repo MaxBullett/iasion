@@ -5,7 +5,14 @@
 // starting point is sent the same way both times.
 // The rules are the backend's; this only turns the form into a request and the answers
 // into what the section shows.
-import type { Account, ApiClient, FactVersion, NewOpeningBalance, Problem } from '../api/client'
+import type {
+  Account,
+  ApiClient,
+  Currency,
+  FactVersion,
+  NewOpeningBalance,
+  Problem,
+} from '../api/client'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
 import { dateLabel, readDate } from '../ui/readDate'
 
@@ -34,6 +41,8 @@ export type AccountOpeningBalance = {
   date: string
   firstDay: string
   amount: string
+  /** The currency's code (S-017). */
+  unit: string
   /** Whether it can be voided: while the account has no flow (ADR-0015, decision 6). */
   canVoid: boolean
 }
@@ -145,6 +154,7 @@ function row(account: Account): AccountRow {
           date: account.opening_balance.date,
           firstDay: account.opening_balance.first_day,
           amount: account.opening_balance.balance.amount,
+          unit: account.opening_balance.balance.unit,
           canVoid: account.opening_balance.can_void,
         }
       : null,
@@ -221,7 +231,9 @@ function shares(form: RegisterAccountForm): Fraction[] | null {
 export async function registerAccount(
   client: ApiClient,
   form: RegisterAccountForm,
+  currency?: Currency,
 ): Promise<RegisterAccountResult> {
+  void currency // not used yet (S-017)
   if (form.owners.length === 0) {
     return { kind: 'invalid', field: 'owners', message: 'Choose at least one owner.' }
   }
@@ -349,7 +361,9 @@ export async function recordOpeningBalance(
   client: ApiClient,
   accountId: string,
   form: OpeningBalanceForm,
+  currency?: Currency,
 ): Promise<RecordOpeningBalanceResult> {
+  void currency // not used yet (S-017)
   const body = openingBalanceBody(form)
   if (body === null) return unreadableBalance
   try {
@@ -455,7 +469,9 @@ export async function correctOpeningBalance(
   client: ApiClient,
   replaced: AccountOpeningBalance,
   form: OpeningBalanceForm,
+  currency?: Currency,
 ): Promise<CorrectOpeningBalanceResult> {
+  void currency // not used yet (S-017)
   const body = openingBalanceBody(form)
   if (body === null) return unreadableBalance
   try {

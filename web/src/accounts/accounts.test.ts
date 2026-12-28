@@ -33,6 +33,8 @@ import {
 const baseUrl = 'http://iasion.test'
 const server = setupServer()
 const client = createApiClient(baseUrl)
+/** What the household counts in (S-017). */
+const euro = { code: 'EUR', decimals: 2 }
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
@@ -57,7 +59,7 @@ const joint: RegisterAccountForm = {
 async function sent(form: RegisterAccountForm): Promise<unknown[]> {
   const received: unknown[] = []
   server.use(registerAccountHandler(baseUrl, (body) => received.push(body)))
-  await registerAccount(client, form)
+  await registerAccount(client, form, euro)
   return received
 }
 
@@ -83,6 +85,7 @@ describe('loadAccounts', () => {
             date: '2026-09-30',
             firstDay: '2026-10-01',
             amount: '2450.00',
+            unit: 'EUR',
             canVoid: true,
           },
         },
@@ -216,7 +219,7 @@ describe('registerAccount', () => {
   it('returns the registered account', async () => {
     server.use(registerAccountHandler(baseUrl))
 
-    expect(await registerAccount(client, joint)).toEqual({
+    expect(await registerAccount(client, joint, euro)).toEqual({
       kind: 'registered',
       account: {
         id: householdAccounts[0]!.id,
@@ -235,7 +238,7 @@ describe('registerAccount', () => {
   it('asks for an owner without asking the API when none is chosen', async () => {
     expect(await sent({ ...joint, owners: [] })).toEqual([])
     server.use(registerAccountHandler(baseUrl))
-    expect(await registerAccount(client, { ...joint, owners: [] })).toEqual({
+    expect(await registerAccount(client, { ...joint, owners: [] }, euro)).toEqual({
       kind: 'invalid',
       field: 'owners',
       message: 'Choose at least one owner.',
@@ -253,7 +256,7 @@ describe('registerAccount', () => {
     }
 
     expect(await sent(unreadable)).toEqual([])
-    expect(await registerAccount(client, unreadable)).toEqual({
+    expect(await registerAccount(client, unreadable, euro)).toEqual({
       kind: 'invalid',
       field: 'shares',
       message: 'Enter each share as a percentage, like 50, or a fraction, like 1/3.',
@@ -270,7 +273,7 @@ describe('registerAccount', () => {
       }),
     )
 
-    expect(await registerAccount(client, joint)).toEqual({
+    expect(await registerAccount(client, joint, euro)).toEqual({
       kind: 'invalid',
       field: 'shares',
       message: 'The shares add up to 83.3%, not 100%.',
@@ -287,7 +290,9 @@ describe('registerAccount', () => {
       }),
     )
 
-    expect(await registerAccount(client, { ...joint, name: ' joint current account' })).toEqual({
+    expect(
+      await registerAccount(client, { ...joint, name: ' joint current account' }, euro),
+    ).toEqual({
       kind: 'same-name',
       message:
         'An account named “joint current account” exists already. Register another one anyway?',
@@ -303,7 +308,7 @@ describe('registerAccount', () => {
       }),
     )
 
-    expect(await registerAccount(client, { ...joint, name: '  ' })).toEqual({
+    expect(await registerAccount(client, { ...joint, name: '  ' }, euro)).toEqual({
       kind: 'invalid',
       field: 'name',
       message: 'Enter a name.',
@@ -319,7 +324,7 @@ describe('registerAccount', () => {
       }),
     )
 
-    expect(await registerAccount(client, joint)).toEqual({
+    expect(await registerAccount(client, joint, euro)).toEqual({
       kind: 'refused',
       status: 422,
       title: 'Only members own an account',
@@ -329,7 +334,7 @@ describe('registerAccount', () => {
   it('reports a server that cannot be reached', async () => {
     server.use(registerAccountUnreachableHandler(baseUrl))
 
-    expect(await registerAccount(client, joint)).toEqual({ kind: 'unreachable' })
+    expect(await registerAccount(client, joint, euro)).toEqual({ kind: 'unreachable' })
   })
 })
 
@@ -367,7 +372,7 @@ describe('registerAccount with a starting point', () => {
   /** S-004: "… with no answer chosen for me." The member must answer; nothing is sent until then. */
   it('asks when to start tracking without asking the API when nothing is chosen', async () => {
     expect(await sent({ ...joint, startTracking: null })).toEqual([])
-    expect(await registerAccount(client, { ...joint, startTracking: null })).toEqual({
+    expect(await registerAccount(client, { ...joint, startTracking: null }, euro)).toEqual({
       kind: 'invalid',
       field: 'startTracking',
       message: 'Choose when to start tracking.',
@@ -375,7 +380,9 @@ describe('registerAccount with a starting point', () => {
   })
 
   it('asks for the owners before asking when to start tracking', async () => {
-    expect(await registerAccount(client, { ...joint, owners: [], startTracking: null })).toEqual({
+    expect(
+      await registerAccount(client, { ...joint, owners: [], startTracking: null }, euro),
+    ).toEqual({
       kind: 'invalid',
       field: 'owners',
       message: 'Choose at least one owner.',
@@ -389,7 +396,7 @@ describe('registerAccount with a starting point', () => {
     }
 
     expect(await sent(unreadable)).toEqual([])
-    expect(await registerAccount(client, unreadable)).toEqual({
+    expect(await registerAccount(client, unreadable, euro)).toEqual({
       kind: 'invalid',
       field: 'balance',
       message: 'Enter the balance as an amount, like 2450.00.',
@@ -400,10 +407,14 @@ describe('registerAccount with a starting point', () => {
   it('returns the registered account with its opening balance', async () => {
     server.use(registerAccountHandler(baseUrl))
 
-    const result = await registerAccount(client, {
-      ...joint,
-      startTracking: { firstDay: '2026-10-01', balance: '2450.00' },
-    })
+    const result = await registerAccount(
+      client,
+      {
+        ...joint,
+        startTracking: { firstDay: '2026-10-01', balance: '2450.00' },
+      },
+      euro,
+    )
 
     if (result.kind !== 'registered') throw new Error('not registered')
     expect(result.account.openingBalance).toMatchObject({
@@ -427,14 +438,14 @@ describe('registerAccount with a starting point', () => {
       [
         {
           type: '/problems/not-whole-minor-units',
-          title: 'The amount is not in whole cents',
+          title: 'The amount has more decimals than its currency',
           status: 422,
         },
         fromBalance,
         {
           kind: 'invalid',
           field: 'balance',
-          message: 'Enter the balance in whole cents, like 2450.00.',
+          message: 'Enter the balance with two decimals at most, like 2450.00.',
         },
       ],
       [
@@ -455,7 +466,7 @@ describe('registerAccount with a starting point', () => {
     ]
     for (const [problem, form, expected] of cases) {
       server.use(registerAccountProblemHandler(baseUrl, problem))
-      expect(await registerAccount(client, form), problem.type).toEqual(expected)
+      expect(await registerAccount(client, form, euro), problem.type).toEqual(expected)
     }
   })
 })
@@ -481,6 +492,7 @@ const withOpeningBalance = (date: string, firstDay: string, amount: string): Acc
     date,
     firstDay,
     amount,
+    unit: 'EUR',
     canVoid: true,
   },
 })
@@ -648,7 +660,7 @@ describe('recordOpeningBalance', () => {
     server.use(
       recordOpeningBalanceHandler(baseUrl, (body, account) => received.push({ body, account })),
     )
-    await recordOpeningBalance(client, wallet, form)
+    await recordOpeningBalance(client, wallet, form, euro)
     return received
   }
 
@@ -695,7 +707,7 @@ describe('recordOpeningBalance', () => {
   it('returns the account with its opening balance', async () => {
     server.use(recordOpeningBalanceHandler(baseUrl))
 
-    expect(await recordOpeningBalance(client, wallet, existing)).toEqual({
+    expect(await recordOpeningBalance(client, wallet, existing, euro)).toEqual({
       kind: 'recorded',
       account: withOpeningBalance('2026-09-30', '2026-10-01', '2450.00'),
     })
@@ -709,7 +721,7 @@ describe('recordOpeningBalance', () => {
   it('returns a new account with a zero balance at the end of the day before', async () => {
     server.use(recordOpeningBalanceHandler(baseUrl))
 
-    const result = await recordOpeningBalance(client, wallet, opened)
+    const result = await recordOpeningBalance(client, wallet, opened, euro)
 
     expect(result).toEqual({
       kind: 'recorded',
@@ -746,13 +758,14 @@ describe('recordOpeningBalance', () => {
       '2450.00 EUR',
     ]) {
       expect(await sentFor({ ...existing, balance }), balance).toEqual([])
-      expect(await recordOpeningBalance(client, wallet, { ...existing, balance }), balance).toEqual(
-        {
-          kind: 'invalid',
-          field: 'balance',
-          message: 'Enter the balance as an amount, like 2450.00.',
-        },
-      )
+      expect(
+        await recordOpeningBalance(client, wallet, { ...existing, balance }, euro),
+        balance,
+      ).toEqual({
+        kind: 'invalid',
+        field: 'balance',
+        message: 'Enter the balance as an amount, like 2450.00.',
+      })
     }
   })
 
@@ -761,15 +774,17 @@ describe('recordOpeningBalance', () => {
     server.use(
       recordOpeningBalanceProblemHandler(baseUrl, {
         type: '/problems/not-whole-minor-units',
-        title: 'The amount is not in whole cents',
+        title: 'The amount has more decimals than its currency',
         status: 422,
       }),
     )
 
-    expect(await recordOpeningBalance(client, wallet, { ...existing, balance: '0.001' })).toEqual({
+    expect(
+      await recordOpeningBalance(client, wallet, { ...existing, balance: '0.001' }, euro),
+    ).toEqual({
       kind: 'invalid',
       field: 'balance',
-      message: 'Enter the balance in whole cents, like 2450.00.',
+      message: 'Enter the balance with two decimals at most, like 2450.00.',
     })
   })
 
@@ -784,10 +799,15 @@ describe('recordOpeningBalance', () => {
     )
 
     expect(
-      await recordOpeningBalance(client, wallet, {
-        ...existing,
-        balance: '1,000,000,000,000,000,000.00',
-      }),
+      await recordOpeningBalance(
+        client,
+        wallet,
+        {
+          ...existing,
+          balance: '1,000,000,000,000,000,000.00',
+        },
+        euro,
+      ),
     ).toEqual({ kind: 'invalid', field: 'balance', message: 'The balance is too large.' })
   })
 
@@ -805,7 +825,7 @@ describe('recordOpeningBalance', () => {
       { ...existing, firstDay: '2026-11-30' },
       { ...opened, firstDay: '2026-12-01' },
     ]) {
-      expect(await recordOpeningBalance(client, wallet, form)).toEqual({
+      expect(await recordOpeningBalance(client, wallet, form, euro)).toEqual({
         kind: 'invalid',
         field: 'firstDay',
         message: 'Choose today or an earlier day.',
@@ -827,7 +847,7 @@ describe('recordOpeningBalance', () => {
       }),
     )
 
-    expect(await recordOpeningBalance(client, householdAccounts[0]!.id, existing)).toEqual({
+    expect(await recordOpeningBalance(client, householdAccounts[0]!.id, existing, euro)).toEqual({
       kind: 'refused',
       status: 409,
       title: 'The account has an opening balance',
@@ -848,7 +868,7 @@ describe('recordOpeningBalance', () => {
     )
 
     expect(
-      await recordOpeningBalance(client, '019acb3e-0000-7000-a000-0000000000ac', existing),
+      await recordOpeningBalance(client, '019acb3e-0000-7000-a000-0000000000ac', existing, euro),
     ).toEqual({
       kind: 'refused',
       status: 422,
@@ -866,7 +886,7 @@ describe('recordOpeningBalance', () => {
       }),
     )
 
-    expect(await recordOpeningBalance(client, wallet, opened)).toEqual({
+    expect(await recordOpeningBalance(client, wallet, opened, euro)).toEqual({
       kind: 'refused',
       status: 503,
       title: 'The database is not available',
@@ -877,6 +897,8 @@ describe('recordOpeningBalance', () => {
   it('reports a server that cannot be reached', async () => {
     server.use(recordOpeningBalanceUnreachableHandler(baseUrl))
 
-    expect(await recordOpeningBalance(client, wallet, existing)).toEqual({ kind: 'unreachable' })
+    expect(await recordOpeningBalance(client, wallet, existing, euro)).toEqual({
+      kind: 'unreachable',
+    })
   })
 })

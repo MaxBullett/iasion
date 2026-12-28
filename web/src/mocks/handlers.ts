@@ -4,8 +4,11 @@ import { http, HttpResponse } from 'msw'
 import type {
   Account,
   Counterparty,
+  Currency,
+  CurrencyChange,
   FirstSetup,
   FirstSetupDone,
+  Household,
   Member,
   NewAccount,
   NewCounterparty,
@@ -90,6 +93,42 @@ export function firstSetupProblemHandler(baseUrl: string, body: Problem) {
 
 export function firstSetupUnreachableHandler(baseUrl: string) {
   return http.post(`${baseUrl}/api/household`, () => HttpResponse.error())
+}
+
+/** The currencies to choose from (S-017). */
+export function currenciesHandler(baseUrl: string, currencies: Currency[]) {
+  return http.get<never, never, Currency[]>(`${baseUrl}/api/currencies`, () =>
+    HttpResponse.json(currencies),
+  )
+}
+
+export function currenciesUnreachableHandler(baseUrl: string) {
+  return http.get(`${baseUrl}/api/currencies`, () => HttpResponse.error())
+}
+
+/** Changing the currency answers `answer`; `received` sees each request body. */
+export function changeCurrencyHandler(
+  baseUrl: string,
+  answer: Household,
+  received?: (body: CurrencyChange) => void,
+) {
+  return http.post<never, CurrencyChange, Household>(
+    `${baseUrl}/api/household/currency`,
+    async ({ request }) => {
+      received?.(await request.json())
+      return HttpResponse.json(answer)
+    },
+  )
+}
+
+export function changeCurrencyProblemHandler(baseUrl: string, body: Problem) {
+  return http.post<never, CurrencyChange, Problem>(`${baseUrl}/api/household/currency`, () =>
+    problem(body),
+  )
+}
+
+export function changeCurrencyUnreachableHandler(baseUrl: string) {
+  return http.post(`${baseUrl}/api/household/currency`, () => HttpResponse.error())
 }
 
 export function membersHandler(baseUrl: string, members: Member[] = householdMembers) {
