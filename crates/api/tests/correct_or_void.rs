@@ -18,7 +18,7 @@ use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
     AccountId, CorrectOpeningBalanceError, CorrectTransactionError, CorrectedFlow,
     CounterpartyKind, End, Endpoint, EnteredFlow, FlowId, MemberId, Money, PartyId, Place,
-    RecordTransactionError, TransactionId, ValidTime, Version, VoidOpeningBalance,
+    RecordTransactionError, TransactionId, Unit, ValidTime, Version, VoidOpeningBalance,
     VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
 };
 use jiff::civil::date;
@@ -225,6 +225,7 @@ async fn corrects_a_transaction_as_the_signed_in_member() {
                 from: Endpoint::Account(joint),
                 to: Endpoint::Counterparty(grocer),
                 amount: "45.20".parse().unwrap(),
+                unit: Unit::Eur
             },
             continues: Some(flow(0, 0)),
         }]

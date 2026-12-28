@@ -21,7 +21,7 @@ use iasion_api::access::TOKEN_HEADER;
 use iasion_api::problem::{self, ProblemType};
 use iasion_app::{
     AccountId, CounterpartyKind, End, Endpoint, EnteredFlow, MemberId, PartyId, Place,
-    RecordTransactionError, RecordedCursor, RecordedTransactions, TransactionId, ValidTime,
+    RecordTransactionError, RecordedCursor, RecordedTransactions, TransactionId, Unit, ValidTime,
 };
 use jiff::civil::date;
 use serde_json::{Value, json};
@@ -174,6 +174,7 @@ async fn records_money_in_as_the_signed_in_member() {
             from: Endpoint::Counterparty(acme),
             to: Endpoint::Account(joint),
             amount: "3800.00".parse().unwrap(),
+            unit: Unit::Eur
         }]
     );
 }
@@ -729,6 +730,7 @@ async fn records_money_out() {
             from: Endpoint::Account(joint),
             to: Endpoint::Counterparty(grocer),
             amount: "54.20".parse().unwrap(),
+            unit: Unit::Eur
         }]
     );
 }
@@ -952,11 +954,13 @@ async fn records_a_transfer_with_a_fee() {
                 from: Endpoint::Account(joint),
                 to: Endpoint::Account(wallet),
                 amount: "200.00".parse().unwrap(),
+                unit: Unit::Eur
             },
             EnteredFlow {
                 from: Endpoint::Account(joint),
                 to: Endpoint::Counterparty(bank),
                 amount: "2.00".parse().unwrap(),
+                unit: Unit::Eur
             },
         ]
     );
@@ -1111,6 +1115,7 @@ async fn a_flow_on_no_household_account_is_pointed_at() {
             from: Endpoint::Counterparty(party(&counterparty_id(0))),
             to: Endpoint::Counterparty(party(&counterparty_id(1))),
             amount: "2.00".parse().unwrap(),
+            unit: Unit::Eur
         }
     );
 }

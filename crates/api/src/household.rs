@@ -135,6 +135,7 @@ pub(crate) async fn first_setup(
     let setup = iasion_app::FirstSetup {
         member_name: body.member_name,
         time_zone: body.time_zone,
+        currency: "EUR".into(),
     };
     let member = match state.app.first_setup(email, setup).await {
         Ok(member) => member,
@@ -166,7 +167,9 @@ fn first_setup_problem(error: FirstSetupError) -> Response {
             ProblemType::UnknownTimeZone,
             "This is not a known IANA time zone",
         ),
-        FirstSetupError::Unavailable => crate::database_unavailable(),
+        FirstSetupError::UnknownCurrency | FirstSetupError::Unavailable => {
+            crate::database_unavailable()
+        }
     }
 }
 

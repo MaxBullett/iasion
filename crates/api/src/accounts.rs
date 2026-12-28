@@ -15,7 +15,7 @@ use axum::{Extension, Json};
 use iasion_app::{
     AccountId, OpeningBalance, Owner, OwnershipShare, PartyId, RecordOpeningBalance,
     RecordOpeningBalanceError, RegisterAccount, RegisterAccountError, RegisteredAccount,
-    StartingPoint,
+    StartingPoint, Unit,
 };
 use jiff::civil::Date;
 use rust_decimal::Decimal;
@@ -105,6 +105,7 @@ impl NewOpeningBalance {
         Ok(StartingPoint {
             first_day: civil_date(&self.first_day).ok_or(AmountError::Malformed)?,
             balance: amount(&self.balance.amount)?,
+            unit: Unit::Eur,
         })
     }
 }
@@ -387,7 +388,8 @@ fn register_problem(error: RegisterAccountError) -> Response {
         RegisterAccountError::AfterToday { today } => problem::after_today(today.to_string()),
         RegisterAccountError::NotWholeMinorUnits => not_whole_minor_units(),
         RegisterAccountError::AmountOutOfRange => amount_out_of_range(),
-        RegisterAccountError::Unavailable => crate::database_unavailable(),
+        RegisterAccountError::NotTheHouseholdCurrency { .. }
+        | RegisterAccountError::Unavailable => crate::database_unavailable(),
     }
 }
 
@@ -462,7 +464,8 @@ fn opening_balance_problem(error: RecordOpeningBalanceError) -> Response {
         RecordOpeningBalanceError::AfterToday { today } => problem::after_today(today.to_string()),
         RecordOpeningBalanceError::NotWholeMinorUnits => not_whole_minor_units(),
         RecordOpeningBalanceError::AmountOutOfRange => amount_out_of_range(),
-        RecordOpeningBalanceError::Unavailable => crate::database_unavailable(),
+        RecordOpeningBalanceError::NotTheHouseholdCurrency { .. }
+        | RecordOpeningBalanceError::Unavailable => crate::database_unavailable(),
     }
 }
 

@@ -2,7 +2,7 @@
 //! (ADR-0033, ADR-0034). Functions take the connection of the command's transaction,
 //! so that a command spanning contexts writes them all in one (ADR-0033, decision 4).
 
-use iasion_shared_kernel::{HouseholdId, MemberId, Name, PartyId, TimeZone, Version};
+use iasion_shared_kernel::{HouseholdId, MemberId, Name, PartyId, TimeZone, Unit, Version};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -190,6 +190,7 @@ pub async fn household(connection: &mut PgConnection) -> sqlx::Result<Option<Hou
     Ok(Some(Household {
         id: HouseholdId::from_uuid(row.id),
         time_zone,
+        currency: Unit::Eur,
         boundary,
         opening_party: PartyId::from_uuid(row.opening_party),
         version: version(row.version, row.recorded_at, row.recorded_by)?,

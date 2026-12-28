@@ -46,6 +46,16 @@ pub const EMPTY_NAME: &str = "/problems/empty-name";
 /// 422: not one of the IANA time zones (ADR-0049, decision 4).
 pub const UNKNOWN_TIME_ZONE: &str = "/problems/unknown-time-zone";
 
+/// 422: not one of the national currencies of ISO 4217 (S-017).
+pub const UNKNOWN_CURRENCY: &str = "/problems/unknown-currency";
+
+/// 422: an amount in another currency than the household's, which `currency` names
+/// (S-017). For a flow, `pointer` leads to the amount.
+pub const NOT_THE_HOUSEHOLD_CURRENCY: &str = "/problems/not-the-household-currency";
+
+/// 409: the currency cannot change while an amount in it counts (S-017).
+pub const CURRENCY_IN_USE: &str = "/problems/currency-in-use";
+
 /// 400: a body that is not what the route takes.
 pub const INVALID_BODY: &str = "/problems/invalid-body";
 
@@ -264,6 +274,12 @@ pub enum ProblemType {
     EmptyName,
     #[serde(rename = "/problems/unknown-time-zone")]
     UnknownTimeZone,
+    #[serde(rename = "/problems/unknown-currency")]
+    UnknownCurrency,
+    #[serde(rename = "/problems/not-the-household-currency")]
+    NotTheHouseholdCurrency,
+    #[serde(rename = "/problems/currency-in-use")]
+    CurrencyInUse,
     #[serde(rename = "/problems/shares-do-not-sum-to-one")]
     SharesDoNotSumToOne,
     #[serde(rename = "/problems/shares-too-precise")]
@@ -320,7 +336,7 @@ pub enum ProblemType {
 
 impl ProblemType {
     /// Every type, for the check that each matches its constant.
-    pub const ALL: [ProblemType; 40] = [
+    pub const ALL: [ProblemType; 43] = [
         Self::Unauthenticated,
         Self::AccessDenied,
         Self::CrossOrigin,
@@ -335,6 +351,9 @@ impl ProblemType {
         Self::SameName,
         Self::EmptyName,
         Self::UnknownTimeZone,
+        Self::UnknownCurrency,
+        Self::NotTheHouseholdCurrency,
+        Self::CurrencyInUse,
         Self::SharesDoNotSumToOne,
         Self::SharesTooPrecise,
         Self::NotAnInstitution,
@@ -380,6 +399,9 @@ impl ProblemType {
             Self::SameName => SAME_NAME,
             Self::EmptyName => EMPTY_NAME,
             Self::UnknownTimeZone => UNKNOWN_TIME_ZONE,
+            Self::UnknownCurrency => UNKNOWN_CURRENCY,
+            Self::NotTheHouseholdCurrency => NOT_THE_HOUSEHOLD_CURRENCY,
+            Self::CurrencyInUse => CURRENCY_IN_USE,
             Self::SharesDoNotSumToOne => SHARES_DO_NOT_SUM_TO_ONE,
             Self::SharesTooPrecise => SHARES_TOO_PRECISE,
             Self::NotAnInstitution => NOT_AN_INSTITUTION,

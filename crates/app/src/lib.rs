@@ -19,7 +19,7 @@ use iasion_ledger::{
     AmountError, AttributedFlow, Attribution, FlowAccount, FlowDateError, NewFlow, OwnersError,
     pg as ledger,
 };
-use iasion_shared_kernel::{HouseholdId, LoginIdentityId, MoneyError, Name};
+use iasion_shared_kernel::{LoginIdentityId, MoneyError, Name};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -30,8 +30,8 @@ pub use iasion_ledger::{
     Position, ShareSum, Transaction, ValidTime,
 };
 pub use iasion_shared_kernel::{
-    AccountId, CheckpointId, FlowId, MemberId, Money, OpeningBalanceId, PartyId, TimeZone,
-    TransactionId, Unit, Version,
+    AccountId, CheckpointId, FlowId, HouseholdId, MemberId, Money, OpeningBalanceId, PartyId,
+    TimeZone, TransactionId, Unit, Version,
 };
 
 /// A boxed future that can be sent between threads, for ports used behind `dyn`.
@@ -78,6 +78,8 @@ pub struct FirstSetup {
     pub member_name: String,
     /// An IANA time zone name (ADR-0049, decision 4).
     pub time_zone: String,
+    /// The ISO 4217 code of the reporting currency (S-017).
+    pub currency: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,8 +90,33 @@ pub enum FirstSetupError {
     HouseholdExists,
     /// Not one of the IANA time zones (ADR-0049, decision 4).
     UnknownTimeZone,
+    /// Not one of the national currencies of ISO 4217 (S-017).
+    UnknownCurrency,
     /// The name is empty after trimming (ADR-0029, ADR-0048).
     EmptyName,
+    Unavailable,
+}
+
+/// Changing the reporting currency (S-017), while no amount counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeCurrency {
+    /// The number of the household's version this one replaces (ADR-0031).
+    pub version: u32,
+    /// An ISO 4217 code.
+    pub currency: String,
+}
+
+/// Why a change of the currency is rejected, in the order of the checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeCurrencyError {
+    /// Not one of the national currencies of ISO 4217.
+    UnknownCurrency,
+    /// The version named is not the current one, which is `current`.
+    VersionNotCurrent {
+        current: Box<Household>,
+    },
+    /// A transaction that is not void has an amount in the current currency.
+    AmountsRecorded,
     Unavailable,
 }
 
@@ -199,6 +226,11 @@ pub enum RegisterAccountError {
     AfterToday {
         today: Date,
     },
+    /// The starting point's balance is in another currency than the household's,
+    /// `currency` (S-017).
+    NotTheHouseholdCurrency {
+        currency: Unit,
+    },
     /// The starting point's balance is not in whole cents (ADR-0019).
     NotWholeMinorUnits,
     /// The starting point's balance is 10^18 or more in magnitude.
@@ -215,11 +247,13 @@ pub struct RecordOpeningBalance {
 
 /// "From a day" (ADR-0069): tracked from `first_day`, with `balance` at its start, 0.00
 /// for a new account. The Ledger sees an opening balance at the end of the day before
-/// (ADR-0014). The first day is today at the latest, whatever the balance. In EUR in R1.
+/// (ADR-0014). The first day is today at the latest, whatever the balance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartingPoint {
     pub first_day: Date,
     pub balance: Decimal,
+    /// What `balance` is in: the household's currency (S-017).
+    pub unit: Unit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,6 +266,8 @@ pub enum RecordOpeningBalanceError {
     OpeningBalanceExists { opening_balance: OpeningBalanceId },
     /// The opening balance would be dated after `today` (ADR-0030, decision 2).
     AfterToday { today: Date },
+    /// The balance is in another currency than the household's, `currency` (S-017).
+    NotTheHouseholdCurrency { currency: Unit },
     /// The balance is not in whole cents (ADR-0019, ADR-0033, decision 11).
     NotWholeMinorUnits,
     /// The balance is 10^18 or more in magnitude (`docs/conventions.md`).
@@ -253,12 +289,14 @@ pub struct RecordTransaction {
 }
 
 /// A flow as entered: an amount from one account or counterparty to another (ADR-0013). It
-/// has no sign and is more than zero, in EUR in R1.
+/// has no sign and is more than zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnteredFlow {
     pub from: Endpoint,
     pub to: Endpoint,
     pub amount: Decimal,
+    /// What `amount` is in: the household's currency (S-017).
+    pub unit: Unit,
 }
 
 /// One side of a flow as entered: a registered account, or a counterparty standing for its
@@ -293,6 +331,9 @@ pub struct Place {
 pub enum RecordTransactionError {
     /// No flow at all. The API never passes an empty list on.
     NoFlows,
+    /// The amount of the flow at `flow` is in another currency than the household's,
+    /// `currency` (S-017).
+    NotTheHouseholdCurrency { flow: usize, currency: Unit },
     /// The amount of the flow at `flow` is not in whole cents (ADR-0019, ADR-0033,
     /// decision 11).
     NotWholeMinorUnits { flow: usize },
@@ -451,6 +492,10 @@ pub enum CorrectOpeningBalanceError {
     AfterToday {
         today: Date,
     },
+    /// The balance is in another currency than the household's, `currency` (S-017).
+    NotTheHouseholdCurrency {
+        currency: Unit,
+    },
     NotWholeMinorUnits,
     AmountOutOfRange,
     Unavailable,
@@ -583,6 +628,10 @@ pub struct SignedIn {
     pub time_zone: TimeZone,
     /// Today in the household's time zone (ADR-0030).
     pub today: Date,
+    /// The reporting currency (S-017).
+    pub currency: Unit,
+    /// The household's version, which a change of the currency names.
+    pub household_version: Version,
 }
 
 /// What the API needs of the application layer. [`PgApp`] implements it; the API's
@@ -595,6 +644,12 @@ pub trait Application: Send + Sync {
         email: String,
         setup: FirstSetup,
     ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>>;
+    /// Answers with the household as it is then.
+    fn change_currency(
+        &self,
+        acting: MemberId,
+        change: ChangeCurrency,
+    ) -> BoxFuture<'_, Result<Household, ChangeCurrencyError>>;
     fn add_member(
         &self,
         acting: MemberId,
@@ -701,6 +756,8 @@ impl PgApp {
             },
             today: self.today_in(&household.time_zone),
             time_zone: household.time_zone,
+            currency: household.currency,
+            household_version: household.version,
         }))
     }
 
@@ -763,6 +820,15 @@ impl PgApp {
         .map_err(setup_unavailable)?;
         transaction.commit().await.map_err(setup_unavailable)?;
         Ok(member)
+    }
+
+    /// Changes the reporting currency (S-017). Not built yet.
+    pub async fn change_currency(
+        &self,
+        _acting: MemberId,
+        _change: ChangeCurrency,
+    ) -> Result<Household, ChangeCurrencyError> {
+        Err(ChangeCurrencyError::Unavailable)
     }
 
     /// Adds a member, recorded by `acting` (S-001, ADR-0028). A name that a current
@@ -2249,6 +2315,14 @@ impl Application for PgApp {
         setup: FirstSetup,
     ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>> {
         Box::pin(PgApp::first_setup(self, email, setup))
+    }
+
+    fn change_currency(
+        &self,
+        acting: MemberId,
+        change: ChangeCurrency,
+    ) -> BoxFuture<'_, Result<Household, ChangeCurrencyError>> {
+        Box::pin(PgApp::change_currency(self, acting, change))
     }
 
     fn add_member(

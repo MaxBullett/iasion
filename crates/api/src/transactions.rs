@@ -14,8 +14,8 @@ use axum::{Extension, Json};
 use iasion_app::{
     CorrectTransaction, CorrectTransactionError, CorrectedFlow, End, EnteredFlow, FlowId, MemberId,
     PartyId, Place, RecordTransaction, RecordTransactionError, RecordedCursor, RecordedTransaction,
-    RecordedTransactions, TransactionAccount, TransactionId, TransactionPage, ValidTime, Version,
-    VoidTransaction, VoidTransactionError,
+    RecordedTransactions, TransactionAccount, TransactionId, TransactionPage, Unit, ValidTime,
+    Version, VoidTransaction, VoidTransactionError,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -134,6 +134,7 @@ fn entered(
         from: from.command()?,
         to: to.command()?,
         amount: unsigned(amount, n)?,
+        unit: Unit::Eur,
     })
 }
 
@@ -820,6 +821,7 @@ fn transaction_problem(error: RecordTransactionError) -> Response {
             ProblemType::EndsBeforeItStarts,
             "The interval ends before it starts",
         ),
-        RecordTransactionError::Unavailable => crate::database_unavailable(),
+        RecordTransactionError::NotTheHouseholdCurrency { .. }
+        | RecordTransactionError::Unavailable => crate::database_unavailable(),
     }
 }

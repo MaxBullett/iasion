@@ -23,7 +23,7 @@ use iasion_app::{
     AccountId, AddMember, CounterpartyKind, FirstSetup, MemberId, Money, OpeningBalance,
     OpeningBalanceId, Owner, OwnershipShare, PartyId, PgApp, RecordOpeningBalance,
     RecordOpeningBalanceError, RegisterAccount, RegisterAccountError, RegisterCounterparty,
-    RegisteredAccount, StartingPoint, ValidTime,
+    RegisteredAccount, StartingPoint, Unit, ValidTime,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -51,6 +51,7 @@ async fn set_up_in(app: &PgApp, time_zone: &str) -> Household {
             FirstSetup {
                 member_name: "Alex".into(),
                 time_zone: time_zone.into(),
+                currency: "EUR".into(),
             },
         )
         .await
@@ -184,6 +185,7 @@ fn starting_point(first_day: Date, balance: &str) -> StartingPoint {
         // A decimal (ADR-0033, decision 11), inferred from the command's field type:
         // iasion-app does not depend on rust_decimal directly.
         balance: balance.parse().unwrap(),
+        unit: Unit::Eur,
     }
 }
 

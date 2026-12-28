@@ -23,7 +23,7 @@ use iasion_app::{
     AccountId, AddMember, CounterpartyKind, Direction, End, Endpoint, EnteredFlow, FirstSetup,
     MemberId, Money, Owner, OwnershipShare, PartyId, PgApp, Place, Position, RecordOpeningBalance,
     RecordTransaction, RecordTransactionError, RecordedTransaction, RegisterAccount,
-    RegisterCounterparty, StartingPoint, TransactionAccount, ValidTime,
+    RegisterCounterparty, StartingPoint, TransactionAccount, Unit, ValidTime,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -46,6 +46,7 @@ async fn set_up(app: &PgApp) -> Household {
             FirstSetup {
                 member_name: "Alex".into(),
                 time_zone: "Asia/Tokyo".into(),
+                currency: "EUR".into(),
             },
         )
         .await
@@ -133,6 +134,7 @@ async fn tracked(
             starting_point: StartingPoint {
                 first_day: september_30().tomorrow().unwrap(),
                 balance: balance.parse().unwrap(),
+                unit: Unit::Eur,
             },
         },
     )
@@ -165,6 +167,7 @@ fn money_out(
             from: Endpoint::Account(account),
             to: Endpoint::Counterparty(counterparty),
             amount: amount.parse().unwrap(),
+            unit: Unit::Eur,
         }],
         note: None,
     }
@@ -195,6 +198,7 @@ fn money_in(
             from: Endpoint::Counterparty(counterparty),
             to: Endpoint::Account(account),
             amount: amount.parse().unwrap(),
+            unit: Unit::Eur,
         }],
         note: None,
     }

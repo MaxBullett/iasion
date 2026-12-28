@@ -4,7 +4,7 @@
 #[cfg(feature = "postgres")]
 pub mod pg;
 
-use iasion_shared_kernel::{HouseholdId, PartyId, TimeZone, Version};
+use iasion_shared_kernel::{HouseholdId, PartyId, TimeZone, Unit, Version};
 
 /// What sort of party it is (glossary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,6 +100,8 @@ pub struct Party {
 pub struct Household {
     pub id: HouseholdId,
     pub time_zone: TimeZone,
+    /// The reporting currency: what every amount is recorded and shown in (S-017).
+    pub currency: Unit,
     /// The members' parties: the boundary is the set of members (ADR-0023).
     pub boundary: Vec<PartyId>,
     pub opening_party: PartyId,

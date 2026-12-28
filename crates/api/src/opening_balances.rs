@@ -115,7 +115,8 @@ pub(crate) async fn correct_opening_balance(
             }
             CorrectOpeningBalanceError::NotWholeMinorUnits => not_whole_minor_units(),
             CorrectOpeningBalanceError::AmountOutOfRange => amount_out_of_range(),
-            CorrectOpeningBalanceError::Unavailable => crate::database_unavailable(),
+            CorrectOpeningBalanceError::NotTheHouseholdCurrency { .. }
+            | CorrectOpeningBalanceError::Unavailable => crate::database_unavailable(),
         },
     }
 }

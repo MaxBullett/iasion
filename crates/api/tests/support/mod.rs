@@ -18,15 +18,16 @@ use iasion_api::access::{self, Clock, KeySource, KeySourceError, Keys};
 use iasion_api::{Settings, router};
 use iasion_app::{
     AccountId, AccountInstitution, AccountOwner, AddMember, AddMemberError, Application, BoxFuture,
-    CheckpointId, CorrectOpeningBalance, CorrectOpeningBalanceError, CorrectTransaction,
-    CorrectTransactionError, Counterparty, CounterpartyKind, End, Endpoint, FirstSetup,
-    FirstSetupError, FlowId, Member, MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId,
-    PartyKind, Place, RecordOpeningBalance, RecordOpeningBalanceError, RecordTransaction,
-    RecordTransactionError, RecordedCursor, RecordedFlow, RecordedTransaction,
-    RecordedTransactions, RegisterAccount, RegisterAccountError, RegisterCounterparty,
-    RegisterCounterpartyError, RegisteredAccount, Session, SignedIn, StartingPoint, StatusError,
-    SystemStatus, TimeZone, TransactionAccount, TransactionId, TransactionPage, Unavailable,
-    Version, VoidOpeningBalance, VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
+    ChangeCurrency, ChangeCurrencyError, CheckpointId, CorrectOpeningBalance,
+    CorrectOpeningBalanceError, CorrectTransaction, CorrectTransactionError, Counterparty,
+    CounterpartyKind, End, Endpoint, FirstSetup, FirstSetupError, FlowId, Household, Member,
+    MemberId, Money, OpeningBalance, OpeningBalanceId, PartyId, PartyKind, Place,
+    RecordOpeningBalance, RecordOpeningBalanceError, RecordTransaction, RecordTransactionError,
+    RecordedCursor, RecordedFlow, RecordedTransaction, RecordedTransactions, RegisterAccount,
+    RegisterAccountError, RegisterCounterparty, RegisterCounterpartyError, RegisteredAccount,
+    Session, SignedIn, StartingPoint, StatusError, SystemStatus, TimeZone, TransactionAccount,
+    TransactionId, TransactionPage, Unavailable, Unit, Version, VoidOpeningBalance,
+    VoidOpeningBalanceError, VoidTransaction, VoidTransactionError,
 };
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -212,6 +213,10 @@ pub struct FakeApp {
 #[derive(Default)]
 struct FakeState {
     household: bool,
+    /// EUR unless a test says otherwise.
+    currency: Option<Unit>,
+    changed_currencies: Vec<(MemberId, ChangeCurrency)>,
+    change_currency_error: Option<ChangeCurrencyError>,
     members: Vec<Member>,
     /// Login identities, by email.
     identities: Vec<(String, MemberId)>,
@@ -263,6 +268,20 @@ impl FakeApp {
             state.identities.push((SETUP_EMAIL.into(), alex()));
         }
         app
+    }
+
+    /// The household counts in `currency` (S-017).
+    pub fn count_in(&self, currency: Unit) {
+        self.lock().currency = Some(currency);
+    }
+
+    pub fn fail_change_currency(&self, error: ChangeCurrencyError) {
+        self.lock().change_currency_error = Some(error);
+    }
+
+    /// The changes of the currency the API passed on, with the acting member.
+    pub fn changed_currencies(&self) -> Vec<(MemberId, ChangeCurrency)> {
+        self.lock().changed_currencies.clone()
     }
 
     pub fn add_existing_member(&self, name: &str) -> MemberId {
@@ -571,6 +590,27 @@ fn member(id: MemberId, name: &str) -> Member {
     }
 }
 
+/// The version of the fake's household: from first setup, by Alex.
+pub fn household_version() -> Version {
+    Version {
+        number: 1,
+        recorded_at: "2026-11-28T03:00:00Z".parse().unwrap(),
+        recorded_by: alex(),
+    }
+}
+
+/// The fake's household in `currency`, at `version`.
+pub fn household_in(currency: Unit, version: Version) -> Household {
+    Household {
+        id: iasion_app::HouseholdId::from_uuid(uuid::Uuid::from_u128(1)),
+        time_zone: tokyo(),
+        currency,
+        boundary: vec![alex().party()],
+        opening_party: PartyId::from_uuid(uuid::Uuid::from_u128(2)),
+        version,
+    }
+}
+
 /// The ID of the member added as number `index + 1`, Alex being the first, as the API
 /// shows it.
 pub fn member_id(index: usize) -> String {
@@ -656,6 +696,8 @@ impl Application for FakeApp {
                         .clone(),
                     time_zone: tokyo(),
                     today: jiff::civil::date(2026, 11, 29),
+                    currency: state.currency.unwrap_or(Unit::Eur),
+                    household_version: household_version(),
                 }),
                 None => Session::Denied,
             }
@@ -678,6 +720,30 @@ impl Application for FakeApp {
                 state.members.push(member(alex(), setup.member_name.trim()));
                 state.identities.push((email, alex()));
                 Ok(alex())
+            }
+        };
+        Box::pin(async move { result })
+    }
+
+    fn change_currency(
+        &self,
+        acting: MemberId,
+        change: ChangeCurrency,
+    ) -> BoxFuture<'_, Result<Household, ChangeCurrencyError>> {
+        let mut state = self.lock();
+        state.changed_currencies.push((acting, change.clone()));
+        let result = match state.change_currency_error.take() {
+            Some(error) => Err(error),
+            None => {
+                state.currency = Unit::from_code(&change.currency);
+                Ok(household_in(
+                    state.currency.unwrap(),
+                    Version {
+                        number: change.version + 1,
+                        recorded_by: acting,
+                        ..household_version()
+                    },
+                ))
             }
         };
         Box::pin(async move { result })

@@ -134,6 +134,21 @@ mod tests {
         assert_eq!(problems(NAME, sql).len(), 1);
     }
 
+    /// Dropping a constraint removes no data and lets the previous release write what it
+    /// wrote before (ADR-0040, decision 11).
+    #[test]
+    fn dropping_a_constraint_removes_nothing() {
+        let sql = "ALTER TABLE ledger.accounts DROP CONSTRAINT accounts_unit_check;";
+        assert_eq!(problems(NAME, sql), Vec::<String>::new());
+        for sql in [
+            "ALTER TABLE ledger.accounts DROP COLUMN unit;",
+            "ALTER TABLE ledger.accounts DROP CONSTRAINT a, DROP COLUMN unit;",
+            "DROP TABLE ledger.accounts;",
+        ] {
+            assert_eq!(problems(NAME, sql).len(), 1, "{sql}");
+        }
+    }
+
     #[test]
     fn a_quoted_other_schema_fails() {
         assert_eq!(
