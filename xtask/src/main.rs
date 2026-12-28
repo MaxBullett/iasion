@@ -4,6 +4,7 @@
 mod database;
 mod deps;
 mod dev_access;
+mod docs;
 mod e2e;
 mod migrations;
 mod notices;
@@ -14,6 +15,7 @@ mod sqlx_prepare;
 mod supply_chain;
 mod web;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -32,13 +34,14 @@ const USAGE: &str = "usage: cargo xtask <command>
 
 commands:
   check     format, clippy, dependency edges, migrations, quadlets, pins, shell
-            scripts, context crates without `postgres`, and that
+            scripts, docs, context crates without `postgres`, and that
             crates/api/openapi.json and .sqlx/ are up to date
   test      all tests of the workspace with all features
   deps      dependency edges against the context map (ADR-0034, ADR-0035)
   migrations  migration names, and one schema per migration (ADR-0033)
   quadlets  the units in deploy/quadlets (ADR-0040)
   pins      versions pinned in several places agree (ADR-0039)
+  docs      links between the Markdown files, the ADR index, and the length of ADRs
   shellcheck  every shell script of the repository (ADR-0044)
   features  build and test each context crate with `postgres` off (ADR-0034)
   openapi   regenerate crates/api/openapi.json from the code, and the web client
@@ -75,6 +78,7 @@ fn main() -> ExitCode {
         Some("migrations") => migrations(),
         Some("quadlets") => quadlets(),
         Some("pins") => pins(),
+        Some("docs") => docs(),
         Some("shellcheck") => shellcheck(),
         Some("features") => features(),
         Some("openapi") => openapi(false).and_then(|()| web::generate_client()),
@@ -121,6 +125,7 @@ fn check() -> Result<(), String> {
     quadlets()?;
     pins()?;
     shellcheck()?;
+    docs()?;
     features()?;
     sqlx_prepare::prepare(true)?;
     openapi(true)
@@ -275,6 +280,42 @@ fn pins() -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("pins:\n  {}", found.join("\n  ")))
+    }
+}
+
+fn docs() -> Result<(), String> {
+    // With files not added yet, and without ignored ones: a link to those works only here.
+    let output = Command::new("git")
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .output()
+        .map_err(|error| format!("docs: git ls-files: {error}"))?;
+    if !output.status.success() {
+        return Err("docs: git ls-files failed".to_string());
+    }
+    let listed = String::from_utf8_lossy(&output.stdout);
+    // A deleted file is listed until the deletion is staged.
+    let files: BTreeSet<String> = listed
+        .split_terminator('\0')
+        .filter(|path| Path::new(path).exists())
+        .map(String::from)
+        .collect();
+    let mut documents = BTreeMap::new();
+    for path in files.iter().filter(|path| path.ends_with(".md")) {
+        let text = fs::read_to_string(path).map_err(|error| format!("docs: {path}: {error}"))?;
+        documents.insert(path.clone(), text);
+    }
+    let problems = docs::problems(&files, &documents);
+    if problems.is_empty() {
+        println!("docs: {} Markdown files agree", documents.len());
+        Ok(())
+    } else {
+        Err(format!("docs:\n  {}", problems.join("\n  ")))
     }
 }
 

@@ -123,6 +123,7 @@ ignoring case, `#` for comments. A hook says where it found a term, and never pr
 | `openapi.json` and the frontend's types match the code | `cargo xtask check`, `web-check` |
 | A version pinned in several places is the same in all | `cargo xtask pins` |
 | Shell scripts are sound | shellcheck |
+| Links between documents lead to a file and a heading, the ADR index is complete, no document cites a deleted ADR, and an ADR has at most 700 words | `cargo xtask docs` |
 
 After changing a query, run `./dev x sqlx-prepare`. After changing the API, run `./dev x openapi`.
 Both write files that are committed.
@@ -147,6 +148,7 @@ push to `main`:
 | Job | What it does |
 |---|---|
 | `secrets` | Scans every commit for secrets, and tests the git hooks |
+| `docs` | Links between documents, the ADR index and the length of ADRs |
 | `rust` | The checks, the migrations on an empty database, whether the app starts, every Rust test |
 | `web` | Install from the lockfile, lint, format, types, unit tests, the generated types |
 | `e2e` | The end-to-end tests in Chromium and Firefox, in four parts. A failed run keeps its traces for 7 days |
@@ -154,8 +156,8 @@ push to `main`:
 | `image` | Builds the image and runs it as on a host |
 | `publish` | On `main` only, once all others pass: pushes the image that was tested |
 
-- A pull request that changes only Markdown outside `web/` skips all but `secrets`. A new check
-  that reads Markdown must not be skipped with them.
+- A pull request that changes only Markdown outside `web/` skips all but `secrets` and `docs`. A
+  new check that reads Markdown must not be skipped with them.
 - CI cannot check private terms, because the list is private. For real names, the hooks and
   review are all there is.
 - A new job has to be added to the required checks by hand, see below.
@@ -186,8 +188,8 @@ Set by hand, so this list is what to compare them with.
   - Restrict deletions, block force pushes, require linear history and signed commits.
   - Require a pull request, with 0 approvals, all comments resolved, and squash as the only way
     to merge.
-  - Require these checks, on a branch that is up to date: `secrets`, `rust`, `web`, `e2e`,
-    `supply-chain`, `image`.
+  - Require these checks, on a branch that is up to date: `secrets`, `docs`, `rust`, `web`,
+    `e2e`, `supply-chain`, `image`.
 - **Actions → General:** actions must be pinned to a full commit; workflows can only read contents
   and packages, and cannot create or approve pull requests; workflows of outside contributors
   need approval.

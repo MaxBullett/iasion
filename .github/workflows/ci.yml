@@ -82,6 +82,22 @@ jobs:
       - name: Test the git hooks
         run: sh .githooks/test.sh
 
+  docs:
+    # Never skipped: it reads what a change to Markdown only changes.
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Links, the ADR index and the length of ADRs
+        run: cargo xtask docs
+
   rust:
     name: rust
     needs: changes
@@ -430,7 +446,7 @@ jobs:
     # and `main`. Nothing is built here. The only job that may write packages.
     name: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [secrets, rust, web, e2e, supply-chain, image]
+    needs: [secrets, docs, rust, web, e2e, supply-chain, image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
