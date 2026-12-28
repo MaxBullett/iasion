@@ -418,6 +418,26 @@ Proposal: it is current again. Undoing a mistake should not cost the purpose, an
 
 Status: open, decide with S-010
 
+## OQ-055: Does a period that cuts through an aggregate flow add up?
+
+Raised while writing the views spec.
+
+S-013 asks for two things that cannot both hold. Every period leads from opening to closing
+through in, out and between members. And an aggregate flow whose interval only partly
+overlaps the period is left out of in and out (ADR-0009, ADR-0021). But positions include it
+from its last day.
+
+Example: groceries of EUR 640.00 for 1 to 31 Oct, viewed from 15 Oct to 15 Nov. The opening
+figure is from before the flow, the closing figure includes it, and in and out leave it out.
+The view is off by EUR 640.00. If the interval ends after the period, no figure has the flow
+and the view adds up.
+
+Proposal: a line of its own between opening and closing for what is left out, naming each such
+flow. The view adds up, and shows the money without claiming when it was spent. The line needs
+a name in the glossary.
+
+Status: open, decide with S-013
+
 ## Answered
 
 | ID | Question | Answered in |
