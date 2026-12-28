@@ -39,7 +39,16 @@ export const memberSession: Session = {
   ...setupSession,
   first_setup_pending: false,
   member: { id: householdMembers[0]!.id, name: 'Alex' },
-  household: { time_zone: 'Asia/Tokyo', today: '2026-11-29' },
+  household: {
+    time_zone: 'Asia/Tokyo',
+    today: '2026-11-29',
+    currency: { code: 'EUR', decimals: 2 },
+    version: {
+      number: 1,
+      recorded_at: '2026-11-28T03:00:00Z',
+      recorded_by: '019acb3e-0000-7000-8000-000000000001',
+    },
+  },
 }
 
 function problem(body: Problem) {

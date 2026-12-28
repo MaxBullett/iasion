@@ -25,7 +25,7 @@ Code cites these by number, so the numbers stay.
    Podman goes back to the previous image. The app does not start while migrations are pending.
 10. **Every migration leaves the previous release working,** since going back runs it on the new
     schema.
-11. **A migration that removes something** is marked `contract`, ships a release later, and runs only
+11. **A migration that removes something,** other than a constraint, is marked `contract`, ships a release later, and runs only
     after its backup was restored once as proof. Until that is built, it is refused.
 12. **A dump every night and before every migration,** encrypted and copied off the VM with restic.
 13. **No point-in-time recovery.** Up to a day of entries can be lost.

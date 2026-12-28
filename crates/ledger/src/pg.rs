@@ -345,6 +345,30 @@ pub async fn latest_transaction_version(
     .transpose()
 }
 
+/// Whether any amount counts: a transaction or a checkpoint that is not void, those of an
+/// opening balance included. While one does, the household's currency stays (S-017).
+pub async fn has_amounts(connection: &mut PgConnection) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM ledger.transactions t
+               JOIN LATERAL (
+                   SELECT voids FROM ledger.transaction_versions v
+                   WHERE v.transaction_id = t.id
+                   ORDER BY v.version DESC LIMIT 1
+               ) current ON NOT current.voids
+           ) OR EXISTS (
+               SELECT 1 FROM ledger.checkpoints c
+               JOIN LATERAL (
+                   SELECT voids FROM ledger.checkpoint_versions v
+                   WHERE v.checkpoint_id = c.id
+                   ORDER BY v.version DESC LIMIT 1
+               ) current ON NOT current.voids
+           ) AS "amounts!""#
+    )
+    .fetch_one(connection)
+    .await
+}
+
 /// The account of opening balance `id`, or `None` if there is no such opening balance.
 pub async fn opening_balance_account(
     connection: &mut PgConnection,
@@ -866,10 +890,7 @@ fn valid_time(first: Date, last: Date) -> ValidTime {
 
 /// A stored amount as `Money`. It was checked before it was written.
 fn money(amount: Decimal, unit: &str) -> sqlx::Result<Money> {
-    let unit = match unit {
-        "EUR" => Unit::Eur,
-        _ => return Err(sqlx::Error::Decode("unknown unit".into())),
-    };
+    let unit = Unit::from_code(unit).ok_or_else(|| sqlx::Error::Decode("unknown unit".into()))?;
     Money::new(amount, unit).map_err(|_| sqlx::Error::Decode("invalid amount".into()))
 }
 

@@ -74,6 +74,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/currencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The currencies a household can count in, by code (S-017). Served while first setup is
+         *     pending too, which asks for one.
+         */
+        get: operations["list_currencies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/household": {
         parameters: {
             query?: never;
@@ -88,6 +108,27 @@ export interface paths {
          *     (ADR-0024).
          */
         post: operations["first_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/household/currency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Changes the household's currency, recorded by the signed-in member (S-017), while no
+         *     amount counts. To the one it has stores nothing. Answers with the household as the session
+         *     shows it.
+         */
+        post: operations["change_currency"];
         delete?: never;
         options?: never;
         head?: never;
@@ -247,7 +288,12 @@ export interface components {
             opening_balance: components["schemas"]["AccountOpeningBalance"] | null;
             /** @description In the order the parties were created. Their shares sum to exactly 1. */
             owners: components["schemas"]["AccountOwner"][];
-            /** @description The units the account holds: `["EUR"]` for every account in R1 (ADR-0055). */
+            /**
+             * @description The units the account holds: the household's currency for every account in R1 (S-017).
+             * @example [
+             *       "EUR"
+             *     ]
+             */
             units: string[];
         };
         AccountInstitution: {
@@ -306,8 +352,31 @@ export interface components {
          * @enum {string}
          */
         CounterpartyKindName: "natural_person" | "legal_entity" | "institution" | "public_body" | "aggregate";
+        /** @description A currency amounts can be in: a national currency of ISO 4217. */
+        Currency: {
+            /** @example EUR */
+            code: string;
+            /**
+             * Format: int32
+             * @description How many decimals an amount in it has: 2 for the euro, 0 for the yen.
+             */
+            decimals: number;
+        };
+        /** @description Changing the household's currency (S-017). */
+        CurrencyChange: {
+            /**
+             * @description The code of one of `GET /api/currencies`.
+             * @example EUR
+             */
+            currency: string;
+            /**
+             * Format: int32
+             * @description The number of the household's version it replaces, which must be the current one.
+             */
+            version: number;
+        };
         /** @description A fact as its own routes answer it, in its current version. */
-        Current: components["schemas"]["Transaction"] | components["schemas"]["Account"];
+        Current: components["schemas"]["Transaction"] | components["schemas"]["Account"] | components["schemas"]["Household"];
         /** @description A transaction in the way of an opening balance's correction or void. */
         DatedTransaction: {
             /**
@@ -342,8 +411,16 @@ export interface components {
             /** @description The member who recorded it. */
             recorded_by: string;
         };
-        /** @description First setup: the first member's name and the household's time zone (S-001). */
+        /**
+         * @description First setup: the first member's name, and the household's time zone (S-001) and currency
+         *     (S-017).
+         */
         FirstSetup: {
+            /**
+             * @description The code of one of `GET /api/currencies`.
+             * @example EUR
+             */
+            currency: string;
             /** @description As entered; stored trimmed, and rejected if empty. */
             member_name: string;
             /** @description An IANA time zone name, spelt as the IANA database spells it. */
@@ -374,6 +451,20 @@ export interface components {
             /** @description `null` for a system party (ADR-0048). */
             name: string | null;
         };
+        /** @description The household as the session shows it. */
+        Household: {
+            /** @description What every amount is recorded and shown in (S-017). */
+            currency: components["schemas"]["Currency"];
+            /** @description The household's IANA time zone (ADR-0030). */
+            time_zone: string;
+            /**
+             * Format: date
+             * @description Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13).
+             */
+            today: string;
+            /** @description What a change of the currency names. */
+            version: components["schemas"]["FactVersion"];
+        };
         /** @description A member of the household. */
         Member: {
             id: string;
@@ -397,7 +488,11 @@ export interface components {
              * @example -120.50
              */
             amount: string;
-            unit: components["schemas"]["UnitCode"];
+            /**
+             * @description The household's currency, an ISO 4217 code (S-017).
+             * @example EUR
+             */
+            unit: string;
         };
         /** @description Registering an account (S-003). */
         NewAccount: {
@@ -510,6 +605,11 @@ export interface components {
              *     problems about one account of a recording: that account (ADR-0072, decision 7).
              */
             accounts?: string[] | null;
+            /**
+             * @description `not-the-household-currency` only: the household's currency, an ISO 4217 code.
+             * @example EUR
+             */
+            currency?: string | null;
             current?: components["schemas"]["Current"] | null;
             /**
              * Format: date
@@ -579,7 +679,7 @@ export interface components {
             email: string;
             /** @description No household exists yet; only first setup can follow (ADR-0024). */
             first_setup_pending: boolean;
-            household: components["schemas"]["SessionHousehold"] | null;
+            household: components["schemas"]["Household"] | null;
             member: components["schemas"]["MemberRef"] | null;
             /** @description The commit the running release was built from, or `dev` for a local build. */
             revision: string;
@@ -588,16 +688,6 @@ export interface components {
              * @description Version of the latest applied migration; `null` before the first.
              */
             schema_version: number | null;
-        };
-        /** @description The household as the session shows it. */
-        SessionHousehold: {
-            /** @description The household's IANA time zone (ADR-0030). */
-            time_zone: string;
-            /**
-             * Format: date
-             * @description Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13).
-             */
-            today: string;
         };
         /**
          * @description An ownership share: an exact fraction greater than 0 and at most 1, reduced in
@@ -669,11 +759,6 @@ export interface components {
             /** Format: date */
             last: string;
         };
-        /**
-         * @description The units of R1: EUR only.
-         * @enum {string}
-         */
-        UnitCode: "EUR";
         /** @description The version a void replaces, which must be the current one (ADR-0031). */
         VoidedVersion: {
             /** Format: int32 */
@@ -766,7 +851,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`); for the opening balance, a date after today (`after-today`, naming `today`), an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            /** @description An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`); for the opening balance, a date after today (`after-today`, naming `today`), an amount in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -838,7 +923,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An implicit account (`implicit-account`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            /** @description An implicit account (`implicit-account`); a first day after today (`after-today`, naming `today`); an amount in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -956,6 +1041,26 @@ export interface operations {
             };
         };
     };
+    list_currencies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The currencies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Currency"][];
+                };
+            };
+        };
+    };
     first_setup: {
         parameters: {
             query?: never;
@@ -1005,7 +1110,67 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description An empty name (`empty-name`) or an unknown time zone (`unknown-time-zone`) */
+            /** @description An empty name (`empty-name`), an unknown time zone (`unknown-time-zone`) or currency (`unknown-currency`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No database */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    change_currency: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurrencyChange"];
+            };
+        };
+        responses: {
+            /** @description The household in its new currency */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Household"];
+                };
+            };
+            /** @description Not a change of the currency (`invalid-body`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another version is current (`version-not-current`, with the household in `current`); an opening balance or a transaction that is not void is in the current currency (`currency-in-use`); or no household exists yet (`first-setup-pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An unknown currency (`unknown-currency`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1175,7 +1340,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Transactions on the account are before the first day (`facts-before-first-day`, naming them in `transactions`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
+            /** @description Transactions on the account are before the first day (`facts-before-first-day`, naming them in `transactions`); a first day after today (`after-today`, naming `today`); an amount in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1399,7 +1564,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A flow with an account on neither side (`no-household-account`); a flow to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a flow points at what it is about in `pointer`, such as `/flows/1/amount` or `/flows/0/to` (ADR-0072, decision 7) */
+            /** @description A flow with an account on neither side (`no-household-account`); a flow to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a flow points at what it is about in `pointer`, such as `/flows/1/amount` or `/flows/0/to` (ADR-0072, decision 7) */
             422: {
                 headers: {
                     [name: string]: unknown;

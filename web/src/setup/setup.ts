@@ -20,7 +20,8 @@ export const UNKNOWN_TIME_ZONE_MESSAGE = 'Choose a time zone from the list, e.g.
 export async function runFirstSetup(client: ApiClient, form: SetupForm): Promise<SetupResult> {
   try {
     const { data, error, response } = await client.POST('/api/household', {
-      body: { member_name: form.memberName, time_zone: form.timeZone },
+      // The form asks for the currency with the rest of S-017.
+      body: { member_name: form.memberName, time_zone: form.timeZone, currency: 'EUR' },
     })
     if (data) return { kind: 'done', member: data.member }
     switch (error?.type) {

@@ -340,7 +340,10 @@ async fn an_amount_not_in_whole_cents_is_passed_on_and_rejected() {
         StatusCode::UNPROCESSABLE_ENTITY,
         problem::NOT_WHOLE_MINOR_UNITS,
     );
-    assert_eq!(reply.json()["title"], "The amount is not in whole cents");
+    assert_eq!(
+        reply.json()["title"],
+        "The amount has more decimals than its currency"
+    );
     assert_eq!(
         api.app.recorded_opening_balances()[0]
             .1
@@ -445,7 +448,7 @@ async fn a_malformed_starting_point_is_rejected() {
         from(json!("2026-10-01"), eur(Value::Null)),
         from(
             json!("2026-10-01"),
-            json!({ "amount": "2450.00", "unit": "USD" }),
+            json!({ "amount": "2450.00", "unit": "XAU" }),
         ),
         from(
             json!("2026-10-01"),
@@ -586,7 +589,7 @@ async fn registering_with_a_malformed_opening_balance_is_rejected() {
         json!({ "first_day": "01.10.2026", "balance": { "amount": "2450.00", "unit": "EUR" } }),
         json!({ "first_day": "2026-10-01", "balance": { "amount": 2450, "unit": "EUR" } }),
         json!({ "first_day": "2026-10-01", "balance": { "amount": "2,450.00", "unit": "EUR" } }),
-        json!({ "first_day": "2026-10-01", "balance": { "amount": "2450.00", "unit": "USD" } }),
+        json!({ "first_day": "2026-10-01", "balance": { "amount": "2450.00", "unit": "XAU" } }),
         json!({ "first_day": "tomorrow", "balance": { "amount": "0.00", "unit": "EUR" } }),
     ] {
         let reply = api

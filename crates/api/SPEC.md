@@ -40,7 +40,7 @@ Every response carries its request ID in `x-request-id`. The logs carry the same
 
 | Value | Looks like | Notes |
 |---|---|---|
-| Amount | `{"amount": "54.20", "unit": "EUR"}` | A decimal string, never a JSON number, which JavaScript would round. A flow's has no sign. EUR is the only unit |
+| Amount | `{"amount": "54.20", "unit": "EUR"}` | A decimal string, never a JSON number, which JavaScript would round. A flow's has no sign. The unit is the household's currency, and answers have its decimals |
 | Date | `"2026-10-28"` | |
 | Interval | `{"first": "2026-10-01", "last": "2026-10-31"}` | Both days count |
 | Instant | `"2026-10-28T14:32:05Z"` | In UTC |
@@ -58,8 +58,10 @@ Every response carries its request ID in `x-request-id`. The logs carry the same
 
 | Route | What it does | Spec |
 |---|---|---|
-| `GET /api/session` | Who is signed in, whether first setup is pending, today, and the running release | [Access](../access/SPEC.md) |
+| `GET /api/session` | Who is signed in, whether first setup is pending, today, the household's time zone and currency, and the running release | [Access](../access/SPEC.md) |
 | `POST /api/household` | First setup. The only command before a household exists | [Household](../household/SPEC.md#first-setup) |
+| `POST /api/household/currency` | Changes the currency. Names the `version` of the household it replaces, and answers with the household as the session shows it | [Household](../household/SPEC.md#changing-the-currency) |
+| `GET /api/currencies` | The currencies to choose from, with their decimals. Served before a household exists | [Household](../household/SPEC.md#the-household) |
 | `GET /api/members`<br>`POST /api/members` | Members, in the order they were added | [Household](../household/SPEC.md#parties) |
 | `GET /api/counterparties`<br>`POST /api/counterparties` | Counterparties, in the order they were registered | [Household](../household/SPEC.md#parties) |
 | `GET /api/accounts`<br>`POST /api/accounts` | Registered accounts with their owners and opening balance. Registering can record the opening balance too, all or nothing | [Ledger](../ledger/SPEC.md#accounts) |
@@ -155,6 +157,9 @@ A problem about a flow has a `pointer` to the part of the request at fault, such
 | `same-name` | 409 | The name exists, see [Values](#values) | `parties` or `accounts` |
 | `empty-name` | 422 | A name is empty after trimming | |
 | `unknown-time-zone` | 422 | Not an IANA time zone | |
+| `unknown-currency` | 422 | Not a national currency of ISO 4217 | |
+| `currency-in-use` | 409 | The currency cannot change while an amount counts | |
+| `not-the-household-currency` | 422 | An amount in another currency than the household's. A unit that is no currency at all is `invalid-body` | The household's in `currency`, and for a flow `pointer` |
 | `shares-do-not-sum-to-one` | 422 | | `sum` |
 | `shares-too-precise` | 422 | A share is too large to store | |
 | `not-an-institution` | 422 | An account's institution is another kind of party | `parties` |
@@ -169,7 +174,7 @@ A problem about a flow has a `pointer` to the part of the request at fault, such
 | `before-opening-balance` | 422 | A flow before the account's first day | `accounts`, `opening_balance_date`, `first_day` |
 | `after-today` | 422 | A date in the future | `today` |
 | `ends-before-it-starts` | 422 | An interval | |
-| `zero-amount`, `not-whole-minor-units`, `amount-out-of-range` | 422 | An amount of zero, not in whole cents, or of 10^18 or more | |
+| `zero-amount`, `not-whole-minor-units`, `amount-out-of-range` | 422 | An amount of zero, with more decimals than its currency, or of 10^18 or more | |
 | `same-account` | 422 | A flow to where it comes from | |
 | `no-household-account` | 422 | A flow with no registered account on either side | |
 | `version-not-current` | 409 | The fact was corrected meanwhile | `current`: the whole fact as it is now |

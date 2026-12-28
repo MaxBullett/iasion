@@ -1024,6 +1024,7 @@ name = "iasion-household"
 version = "0.1.0"
 dependencies = [
  "iasion-shared-kernel",
+ "jiff",
  "jiff-sqlx",
  "sqlx",
  "uuid",

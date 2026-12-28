@@ -29,7 +29,8 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   account is one: an account with a party outside the boundary among its owners is
   rejected.
 - **Unit:** what is counted (currency, security units, property).
-- **Reporting currency:** the household's single currency for views. EUR in R1.
+- **Reporting currency:** the household's single currency, chosen at first setup. In R1 every
+  amount is recorded in it.
 - **Minor unit:** the smallest amount of a unit that is attributed to a member, e.g. the
   cent for EUR (ADR-0019).
 - **Position:** a quantity of a unit held in an account at a point in time.

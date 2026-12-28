@@ -35,8 +35,8 @@ pub fn problems(file_name: &str, sql: &str) -> Vec<String> {
     found
 }
 
-/// A migration that removes something is a contract migration (ADR-0040, decision
-/// 11). Before one runs, `migrate` must take a backup that is kept and prove it
+/// A migration that removes something other than a constraint is a contract migration
+/// (ADR-0040, decision 11). Before one runs, `migrate` must take a backup that is kept and prove it
 /// restores; until `iasion migrate` does that, contract migrations are refused, so that
 /// none runs without it.
 fn contract_problems(file_name: &str, words: &[String]) -> Vec<String> {
@@ -49,7 +49,10 @@ fn contract_problems(file_name: &str, words: &[String]) -> Vec<String> {
         .iter()
         .enumerate()
         .any(|(i, word)| match word.as_str() {
-            "drop" | "truncate" => true,
+            // A constraint holds no data, and without it the previous release can still
+            // write whatever it wrote before.
+            "drop" => words.get(i + 1).is_none_or(|next| next != "constraint"),
+            "truncate" => true,
             // `ON DELETE` in a foreign key removes nothing by itself.
             "delete" => i == 0 || words[i - 1] != "on",
             _ => false,

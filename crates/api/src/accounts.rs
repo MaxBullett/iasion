@@ -22,14 +22,10 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::household::{acting_member, empty_name, first_setup_pending, invalid_body};
+use crate::household::{empty_name, first_setup_pending, invalid_body, member_and_currency};
 use crate::problem::{self, ProblemType};
 use crate::transactions::FactVersion;
 use crate::{AppState, Caller};
-
-/// What every account holds in R1: EUR only (ADR-0055, decision 4). Not stored; until
-/// OQ-047 is decided, a constant of the release.
-const R1_UNITS: [&str; 1] = ["EUR"];
 
 /// A registered account (S-003).
 #[derive(Serialize, ToSchema)]
@@ -41,7 +37,8 @@ pub(crate) struct Account {
     /// `null` for an account at no institution, such as cash.
     #[schema(required = true)]
     institution: Option<AccountInstitution>,
-    /// The units the account holds: `["EUR"]` for every account in R1 (ADR-0055).
+    /// The units the account holds: the household's currency for every account in R1 (S-017).
+    #[schema(example = json!(["EUR"]))]
     units: Vec<String>,
     /// `null` for an account without a starting point: unknown, not zero (S-004).
     #[schema(required = true)]
@@ -74,14 +71,25 @@ pub(crate) struct AccountOpeningBalance {
 pub(crate) struct Money {
     #[schema(examples("2450.00", "-120.50"))]
     pub(crate) amount: String,
-    pub(crate) unit: UnitCode,
+    /// The household's currency, an ISO 4217 code (S-017).
+    #[schema(example = "EUR")]
+    pub(crate) unit: String,
 }
 
-/// The units of R1: EUR only.
-#[derive(Serialize, Deserialize, ToSchema)]
-pub(crate) enum UnitCode {
-    #[serde(rename = "EUR")]
-    Eur,
+impl From<iasion_app::Money> for Money {
+    fn from(money: iasion_app::Money) -> Self {
+        Self {
+            amount: money.amount().to_string(),
+            unit: money.unit().code().to_string(),
+        }
+    }
+}
+
+impl Money {
+    /// The unit it names; `Malformed` if there is no such currency.
+    pub(crate) fn unit(&self) -> Result<Unit, AmountError> {
+        Unit::from_code(&self.unit).ok_or(AmountError::Malformed)
+    }
 }
 
 /// Recording an opening balance (S-004): "From a day" (ADR-0069), tracked from
@@ -105,7 +113,7 @@ impl NewOpeningBalance {
         Ok(StartingPoint {
             first_day: civil_date(&self.first_day).ok_or(AmountError::Malformed)?,
             balance: amount(&self.balance.amount)?,
-            unit: Unit::Eur,
+            unit: self.balance.unit()?,
         })
     }
 }
@@ -145,10 +153,7 @@ impl AccountOpeningBalance {
             id: opening.id.to_string(),
             date: opening.date.to_string(),
             first_day: opening.first_day().to_string(),
-            balance: Money {
-                amount: opening.balance.amount().to_string(),
-                unit: UnitCode::Eur,
-            },
+            balance: opening.balance.into(),
             can_void,
             version: opening.version.into(),
         }
@@ -205,8 +210,9 @@ pub(crate) struct NewOwner {
     share: Share,
 }
 
-impl From<RegisteredAccount> for Account {
-    fn from(account: RegisteredAccount) -> Self {
+impl Account {
+    /// The account of a household that counts in `currency`.
+    pub(crate) fn of(account: RegisteredAccount, currency: Unit) -> Self {
         let can_void = account.can_void_opening_balance;
         Self {
             id: account.id.to_string(),
@@ -227,7 +233,7 @@ impl From<RegisteredAccount> for Account {
                 party: institution.party.to_string(),
                 name: institution.name,
             }),
-            units: R1_UNITS.iter().map(ToString::to_string).collect(),
+            units: vec![currency.code().to_string()],
             opening_balance: account
                 .opening_balance
                 .map(|opening| AccountOpeningBalance::new(opening, can_void)),
@@ -284,13 +290,17 @@ pub(crate) async fn list_accounts(
     State(state): State<AppState>,
     Extension(Caller(caller)): Extension<Caller>,
 ) -> Response {
-    if acting_member(&caller).is_none() {
+    let Some((_, currency)) = member_and_currency(&caller) else {
         return first_setup_pending();
-    }
+    };
     match state.app.accounts().await {
-        Ok(accounts) => {
-            Json(accounts.into_iter().map(Account::from).collect::<Vec<_>>()).into_response()
-        }
+        Ok(accounts) => Json(
+            accounts
+                .into_iter()
+                .map(|account| Account::of(account, currency))
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
         Err(_) => crate::database_unavailable(),
     }
 }
@@ -319,8 +329,9 @@ pub(crate) async fn list_accounts(
                 institution not of kind institution (`not-an-institution`), an owner \
                 that is not a member (`owner-not-a-member`), no such party \
                 (`unknown-party`) or an owner named twice (`duplicate-owner`); for the \
-                opening balance, a date after today (`after-today`, naming `today`), an \
-                amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more \
+                opening balance, a date after today (`after-today`, naming `today`), an amount in \
+                another currency than the household\'s (`not-the-household-currency`, naming it \
+                in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more \
                 (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
@@ -331,7 +342,7 @@ pub(crate) async fn register_account(
     Extension(Caller(caller)): Extension<Caller>,
     body: Result<Json<NewAccount>, JsonRejection>,
 ) -> Response {
-    let Some(acting) = acting_member(&caller) else {
+    let Some((acting, currency)) = member_and_currency(&caller) else {
         return first_setup_pending();
     };
     let register = match body.map(|Json(body)| body.command()) {
@@ -344,7 +355,9 @@ pub(crate) async fn register_account(
         Err(error) => return register_problem(error),
     };
     match find_account(&state, id).await {
-        Some(account) => (StatusCode::CREATED, Json(Account::from(account))).into_response(),
+        Some(account) => {
+            (StatusCode::CREATED, Json(Account::of(account, currency))).into_response()
+        }
         None => crate::database_unavailable(),
     }
 }
@@ -388,8 +401,10 @@ fn register_problem(error: RegisterAccountError) -> Response {
         RegisterAccountError::AfterToday { today } => problem::after_today(today.to_string()),
         RegisterAccountError::NotWholeMinorUnits => not_whole_minor_units(),
         RegisterAccountError::AmountOutOfRange => amount_out_of_range(),
-        RegisterAccountError::NotTheHouseholdCurrency { .. }
-        | RegisterAccountError::Unavailable => crate::database_unavailable(),
+        RegisterAccountError::NotTheHouseholdCurrency { currency } => {
+            problem::not_the_household_currency(currency, None)
+        }
+        RegisterAccountError::Unavailable => crate::database_unavailable(),
     }
 }
 
@@ -414,8 +429,9 @@ fn register_problem(error: RegisterAccountError) -> Response {
                 (`first-setup-pending`)"),
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "An implicit account (`implicit-account`); a first day after today \
-                (`after-today`, naming `today`); an amount not in whole cents \
-                (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)"),
+                (`after-today`, naming `today`); an amount in \
+                another currency than the household\'s (`not-the-household-currency`, naming it \
+                in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -426,7 +442,7 @@ pub(crate) async fn record_opening_balance(
     Path(id): Path<String>,
     body: Result<Json<NewOpeningBalance>, JsonRejection>,
 ) -> Response {
-    let Some(acting) = acting_member(&caller) else {
+    let Some((acting, currency)) = member_and_currency(&caller) else {
         return first_setup_pending();
     };
     let Ok(account) = id.parse::<AccountId>() else {
@@ -445,7 +461,9 @@ pub(crate) async fn record_opening_balance(
         return opening_balance_problem(error);
     }
     match find_account(&state, account).await {
-        Some(account) => (StatusCode::CREATED, Json(Account::from(account))).into_response(),
+        Some(account) => {
+            (StatusCode::CREATED, Json(Account::of(account, currency))).into_response()
+        }
         None => crate::database_unavailable(),
     }
 }
@@ -464,8 +482,10 @@ fn opening_balance_problem(error: RecordOpeningBalanceError) -> Response {
         RecordOpeningBalanceError::AfterToday { today } => problem::after_today(today.to_string()),
         RecordOpeningBalanceError::NotWholeMinorUnits => not_whole_minor_units(),
         RecordOpeningBalanceError::AmountOutOfRange => amount_out_of_range(),
-        RecordOpeningBalanceError::NotTheHouseholdCurrency { .. }
-        | RecordOpeningBalanceError::Unavailable => crate::database_unavailable(),
+        RecordOpeningBalanceError::NotTheHouseholdCurrency { currency } => {
+            problem::not_the_household_currency(currency, None)
+        }
+        RecordOpeningBalanceError::Unavailable => crate::database_unavailable(),
     }
 }
 
@@ -473,7 +493,7 @@ pub(crate) fn not_whole_minor_units() -> Response {
     problem::response(
         StatusCode::UNPROCESSABLE_ENTITY,
         ProblemType::NotWholeMinorUnits,
-        "The amount is not in whole cents",
+        "The amount has more decimals than its currency",
     )
 }
 

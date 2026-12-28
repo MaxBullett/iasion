@@ -161,6 +161,11 @@ each flow with the account it leaves and the one it goes to
 migrated database, but cannot read or record flows. To go back, restore the backup taken
 before the update (Backups, below); what was recorded since is lost.
 
+A release from before `20261228000001` knows no currency but EUR. It runs on the migrated
+database as long as the household counts in EUR (S-017). In any other currency it takes the
+household to count in EUR and cannot read its amounts, so do not enter anything with it: go
+forward to a fixed release instead.
+
 - Watch: `journalctl -u podman-auto-update -u iasion-migrate -u iasion-app`.
 - Update now: `podman auto-update`. See what would update: `podman auto-update --dry-run`.
 - Pin a release: set `IASION_IMAGE` to `ghcr.io/<owner>/iasion:<commit SHA>` and run

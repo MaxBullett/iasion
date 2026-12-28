@@ -105,6 +105,8 @@ fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(<Description as utoipa::OpenApi>::openapi())
         .routes(routes!(session))
         .routes(routes!(household::first_setup))
+        .routes(routes!(household::list_currencies))
+        .routes(routes!(household::change_currency))
         .routes(routes!(household::list_members, household::add_member))
         .routes(routes!(
             counterparties::list_counterparties,
@@ -285,22 +287,12 @@ struct Session {
     member: Option<household::MemberRef>,
     /// The household; `null` before first setup.
     #[schema(required = true)]
-    household: Option<SessionHousehold>,
+    household: Option<household::Household>,
     /// Version of the latest applied migration; `null` before the first.
     #[schema(required = true)]
     schema_version: Option<i64>,
     /// The commit the running release was built from, or `dev` for a local build.
     revision: String,
-}
-
-/// The household as the session shows it.
-#[derive(Serialize, ToSchema)]
-struct SessionHousehold {
-    /// The household's IANA time zone (ADR-0030).
-    time_zone: String,
-    /// Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13).
-    #[schema(format = Date)]
-    today: String,
 }
 
 /// Who is signed in, and the state of the installation.
@@ -325,10 +317,7 @@ async fn session(
     let (member, household) = match caller {
         AppSession::Member(signed_in) => (
             Some(household::MemberRef::of(&signed_in.member)),
-            Some(SessionHousehold {
-                time_zone: signed_in.time_zone.name().to_string(),
-                today: signed_in.today.to_string(),
-            }),
+            Some(household::Household::of(&signed_in)),
         ),
         AppSession::FirstSetupPending | AppSession::Denied => (None, None),
     };

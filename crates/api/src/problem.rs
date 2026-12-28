@@ -203,8 +203,12 @@ pub(crate) struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(format = Date)]
     first_day: Option<String>,
-    /// `version-not-current` only: the fact in its current version, a transaction, or for
-    /// an opening balance its account (ADR-0075, decision 9).
+    /// `not-the-household-currency` only: the household's currency, an ISO 4217 code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "EUR")]
+    currency: Option<String>,
+    /// `version-not-current` only: the fact in its current version, a transaction, for an
+    /// opening balance its account (ADR-0075, decision 9), or the household.
     #[serde(skip_serializing_if = "Option::is_none")]
     current: Option<Current>,
     /// `already-void` only: the version that voided the fact, with who recorded it and
@@ -223,6 +227,7 @@ pub(crate) struct Problem {
 pub(crate) enum Current {
     Transaction(Box<crate::transactions::Transaction>),
     Account(Box<crate::accounts::Account>),
+    Household(Box<crate::household::Household>),
 }
 
 /// A transaction in the way of an opening balance's correction or void.
@@ -526,6 +531,23 @@ pub(crate) fn after_today(today: String) -> axum::response::Response {
     })
 }
 
+/// 422 `not-the-household-currency`, naming the household's (S-017) and for a flow where the
+/// request names the other one.
+pub(crate) fn not_the_household_currency(
+    currency: iasion_app::Unit,
+    pointer: Option<String>,
+) -> axum::response::Response {
+    send(Problem {
+        currency: Some(currency.code().to_string()),
+        pointer,
+        ..problem(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            ProblemType::NotTheHouseholdCurrency,
+            "The amount is not in the household's currency",
+        )
+    })
+}
+
 /// 409 `version-not-current`, showing the current version (ADR-0031; ADR-0075,
 /// decision 9).
 pub(crate) fn version_not_current(current: Current) -> axum::response::Response {
@@ -650,6 +672,7 @@ fn problem(
         sum: None,
         opening_balance: None,
         today: None,
+        currency: None,
         opening_balance_date: None,
         first_day: None,
         current: None,

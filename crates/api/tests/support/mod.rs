@@ -569,7 +569,7 @@ impl FakeState {
 fn opening(starting_point: StartingPoint) -> (jiff::civil::Date, Money) {
     (
         starting_point.first_day.yesterday().unwrap(),
-        Money::eur(starting_point.balance).unwrap(),
+        Money::new(starting_point.balance, starting_point.unit).unwrap(),
     )
 }
 
@@ -1075,7 +1075,7 @@ impl FakeState {
                 from: side(flow.from, place(n, End::From))?,
                 to: side(flow.to, place(n, End::To))?,
                 // The app tells whole cents from the range; the fake needs neither.
-                amount: Money::eur(flow.amount)
+                amount: Money::new(flow.amount, flow.unit)
                     .map_err(|_| RecordTransactionError::NotWholeMinorUnits { flow: n })?,
             });
         }

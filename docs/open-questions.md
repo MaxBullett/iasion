@@ -260,7 +260,7 @@ Status: open, to be settled with S-013.
 
 Raised in review of OQ-046. For the multi-currency release.
 
-In R1 every flow is in EUR and an account records no currency. One model
+In R1 every flow is in the household's currency (S-017) and an account records none. One model
 for later: each household account names one currency, and an institution that holds
 several has one account per currency, as banks show them. Statements, checkpoints and
 opening balances are then single-currency, and a flow in the wrong currency is

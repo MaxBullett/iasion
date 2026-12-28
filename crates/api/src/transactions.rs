@@ -14,14 +14,14 @@ use axum::{Extension, Json};
 use iasion_app::{
     CorrectTransaction, CorrectTransactionError, CorrectedFlow, End, EnteredFlow, FlowId, MemberId,
     PartyId, Place, RecordTransaction, RecordTransactionError, RecordedCursor, RecordedTransaction,
-    RecordedTransactions, TransactionAccount, TransactionId, TransactionPage, Unit, ValidTime,
-    Version, VoidTransaction, VoidTransactionError,
+    RecordedTransactions, TransactionAccount, TransactionId, TransactionPage, ValidTime, Version,
+    VoidTransaction, VoidTransactionError,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::accounts::{AmountError, Money, UnitCode, amount, civil_date};
+use crate::accounts::{AmountError, Money, amount, civil_date};
 use crate::household::{acting_member, first_setup_pending, invalid_body};
 use crate::problem::{self, About, Current, ProblemType};
 use crate::{AppState, Caller};
@@ -134,7 +134,7 @@ fn entered(
         from: from.command()?,
         to: to.command()?,
         amount: unsigned(amount, n)?,
-        unit: Unit::Eur,
+        unit: amount.unit().map_err(|_| BodyError::Malformed)?,
     })
 }
 
@@ -349,10 +349,7 @@ impl From<RecordedTransaction> for Transaction {
                     id: flow.id.to_string(),
                     from: flow.from.into(),
                     to: flow.to.into(),
-                    amount: Money {
-                        amount: flow.amount.amount().to_string(),
-                        unit: UnitCode::Eur,
-                    },
+                    amount: flow.amount.into(),
                 })
                 .collect(),
         }
@@ -383,7 +380,9 @@ impl From<RecordedTransaction> for Transaction {
                 an account's opening balance (`before-opening-balance`, naming \
                 `opening_balance_date` and `first_day`); a date or an interval's last day \
                 after today (`after-today`, naming `today`); an amount of zero \
-                (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or \
+                (`zero-amount`), in another currency than the household's \
+                (`not-the-household-currency`, naming it in `currency`), with more decimals \
+                than it has (`not-whole-minor-units`) or of 10^18 or \
                 more (`amount-out-of-range`). A problem about an account names it in \
                 `accounts`, one about a party in `parties`, and one about a flow points \
                 at what it is about in `pointer`, such as `/flows/1/amount` or \
@@ -682,11 +681,16 @@ fn side(at: Place) -> String {
     }
 }
 
+/// Where in the request the amount of the flow at `flow` is.
+fn amount_of(flow: usize) -> String {
+    format!("/flows/{flow}/amount")
+}
+
 /// A problem about the amount of the flow at `flow`, pointing at it (ADR-0072,
 /// decision 7).
 fn amount_problem(problem_type: ProblemType, flow: usize) -> Response {
     let title = match problem_type {
-        ProblemType::NotWholeMinorUnits => "The amount is not in whole cents",
+        ProblemType::NotWholeMinorUnits => "The amount has more decimals than its currency",
         ProblemType::AmountOutOfRange => "The amount is too large",
         _ => "The amount is zero",
     };
@@ -694,7 +698,7 @@ fn amount_problem(problem_type: ProblemType, flow: usize) -> Response {
         problem_type,
         title,
         About {
-            pointer: Some(format!("/flows/{flow}/amount")),
+            pointer: Some(amount_of(flow)),
             ..About::default()
         },
     )
@@ -821,7 +825,9 @@ fn transaction_problem(error: RecordTransactionError) -> Response {
             ProblemType::EndsBeforeItStarts,
             "The interval ends before it starts",
         ),
-        RecordTransactionError::NotTheHouseholdCurrency { .. }
-        | RecordTransactionError::Unavailable => crate::database_unavailable(),
+        RecordTransactionError::NotTheHouseholdCurrency { flow, currency } => {
+            problem::not_the_household_currency(currency, Some(amount_of(flow)))
+        }
+        RecordTransactionError::Unavailable => crate::database_unavailable(),
     }
 }

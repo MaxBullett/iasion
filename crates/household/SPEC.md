@@ -1,6 +1,6 @@
 # Household
 
-Who the household is: its members and its time zone. Also every other party that money comes
+Who the household is: its members, its time zone and its currency. Also every other party that money comes
 from or goes to.
 
 Every other context builds on this one, and refers to its members and parties by ID. Terms are
@@ -17,6 +17,23 @@ Parts marked **not built** are decided, but no story has built them yet.
   database is compiled into the program, so changed rules arrive with a new release.
 - **Today** is the current date in that time zone. The application layer works it out and
   passes it to whatever needs it.
+- **Currency:** one of the 155 national currencies of ISO 4217, by its code, such as `JPY`.
+  Every amount is recorded and shown in it, with the decimals ISO 4217 gives it. The list is
+  compiled into the program ([S-017](../../docs/stories/s-017-choose-the-currency.md), Source).
+
+### Changing the currency
+
+Any member can change it as long as **no amount counts**: no transaction and no checkpoint that
+is not void. An opening balance has both, so it holds the currency even at 0.00. Nothing is ever
+converted.
+
+Checks, in this order:
+
+1. The new currency is known.
+2. The version it replaces is the current one.
+3. No amount counts, unless the currency is the one the household has. Then nothing is stored.
+
+Void amounts stay stored in the currency they were recorded in.
 
 ## Parties
 
@@ -46,7 +63,7 @@ Parts marked **not built** are decided, but no story has built them yet.
 
 First setup creates, all or nothing:
 
-- the household with its time zone,
+- the household with its time zone and its currency,
 - the first member,
 - the opening party with its implicit account,
 - the login identity that lets the first member sign in ([Access](../access/SPEC.md)).
@@ -59,6 +76,7 @@ Checks, in this order:
 2. The request comes from the email named for first setup.
 3. The member's name is not empty.
 4. The time zone is known.
+5. The currency is known.
 
 Of two first setups at the same moment, one is rejected because a household exists.
 
@@ -76,6 +94,8 @@ A corrected version says how it always was. Nothing here has a date from which i
   account names it as its institution.
 - **The time zone** can be corrected. That changes what today is from then on, and never a
   date already recorded. No story covers this yet.
+- **The currency** can be [changed](#changing-the-currency) while no amount counts. This one is
+  built.
 - **Voiding a party** is possible only while no current fact refers to it. Its implicit account
   is part of it and is voided with it. These refer to a party:
   - an account it owns or is the institution of, its implicit account aside,
@@ -93,18 +113,22 @@ no version can change it.
 
 Adding a member and registering a counterparty lock the household before they look at the
 names. So of two parties added under one name at the same moment, the second gets the
-warning. First setup needs no lock: the table holds one household at most.
+warning. Changing the currency takes the same lock, and every command that writes an amount
+shares it. So amounts can be recorded side by side, but none in a currency the household is just
+leaving. First setup needs no lock: the table holds one household at most.
 
 ## What it asks other contexts
 
 Before a correction or a void, and only to know whether it is allowed:
 
+- **Ledger:** does an amount count? For changing the currency.
 - **Ledger:** does a current fact refer to this party?
 - **Access:** does a login identity map to this member?
 
 Household defines the questions and the other context answers them, so that it depends on
-neither. ([ADR-0032](../../docs/adr/0032-r1-bounded-contexts.md)) **Not built (S-015).**
+neither. ([ADR-0032](../../docs/adr/0032-r1-bounded-contexts.md)) Only the first is built, the
+others come with S-015.
 
 ## Stories
 
-S-001 and S-002 are built. S-015 will add to this spec.
+S-001 and S-002 are built, and S-017 except for its interface. S-015 will add to this spec.

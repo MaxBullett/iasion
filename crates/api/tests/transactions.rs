@@ -334,7 +334,7 @@ async fn the_apps_rejections_are_problems() {
             RecordTransactionError::NotWholeMinorUnits { flow: 0 },
             StatusCode::UNPROCESSABLE_ENTITY,
             problem::NOT_WHOLE_MINOR_UNITS,
-            "The amount is not in whole cents",
+            "The amount has more decimals than its currency",
         ),
         (
             RecordTransactionError::AmountOutOfRange { flow: 0 },
@@ -556,7 +556,7 @@ async fn a_malformed_body_is_rejected() {
         with_flow("amount", money("abc")),
         with_flow("amount", money("")),
         with_flow("amount", money("3,800.00")),
-        with_flow("amount", json!({ "amount": "3800.00", "unit": "USD" })),
+        with_flow("amount", json!({ "amount": "3800.00", "unit": "XAU" })),
         with("note", json!(42)),
         with("note", json!(["October salary"])),
     ] {

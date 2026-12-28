@@ -27,7 +27,7 @@ describe('runFirstSetup', () => {
 
     await runFirstSetup(client, { memberName: ' Alex ', timeZone: 'Asia/Tokyo' })
 
-    expect(received).toEqual([{ member_name: ' Alex ', time_zone: 'Asia/Tokyo' }])
+    expect(received).toEqual([{ member_name: ' Alex ', time_zone: 'Asia/Tokyo', currency: 'EUR' }])
   })
 
   it('returns the first member', async () => {

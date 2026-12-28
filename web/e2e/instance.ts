@@ -197,7 +197,7 @@ export async function setUpHousehold(
   if (!currentOrigin) throw new Error('setUpHousehold runs inside a test')
   // Commands must come from the app's own origin (ADR-0037, decision 11).
   const response = await request.post('/api/household', {
-    data: { member_name: setup.memberName, time_zone: setup.timeZone },
+    data: { member_name: setup.memberName, time_zone: setup.timeZone, currency: 'EUR' },
     headers: { origin: currentOrigin },
   })
   expect(response.status(), await response.text()).toBe(201)
