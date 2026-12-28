@@ -94,6 +94,7 @@ ignoring case, `#` for comments. A hook says where it found a term, and never pr
   in CI.
 - Before pushing a change to layout or input, run `./dev e2e --all`. Some faults show only in
   Firefox.
+- Nothing runs in Safari. What matters on an iPhone has to be tried on one.
 
 ## What the checks enforce
 
