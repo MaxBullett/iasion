@@ -655,6 +655,11 @@ Acceptance criteria:
   rejected. The kind of a system party cannot be corrected either.
 - Given member Sam, when I try to make Sam a party outside the boundary, or party
   "ACME GmbH" a member, then it is rejected.
+- Given member Sam, when I correct their name, then views use the new name and the
+  earlier version is still stored with its recorded time.
+- Given member Sam owns an account, or a login identity maps to them, when I void Sam,
+  then it is rejected with a typed error naming what refers to them. Given neither, then
+  Sam is voided.
 - Given a purpose with a current assignment, when I void it, then it is rejected with a
   typed error naming the facts that refer to it.
 - Given a purpose that no current fact refers to, when I void it, then it can no longer
