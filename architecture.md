@@ -24,18 +24,18 @@ not ship UI.
 
 What enforces what:
 
-- **Household:** one household per instance and one opening party (ADR-0024,
-  ADR-0011); members are parties of kind natural person inside the boundary; a party
-  never crosses the boundary and never changes kind to or from system (ADR-0025).
+- **Household:** one household per instance and one opening party (ADR-0011); members are parties of kind natural person inside the boundary; a party
+  never crosses the boundary and never changes kind to or from system.
 - **Access:** a login identity maps to one member; a household keeps at least one
-  login identity (ADR-0024, ADR-0026).
+  login identity.
 - **Ledger:** the Account keeps its ownership shares summing to 1, its owners members
   unless it is an implicit account, its institution of kind institution, at most one
   non-void opening balance, none on an implicit account, and one checkpoint per date
-  (ADR-0015, ADR-0019, ADR-0023, ADR-0027, ADR-0030, ADR-0056). The Transaction nets
-  to zero per unit (ADR-0013). Flows on registered accounts are dated after the
-  opening balance, and no flow after today (ADR-0014, ADR-0015, ADR-0030).
-- **Classification:** purpose names are unique (ADR-0029); a purpose attaches only to
+  (ADR-0019). Every flow of a
+  Transaction goes from one account to another, at least one of them registered
+  (ADR-0013). Flows on registered accounts are dated after the opening balance, and no
+  flow after today (ADR-0014).
+- **Classification:** purpose names are unique; a purpose attaches only to
   a flow that can carry one, as Ledger says (ADR-0016).
 
 ### Later (provisional)
@@ -64,9 +64,9 @@ reverse.
 
 | Upstream | Downstream | Downstream uses | Port owned upstream, implemented downstream |
 |---|---|---|---|
-| Household | Access | Member IDs | Does a login identity map to this member? Asked before voiding a member (ADR-0026). |
-| Household | Ledger | Parties, their kinds, whether a party is a member | Does the Ledger refer to this party? Asked before voiding a party or correcting its kind away from institution (ADR-0025, ADR-0027). |
-| Ledger | Classification | Flows by transaction and flow ID; whether a flow can carry a purpose; whether it is current | none. An assignment whose flow is no longer current, or can no longer carry a purpose, is not current (ADR-0016, ADR-0017). |
+| Household | Access | Member IDs | Does a login identity map to this member? Asked before voiding a member. |
+| Household | Ledger | Parties, their kinds, whether a party is a member | Does the Ledger refer to this party? Asked before voiding a party or correcting its kind away from institution. |
+| Ledger | Classification | Flows by transaction and flow ID; whether a flow can carry a purpose; whether it is current | none. An assignment whose flow is no longer current, or can no longer carry a purpose, is not current (ADR-0016). |
 | Household, Ledger, Classification | Views | Names; positions, flows and member allocations; purposes and assignments | none |
 
 Rules:
@@ -74,20 +74,18 @@ Rules:
 - No context depends on a context downstream of it. There are no cycles.
 - Contexts refer to each other's things by ID only.
 - Every context keeps its facts and household data as versions with recorded time and
-  the recording member (ADR-0010, ADR-0025, ADR-0028), rejects a correction whose
-  version is no longer current (ADR-0031), and answers "as known on" a recorded time.
+  the recording member (ADR-0010), rejects a correction whose
+  version is no longer current, and answers "as known on" a recorded time.
 - Shared kernel, used by all contexts: IDs, exact amounts and minor units, civil dates
-  and intervals, UTC instants, versions, figure flags (ADR-0021), name comparison
-  (ADR-0029). Nothing else is shared.
+  and intervals, UTC instants, versions, figure flags (ADR-0021), name comparison. Nothing else is shared.
 
 ### Application layer
 
 Outside the contexts, and the only place that calls more than one of them in a command:
 
 - It verifies each request through Access and passes the acting member into every
-  command (ADR-0024, ADR-0028).
-- It computes today from the clock and the household's time zone and passes it in
-  (ADR-0030).
+  command.
+- It computes today from the clock and the household's time zone and passes it in.
 - It runs commands that span contexts as one unit of work: first setup (household,
   first member and opening party in Household; the opening party's implicit account in
   Ledger; the first login identity in Access), registering a party (Household) with
@@ -119,22 +117,22 @@ live in Classification.
 
 ## Stack
 
-| Concern | Choice | Decision |
+| Concern | Choice | More |
 |---|---|---|
 | Backend language | Rust | [ADR-0002](docs/adr/0002-rust-backend.md) |
-| HTTP framework | axum, only in `api` and `server` | [ADR-0035](docs/adr/0035-axum-web-framework.md) |
+| HTTP framework | axum, only in `api` and `server` | [ADR-0036](docs/adr/0036-api-contract.md) |
 | API contract | OpenAPI 3.1 from the code (utoipa), committed; typed client (openapi-typescript, openapi-fetch) | [ADR-0036](docs/adr/0036-api-contract.md) |
 | Authentication | Cloudflare Access JWT verified in `api`, email mapped to a member | [ADR-0037](docs/adr/0037-authentication.md) |
-| Dev environment | Docker Compose for services, a devcontainer for the toolchain, `cargo xtask`, pnpm; `./dev up` runs the app, the frontend reloads on change | [ADR-0038](docs/adr/0038-dev-environment.md), [ADR-0044](docs/adr/0044-dev-script.md), [ADR-0045](docs/adr/0045-api-restarts-on-demand.md) |
-| CI and secret scanning | GitHub Actions on GitHub-hosted runners, Betterleaks, local private-terms hooks, cargo-deny | [ADR-0039](docs/adr/0039-ci-and-secret-scanning.md) |
+| Dev environment | Docker Compose for services, a devcontainer for the toolchain, `cargo xtask`, pnpm; `./dev up` runs the app, the frontend reloads on change | [Development](docs/development.md) |
+| CI and secret scanning | GitHub Actions on GitHub-hosted runners, Betterleaks, local private-terms hooks, cargo-deny | [Development](docs/development.md#ci) |
 | Deployment | One image; Podman on a dedicated VM; pulled updates with rollback; Cloudflare Tunnel | [ADR-0040](docs/adr/0040-deployment.md) |
 | Frontend | Vue 3, TypeScript | [ADR-0003](docs/adr/0003-vue-frontend.md) |
-| Frontend tooling | Vite, vue-router, ESLint and Prettier, Vitest, Playwright (Chromium, Firefox); served by `iasion serve` | [ADR-0043](docs/adr/0043-frontend-tooling.md) |
+| Frontend tooling | Vite, vue-router, ESLint and Prettier, Vitest, Playwright (Chromium, Firefox); served by `iasion serve` | [Development](docs/development.md) |
 | Styling | Plain CSS, design tokens as custom properties, dark and light themes at WCAG 2.2 AA, Manrope served from the app's origin | [ADR-0053](docs/adr/0053-css-approach.md) |
 | Frontend delivery | Responsive web app, no native or WASM. Installable as a PWA: decided, not built yet. | [ADR-0008](docs/adr/0008-responsive-web-no-native.md) |
 | Plugin mechanism | Compiled-in crates | [ADR-0005](docs/adr/0005-plugins-as-compiled-crates.md) |
-| Workspace layout | One crate per context, persistence behind a feature, edges checked against the context map | [ADR-0034](docs/adr/0034-workspace-layout.md) |
-| Dates and IDs | jiff, with its own time zone database; UUIDv7 | [ADR-0052](docs/adr/0052-dates-and-time-zones-use-jiff.md), [ADR-0049](docs/adr/0049-ids-and-time-zones.md) |
+| Workspace layout | One crate per context, persistence behind a feature, edges checked against the context map | [ADR-0032](docs/adr/0032-r1-bounded-contexts.md) |
+| Dates and IDs | jiff, with its own time zone database; UUIDv7 | [Development](docs/development.md#dependencies), [ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md) |
 | Persistence | PostgreSQL 18, one schema per context, sqlx | [ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md) |
 | Event sourcing scope | None in R1: versioned facts in append-only tables. Contract lifecycles open. | [ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md), OQ-003 |
 

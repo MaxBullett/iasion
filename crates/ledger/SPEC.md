@@ -62,6 +62,8 @@ starts at 0.00.
 - The balance is in whole cents and below 10^18 either way. It may be negative.
 - Every flow and checkpoint on the account is dated on or after the first day.
 - The first day is today at the latest.
+- Recording what happened before it means correcting it to an earlier day first. Nothing in the
+  app helps with that yet.
 
 Checks when recording, in this order: the balance, the account (it exists and is registered),
 the first day, and that there is no opening balance yet.
@@ -79,7 +81,7 @@ has two:
 | Fee | Current account | Example Bank | 2.00 |
 
 The current account goes down by 202.00, the wallet up by 200.00.
-([ADR-0013](../../docs/adr/0013-signed-flows-on-accounts.md))
+([ADR-0013](../../docs/adr/0013-a-flow-goes-from-one-account-to-another.md))
 
 - The two sides of a flow are different accounts, and at least one is a registered account. A
   counterparty stands for its implicit account.
@@ -110,7 +112,8 @@ or amount at fault:
    counterparty exists and is neither a member nor a system party.
 3. **Valid time:** the interval does not end before it starts. Then, for each registered
    account in the order first named: it has an opening balance, the first day of the valid
-   time is not before the account's first day, and the last is not after today.
+   time is not before the account's first day, and the last is not after today. Flows that are
+   still to come belong in a projection, not in the ledger.
 
 ### Listing what a member recorded
 
@@ -153,7 +156,7 @@ accounts and direction included.
 
 Each flow of the new version names the flow of the replaced version that it continues, or none.
 A continued flow keeps its ID, and with it its purpose, as long as it still counts as in or
-out. Every other flow gets a new ID. ([ADR-0016](../../docs/adr/0016-purposes-on-counterparty-flows.md))
+out. Every other flow gets a new ID. ([ADR-0016](../../docs/adr/0016-purposes-on-flows.md))
 
 Checks, in this order: the transaction exists and is not part of an opening balance; it is
 not void; the version named is current; the flows named are in that version, each named once;
@@ -170,8 +173,15 @@ then the checks of recording.
 Checks when correcting, in this order: it exists; it is not void; the version named is
 current; the balance; the first day against today, then against the flows.
 
-**Not built (S-015):** correcting and voiding accounts. A corrected ownership share applies to
-all dates.
+### Accounts
+
+**Not built (S-015).**
+
+- Name, owners, shares and institution can be corrected, under the rules for registering. The
+  owners stay members, and the institution one of kind institution.
+- A corrected ownership share applies to all dates.
+- An account can be voided while no flow or checkpoint is on it besides its opening balance,
+  which is voided with it. Voiding one with flows is OQ-052.
 
 ## Figures
 

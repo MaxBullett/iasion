@@ -35,10 +35,9 @@ Use:
 - The buttons that end a form or a dialog (`UiActions`): at its right edge on desktop, the
   primary one last; stacked at full width on phone, the primary one on top. `space-6`
   below what they end, each at least 7rem wide, at most two. The same on the page and in a
-  dialog (ADR-0075).
+  dialog.
 - Row actions: a pencil that corrects the row's fact and a trash can that voids it, in
-  that order at the row's end, icon-only, 44px square on every screen, `space-1` apart
-  (ADR-0075). The icon in `ink-2`, never `error`. Always visible, not on hover only. The
+  that order at the row's end, icon-only, 44px square on every screen, `space-1` apart. The icon in `ink-2`, never `error`. Always visible, not on hover only. The
   `aria-label` names the fact ("Correct EUR 54.20 to Corner Grocer, Wed 14 Oct 2026"); a
   tooltip on hover and focus says only the act ("Correct"), as the row says the rest. What
   can be done with a line in a list, icon or button, is at its right edge, icons in one
@@ -47,8 +46,7 @@ Use:
 - A form's save button says what its request is doing: while it runs ("Recording…"),
   and for about two seconds after it succeeds, with a check ("Recorded"), or until the
   next entry starts. In both it
-  takes the secondary look and cannot be pressed, and it keeps one width throughout
-  (ADR-0074).
+  takes the secondary look and cannot be pressed, and it keeps one width throughout.
 - Action link: an action inside text or a list, underlined in `signal`, when a button
   would be too heavy ("Show 25 Oct"). Every `<a>` looks like this by default.
 
@@ -75,11 +73,10 @@ Use:
 
 - Every field is `control-lg` tall on every screen.
 - One line kept under the control for the message, `space-1` below it, whether there
-  is a message or not; it grows only for text longer than a line (ADR-0062,
-  ADR-0063).
+  is a message or not; it grows only for text longer than a line.
 - While it holds something, a button at its end, inside the border, that empties it and
   puts the focus in the field ("Clear amount"). Its room is kept, so the text does not
-  move, and Tab goes past it (ADR-0075).
+  move, and Tab goes past it.
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
   suffix.
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
@@ -87,7 +84,7 @@ Use:
 - Warned: the warning icon and a message; saving stays possible.
 - Noted: the info icon and a message.
 - Help text only when the label alone leaves a real question, in the message line
-  while there is no message ("0.00 for a new account", ADR-0069), `ink-2`.
+  while there is no message ("0.00 for a new account"), `ink-2`.
 
 Provide:
 
@@ -304,9 +301,8 @@ Use:
 - Help text, in `ink-2` at label size below the options, only where an option's label
   leaves a real question about what choosing it means: "From a day" says that earlier
   transactions are left out. It follows the chosen option and comes before the
-  message. Both sit in the line kept under the options, as on a field (ADR-0062), which
-  is as tall as the longest of the help texts at this width, so choosing moves nothing
-  (ADR-0075).
+  message. Both sit in the line kept under the options, as on a field, which
+  is as tall as the longest of the help texts at this width, so choosing moves nothing.
 
 Provide:
 
@@ -340,7 +336,7 @@ Use:
   16rem tall; the active option is on `surface-2`.
 - Options of more than one kind in groups, each under a heading in `ink-2` at label
   size, with a line between groups: money out's To lists "Counterparties", then "Your
-  accounts" (ADR-0072). Groups keep the order given; typing filters within them, and a
+  accounts". Groups keep the order given; typing filters within them, and a
   group with no match is left out. The create option then ends the group of what it
   creates ("New counterparty…" after the counterparties, before the accounts), so a long
   list never buries it; that group stays, with only it, when nothing in it matches. The
@@ -365,8 +361,7 @@ Don't:
 ## Date field
 
 A date field takes a date, or an interval of dates, as typed text and shows how it
-reads it, with a calendar beside it for the dates near today. It is a field
-([ADR-0057](../adr/0057-date-field.md)).
+reads it, with a calendar beside it for the dates near today. It is a field.
 
 Use:
 
@@ -377,18 +372,18 @@ Use:
   stays outside, beside it.
 - While typing, the reading below in `ink-2`: "Wed 30 Sep 2026", or "Thu 1 Oct – Sat
   31 Oct 2026 · 31 days" for an interval. It sits in the line kept for the message,
-  as on every field (ADR-0062); a message replaces it, so nothing below moves as the
+  as on every field; a message replaces it, so nothing below moves as the
   reading appears and goes.
 - On leaving the field or on Enter, the text becomes the reading ("Tue 15 Dec 2026")
   and the reading below goes. Nothing is shown beside it: the weekday and date say
-  which day it is ([ADR-0058](../adr/0058-date-field-after-review.md)).
-- The latest date is today. It decides what a missing year means and which calendar
+  which day it is.
+- The latest date is today, in the household's time zone. It decides what a missing year means and which calendar
   days are disabled; rejecting a later date is the API's answer.
 - Where a flow is entered, today as the default (patterns.md, Entering data). That
   field is an interval field labelled "When": one date is an individual flow, an
-  interval an aggregate one ([ADR-0064](../adr/0064-interval-in-two-steps.md)).
+  interval an aggregate one.
 - An interval field holds the hint "A date, or a period like “oct”" in its line until
-  something is typed or picked (ADR-0064).
+  something is typed or picked.
 
 It reads (English, any case; a name may be shortened to its first three letters or
 more: "sep", "sept", "september"):
@@ -412,7 +407,7 @@ more: "sep", "sept", "september"):
   oct", "1.10 to 15"; a start without a year takes the end's, so an interval across
   the new year needs the start's year: "1.12.25 to 15.1". A month as the start is its
   first day and as the end its last: "sep to nov". Both ends count. A start followed
-  by a joining word and nothing after it is that one day: "1.10 to " (ADR-0064).
+  by a joining word and nothing after it is that one day: "1.10 to ".
 
 It rejects, saying what to type instead:
 
@@ -434,8 +429,7 @@ It rejects, saying what to type instead:
   the first ("December 2026 isn't over yet: 1 Dec to 15 Dec?"); the year still running
   likewise ("2026 isn't over yet: 1 Jan to 15 Dec?").
 
-The calendar, the same on every device
-([ADR-0066](../adr/0066-one-calendar-on-every-device.md)):
+The calendar, the same on every device:
 
 - Opened by an icon button at the end of the field ("Choose date", "Choose dates"),
   never on focus. Below the field if it fits there, above if not, and moved into the
@@ -448,8 +442,7 @@ The calendar, the same on every device
 - A top row above the title, in every mode: the step's name on the left in an interval
   field, and on the right "Today", an action link that shows today's month and puts the
   focus on today, without choosing it; disabled while today's month is shown with the
-  focus on today. `control-lg` tall with a coarse pointer
-  ([ADR-0068](../adr/0068-calendar-says-it-in-its-top-row.md)).
+  focus on today. `control-lg` tall with a coarse pointer.
 - Its title, the month and year, is a button ("Choose month and year"): from the days
   it shows the twelve months of the year, from the months twelve years, ending with
   the latest date's year when that is among them. Choosing a year shows its months,
@@ -464,13 +457,13 @@ The calendar, the same on every device
 Typing works the same on every device.
 
 An interval is picked with the button in two steps, start then end, the same on every
-device ([ADR-0064](../adr/0064-interval-in-two-steps.md)). What the field holds decides
+device. What the field holds decides
 the step:
 
 - Start: the calendar icon, "Choose dates". The date picked is written followed by
   " to " ("Thu 1 Oct 2026 to "), the cursor at its end.
 - End: the button's icon is a calendar with an end mark (accessible name "Choose the
-  end date"); nothing else about it changes, so nothing moves (ADR-0066). The line
+  end date"); nothing else about it changes, so nothing moves. The line
   under the field reads the start alone, as for any text. The date picked completes
   the interval and the button is back to the start.
 - Clearing the field or deleting " to " is the start step again; Escape closes the
@@ -479,7 +472,7 @@ the step:
 - The calendar names the step in its top row ("Choose the start date", "Choose the end
   date, or 1 Oct again for one day") and stays open after the start, which is marked;
   the range follows the pointer, a day before the start becomes the new start, and the
-  start chosen again closes it with that one day (ADR-0068).
+  start chosen again closes it with that one day.
 
 Provide:
 
@@ -522,13 +515,19 @@ Use:
 - On success, it closes and the new value is chosen in the picker that opened it.
 - To correct a fact: the form it was recorded with, filled with the current version,
   opened from the row's pencil, with "Save correction" and "Cancel". The save button is
-  disabled until a value differs. One dialog serves one intent: it does not void
-  (ADR-0075).
+  disabled until a value differs. Values are compared, not how they are written: "54.2" is
+  54.20. What cannot be read counts as different, so that saving says what is wrong with it.
+  One dialog serves one intent: it does not void.
+- After a correction, focus goes back to the row's pencil. After a void, it goes to the trash
+  can of the next row, or the one before it, or to the form's first control if none is left.
+  Either is said once to screen readers.
 - To confirm a void: a title that asks ("Void this transaction?"), what the fact is, what
   follows and that it cannot be reversed, then a button named after the act ("Void
   transaction") and "Keep it", where focus starts.
-- A conflict (ADR-0031): an Error box above the buttons says who changed the fact, when
+- A conflict: an Error box above the buttons says who changed the fact, when
   and what it is now, with "Use current version". The save button is disabled until then.
+  What was typed stays visible, and there is no way to save over the other version. The
+  dialog that voids shows the new values and has to be pressed again.
   If the fact was voided, only who did it and when ("Sam voided this transaction at
   14:32."), with "Close".
 
@@ -571,7 +570,7 @@ Don't:
 
 Recent entries show what a form saved, latest first, so each entry can be checked
 against what it was entered from, while the form stays for the next one, and so work
-picked up again starts where it stopped (ADR-0059, ADR-0074).
+picked up again starts where it stopped.
 
 Use:
 
@@ -587,7 +586,8 @@ Use:
   arrows for a move; never up or down, which reads as a gain or a loss), named for
   screen readers ("Money in", "Money out", "Transfer"), and "Transfer" in the second
   line for a move.
-- What the signed-in member saved, read from the API, so it survives a reload. Three
+- What the signed-in member saved, read from the API, so it survives a reload. Starting
+  points are not listed: they are recorded with the accounts. Three
   rows at first; the action link "Show more" fetches the next ten and goes once there
   are no more. Not shown while empty.
 - With fewer than three rows, or none, the room of the skeleton's three rows stays below,
@@ -599,7 +599,7 @@ Use:
 - The new row arrives with a `surface-3` fill that fades out over about 1.5 seconds,
   once. Under reduced motion the fill holds for two seconds and goes without fading.
 - Each row ends in its row actions (Button). A corrected row keeps its place and flashes
-  the same way; a void one goes (ADR-0075).
+  the same way; a void one goes.
 - Where the form's result already shows in a list next to it, that list is its recent
   entries; the new row flashes the same way.
 
@@ -615,7 +615,8 @@ Don't:
 
 - Reserve room for it on the page, or show anything in it for a failed save: a failure
   is at the field or in an Error box (States).
-- Fade the rows away on a timer, or float the list over the view as a toast.
+- Fade the rows away on a timer, or float the list over the view as a toast: it is missed,
+  covers something, and a time limit has to be adjustable (WCAG 2.2, 2.2.1).
 - Put an action in a row other than its row actions (Button).
 
 ## Ownership split
@@ -631,7 +632,7 @@ Use:
   `error` when they exceed it; then the bar is drawn full, scaled, with an `error`
   outline.
 - The backend's message about the shares below it, in a line kept for it, as on a
-  field (ADR-0062).
+  field.
 
 Provide:
 

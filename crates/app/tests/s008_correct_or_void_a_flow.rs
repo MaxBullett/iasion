@@ -1,5 +1,6 @@
-//! S-008: Correct or void a flow (`docs/story-map.md`), through the application layer
-//! (ADR-0034, decision 13), on a fresh database as the application role.
+//! S-008: Correct or void a flow (`docs/stories/s-008-correct-or-void-a-flow.md`),
+//! through the application layer (ADR-0034, decision 13), on a fresh database as the
+//! application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
 //! A correction restates the whole transaction and names the version it replaces

@@ -14,12 +14,14 @@ Specs are never generated from code.
 | `docs/glossary.md` | Ubiquitous language. Use these terms exactly. |
 | `docs/conventions.md` | Domain patterns (binding) and code conventions |
 | `docs/story-map.md` | Activities, tasks, stories, with IDs and what is built |
+| `docs/stories/` | A file per story, with its acceptance criteria |
 | `docs/releases/` | Release definitions: scope, done criteria, enablers |
 | `docs/open-questions.md` | Unresolved decisions and unknowns |
 | `docs/adr/` | Why decisions that are expensive to reverse were made (index in `docs/adr/README.md`). Not needed to learn how something works. |
 | `docs/design/` | Design system: principles, patterns, charts, components (tokens in `web/src/styles/tokens.css`) |
 | `fixtures/` | Test fixtures. `fixtures/private/` is gitignored. |
-| `crates/<context>/SPEC.md` | Per-context spec |
+| `docs/development.md` | Running it, tests, checks, CI, dependencies |
+| `crates/*/SPEC.md` | How each context, the views (`crates/views`) and the API (`crates/api`) work |
 
 Read `goal-and-requirements.md`, `docs/primitives.md`, `docs/glossary.md` and
 `docs/conventions.md` before any task.
@@ -93,18 +95,12 @@ and history, must be safe to publish.
 
 ### Automated checks
 
-Decided in `docs/adr/0039-ci-and-secret-scanning.md` and
-`docs/adr/0041-git-hooks-in-shell.md`:
-
-- **Git hooks** in `.githooks/` scan every commit, commit message and push with
-  Betterleaks, and check them against a local, gitignored denylist of private terms
-  (`.private-terms`: one term per line, matched ignoring case; `#` starts a comment).
-  Install them once per clone with `cargo xtask install-hooks`, or without Rust with
-  `git config core.hooksPath .githooks`. They need a local Betterleaks of the pinned
-  version or Docker.
-- **CI** scans every commit of a pull request with the same Betterleaks version. It
-  cannot check private terms, because the list is private: for real names, the local
-  hooks and review are the only checks.
+- **Git hooks** scan every commit, commit message and push for secrets and for the private
+  terms in `.private-terms`, which is local and gitignored. Install them once per clone
+  (`docs/development.md`, Git hooks).
+- **CI** scans every commit of a pull request for secrets. It cannot check private terms,
+  because the list is private: for real names, the local hooks and review are the only
+  checks.
 
 Do not claim a change passed these checks unless they ran.
 
@@ -170,7 +166,7 @@ Refs: <IDs>
 
 ## Workflow per story
 
-1. Confirm the story and its acceptance criteria (Given/When/Then) exist in the spec.
+1. Confirm the story has a file in `docs/stories/` with acceptance criteria (Given/When/Then).
    Create the story branch. A question the specs do not answer is resolved in that
    branch: an open question, and an ADR if it needs one (rules 1 and 5).
    The ADR stays `proposed` while the story is built, and what building and testing teach
@@ -191,7 +187,7 @@ is answered shrinks to a line in `docs/open-questions.md`, and its answer goes i
 
 ## Testing expectations
 
-- Property-based tests for invariants (e.g. transactions net to zero).
+- Property-based tests for invariants (e.g. positions sum to zero over all accounts).
 - Golden tests against real-world artifacts where they exist (e.g. a bank's amortization
   schedule). Fixtures containing personal data must not be committed; use anonymized
   or synthetic equivalents.

@@ -17,18 +17,17 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   crypto wallet is not.
 - **Registered account:** an account a member registers, with a name, owners and an
   optional institution: every account but an implicit one. Owned by members only, so
-  always a household account (ADR-0055, ADR-0056).
-- **Institution:** the party an account is held at, if any. Always of kind institution
-  (ADR-0027).
+  always a household account.
+- **Institution:** the party an account is held at, if any. Always of kind institution.
 - **Ownership share:** a party's fractional ownership of an account, stored as an exact
   fraction. The shares of an account sum to exactly 1 (ADR-0019).
 - **Implicit account:** the one account created automatically for each party outside
   the boundary, system parties included, and owned by it; such a party has no other
   account. When only a counterparty is named, the flow is on its implicit account
-  (ADR-0013, ADR-0056). It never takes an opening balance.
+  (ADR-0013). It never takes an opening balance.
 - **Household account:** an account all of whose owners are members. Every registered
   account is one: an account with a party outside the boundary among its owners is
-  rejected (ADR-0023, ADR-0056).
+  rejected.
 - **Unit:** what is counted (currency, security units, property).
 - **Reporting currency:** the household's single currency for views. EUR in R1.
 - **Minor unit:** the smallest amount of a unit that is attributed to a member, e.g. the
@@ -54,7 +53,7 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   the same account to that party. How much went on fees is read from purposes, not from how it
   was entered.
 - **In, out:** the direction of a flow that counts for the household. From a counterparty to
-  a household account is in, the other way round is out. Gross, never netted (ADR-0022). A
+  a household account is in, the other way round is out. Gross, never netted. A
   flow from or to a system party is neither. The form's Money out is wider: anything leaving a
   household account, to another household account too.
 - **Generator:** a process producing expected flows over time.
@@ -67,7 +66,7 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   provenance. A dependent fact: it follows its flow when the transaction is corrected or
   voided (ADR-0016).
 - **Provenance:** who or what assigned a dimension, with confidence and confirmation
-  status. A manual assignment is confirmed, with confidence certain (ADR-0017).
+  status. A manual assignment is confirmed, with confidence certain.
 - **Constraint:** a predicate over positions and flows.
 - **Document:** evidence that facts are derived from.
 
@@ -84,10 +83,9 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Household:** the set of member parties inside the reporting boundary.
 - **Member:** a natural person inside the household.
 - **Boundary:** the line separating household parties from counterparties. In R1 it is
-  the set of members (ADR-0023).
+  the set of members.
 - **Login identity:** what a signed-in request is known by, in R1 the email verified by
-  Cloudflare Access. It maps to exactly one member; a member may have several, or none
-  (ADR-0024). A household always has at least one (ADR-0026).
+  Cloudflare Access. It maps to exactly one member; a member may have several, or none. A household always has at least one.
 - **Pool:** a dimension grouping positions and flows for a purpose, with an owner.
 - **Budget:** a constraint on a pool's flows.
 - **Member attribution:** dividing amounts among the members through the ownership shares
@@ -95,7 +93,7 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Between members:** in a member view, what remains of the change in a member's
   attributed positions after in and out: change minus in plus out. It arises when units
   move between household accounts with different ownership. Never in or out. Sums to
-  zero across the household (ADR-0012, ADR-0018).
+  zero across the household (ADR-0018).
 
 ## Views
 
@@ -103,15 +101,14 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
   household or a member.
 - **Net worth:** the sum of all positions of household accounts as of a date.
 - **In and out (view):** the view of a period: in and out netted per purpose and listed
-  as income and spending, with the reconciliation from opening to closing (ADR-0020,
-  ADR-0022).
+  as income and spending, with the reconciliation from opening to closing.
 - **Reconciliation:** in a view of a period, the lines that lead from opening to closing:
-  opening balances, in, out and between members (ADR-0020).
+  opening balances, in, out and between members.
 - **Unclassified:** a flow that can carry a purpose and has no current purpose
   assignment.
 - **Income, spending:** view terms. A view by purpose nets in and out per purpose over
   its period. A purpose with net in is income, one with net out is spending.
-  Unclassified is shown as in and out separately (ADR-0022). A purpose whose in and
+  Unclassified is shown as in and out separately. A purpose whose in and
   out net to exactly zero is listed in a group of its own, "Netted to zero".
 
 ## Time
@@ -125,14 +122,13 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **As known on:** a query that uses the versions that were current at a given recorded
   time (a UTC instant), instead of current knowledge (ADR-0010).
 - **Today:** the current civil date in the household's time zone, an IANA time zone name
-  set at first setup. No fact is dated after it (ADR-0030).
+  set at first setup. No fact is dated after it.
 - **As-of date:** the date separating recorded facts from projections in a computation.
 - **Version:** one recorded state of a fact. A fact has a stable ID and one or more
-  versions, each with its recorded time (ADR-0010) and the member who recorded it
-  (ADR-0028).
+  versions, each with its recorded time (ADR-0010) and the member who recorded it.
 - **Correction:** a new version of a fact that replaces the previous one in current
   views. Not a reversal entry. Rejected if it would invalidate an independent recorded
-  fact, such as another transaction or a checkpoint (ADR-0015).
+  fact, such as another transaction or a checkpoint.
 - **Void:** a final version marking a fact as not having happened. Voided facts affect
   no current view.
 - **Matching:** linking a realized flow to the expected flow of the generator that
@@ -146,18 +142,17 @@ From [ADR-0007](adr/0007-onboarding-present-first.md).
   as given.
   Recorded as a checkpoint plus a transaction against the opening party, so positions
   follow from flows alone (ADR-0011). One fact with its own versions; a registered
-  account has at most one non-void opening balance (ADR-0015), an implicit account
-  none (ADR-0056).
+  account has at most one non-void opening balance, an implicit account
+  none.
 - **Starting point:** what the UI calls an opening balance, told by its first day: the day
-  after the opening balance's date, and the balance at its start (ADR-0069).
+  after the opening balance's date, and the balance at its start.
 - **Opening party:** the household's `system` party that is the counterparty of opening
   balances. Outside the boundary; flows from or to it never count as in or out.
 - **System party:** a party that exists for bookkeeping, not in the world (opening
   party, later the suspense party).
 - **Tracked:** a household account is tracked for every date on or after the date of
   its opening balance, which is an end-of-day balance. Before that its positions are
-  unknown and its flows are not recorded. Views say "not tracked", never zero
-  (ADR-0020). Implicit accounts are never tracked (ADR-0056).
+  unknown and its flows are not recorded. Views say "not tracked", never zero. Implicit accounts are never tracked.
 - **Coverage:** for one account, the intervals of valid time and whether recorded flows
   in each are complete, partial or unknown. Missing data is never read as zero.
 - **Checkpoint:** a position in an account observed at the end of a date, e.g. a

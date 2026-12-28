@@ -51,7 +51,7 @@ spec says what each token is for.
   actions appear next to what they are about: at the field, at the save button, inside
   the picker that is open. Nothing over the page uses what it covers, no toasts, no
   banners elsewhere; when something closes, what follows is said where the focus goes
-  back (ADR-0067).
+  back. A message about the whole page is at the top of the view.
 - **Entering data is a chore, so it is fast.** Sensible defaults (today, the last
   account used, the sign that fits), keyboard first on desktop, one thumb and the
   number pad on phone, and input is never lost.
@@ -133,7 +133,7 @@ token change that breaks one fails CI.
   from the `@fontsource-variable/manrope` package; the app never loads fonts from
   another site (ADR-0053, decision 8). The font files name the license only by its URL,
   so its text is in the frontend's license notices, `/licenses/frontend.txt`
-  (ADR-0054; OFL 1.1, condition 2).
+  (OFL 1.1, condition 2).
 - Weight does the work: the `body` weight for text, the `label` weight for labels, the
   `body-strong` weight for names and buttons, the `title` and figure weights for
   figures and titles.
@@ -162,7 +162,7 @@ Each style is a group of tokens: `--<style>-size`, `--<style>-line`,
 - Spacing steps `space-1` to `space-7`. Page gutter `space-7` on desktop, `space-4` on
   phone. Sections `space-6` apart on desktop, `space-5` on phone. Controls in a form
   `space-3` apart: the line each keeps for its message, `space-1` under it, does the
-  rest (ADR-0062, ADR-0063).
+  rest.
 - Radii: `radius-md` for buttons, inputs and segments; `radius-lg` for surfaces;
   `radius-pill` for pills and bar segments only; `radius-sm` for swatches and chart
   nodes.
@@ -224,7 +224,7 @@ Each style is a group of tokens: `--<style>-size`, `--<style>-line`,
 
 - 120ms ease for hover and press; up to 240ms for a figure opening into its detail.
 - A recent entry's fill fades out over about 1.5 seconds, once, to show which row is
-  new (ADR-0074).
+  new.
 - No motion for its own sake: no bouncing, no confetti, no animated counters.
 - Under `prefers-reduced-motion: reduce`, nothing moves; skeletons stop pulsing. The
   reset layer enforces it. What declares no transition starts none there either.

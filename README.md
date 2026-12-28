@@ -37,81 +37,26 @@ what is built.
 | [docs/design/](docs/design/README.md) | Design system |
 | [docs/adr/](docs/adr/) | Why expensive decisions were made |
 | [docs/open-questions.md](docs/open-questions.md) | Unresolved decisions |
+| [docs/development.md](docs/development.md) | Working on Iasion: running it, tests, CI |
+| `crates/*/SPEC.md` | How each context, the views and the API work |
 | [docs/deployment.md](docs/deployment.md) | Running an instance: setup, updates, backups |
 | [AGENTS.md](AGENTS.md) | Rules for AI coding agents (also `CLAUDE.md`) |
 
 ## Development approach
 
 Spec-driven and test-first. Specs are the source of truth, tests are derived from
-acceptance criteria, code follows. See [ADR-0001](docs/adr/0001-spec-driven-test-first.md).
+acceptance criteria, code follows. See [AGENTS.md](AGENTS.md).
 
 ## Development
 
-Needs Docker with Compose; everything else is pinned in the repository
-([ADR-0038](docs/adr/0038-dev-environment.md)). `./dev` drives it from the host, in any
-shell ([ADR-0044](docs/adr/0044-dev-script.md)); on Windows, from WSL or Git Bash.
+Needs Docker with Compose; everything else is pinned in the repository.
 
 ```sh
 ./dev up      # the app on http://localhost:5173; the first build takes a few minutes
 ./dev down    # stops everything; the dev database stays
 ```
 
-`./dev up` creates `.env` from `.env.example` if there is none (its placeholder values
-work for development), and starts the database, `access-dev`, the API on port 8080 and
-the Vite dev server on port 5173. The frontend reloads in the browser on change. After
-changing Rust code, Cargo's files, a migration or `.env`, `./dev restart` builds the API
-and, if the build succeeds, migrates and restarts it; if not, it prints the error and
-the running API stays as it was ([ADR-0045](docs/adr/0045-api-restarts-on-demand.md)).
-
-| Command | What it does |
-|---|---|
-| `./dev up`, `./dev down` | Start and stop everything. `./dev down --wipe` also removes the dev database. |
-| `./dev status`, `./dev logs [service]` | What runs, and its logs (`api`, `web`, `db`, `access-dev`) |
-| `./dev restart [service]` | Rebuild and restart the API, or restart another service: `./dev restart web` installs changed frontend dependencies |
-| `./dev psql` | psql on the dev database, as the application role |
-| `./dev token [--email <email>]` | A dev Access token |
-| `./dev check`, `./dev test` | What CI's `rust` job runs, and every test |
-| `./dev e2e` | The end-to-end tests in Chromium, each on a fresh database and server of its own; `--all` adds Firefox, as CI runs them |
-| `./dev x <command>` | Any `cargo xtask` command, e.g. `./dev x openapi` |
-| `./dev sh` | A shell in the workspace container |
-
-Cloudflare Access is stood in for by `access-dev`, which serves the public half of a dev
-key pair that `cargo xtask dev-token` creates in `.dev/`. The Vite dev server adds a dev
-token for the setup email to every `/api` request; to call the API on port 8080
-directly, send one in the `Cf-Access-Jwt-Assertion` header.
-
-The dev environment runs from one checkout at a time. While it runs, `./dev` in another
-checkout, such as a second git worktree, refuses and names the one it runs from: its
-containers mount that checkout's tree, and the database is shared.
-
-Install the git hooks once per clone: `git config core.hooksPath .githooks` (the
-devcontainer does it). Put private terms that must never be committed into
-`.private-terms`, one per line ([ADR-0041](docs/adr/0041-git-hooks-in-shell.md)).
-
-### In the devcontainer, or with a toolchain of your own
-
-The devcontainer is the same Compose project: open the repository in it and use
-`cargo xtask` directly (`cargo xtask` with no command lists them). `./dev` does not run
-inside it, but `./dev up` on the host next to it works; `./dev down` stops the
-devcontainer's workspace too. With a toolchain of your own
-(Rust from `rust-toolchain.toml`, Node and pnpm at their pinned versions),
-`docker compose up -d` starts the database and `access-dev`, after
-`mkdir -p .dev/access/public`; direnv users get `.env` loaded through `.envrc`, and a
-personal, gitignored `.envrc.local`. Then:
-
-- `cargo run -p iasion-server -- migrate`, then `cargo run -p iasion-server -- serve`
-  for the app on port 8080.
-- In `web/`: `pnpm install`, then `pnpm dev` for the frontend on port 5173
-  ([ADR-0043](docs/adr/0043-frontend-tooling.md)).
-- `cargo xtask check`, `cargo xtask test` and `cargo xtask web-check` run what CI runs;
-  `cargo xtask supply-chain` needs cargo-deny, and `cargo xtask shellcheck` shellcheck.
-  `check` and `sqlx-prepare` need `psql` and the database: they migrate a fresh one to
-  check the queries against ([ADR-0033](docs/adr/0033-persistence-postgresql-versioned-facts.md)).
-- After changing a query, `cargo xtask sqlx-prepare` writes the query cache in `.sqlx/`.
-- `cargo xtask e2e` runs the end-to-end tests. It builds the app and the frontend and
-  migrates a template database; each test gets a copy of it and a server of its own,
-  never the dev database ([ADR-0047](docs/adr/0047-e2e-tests-get-an-instance-of-their-own.md)).
-  It needs `psql` and `access-dev`.
+[docs/development.md](docs/development.md) has the rest: commands, tests, git hooks and CI.
 
 ## License
 

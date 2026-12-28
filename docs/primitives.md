@@ -1,13 +1,9 @@
 # Kernel primitives
 
-Sections marked *(ADR-0007)* follow from
-[ADR-0007](adr/0007-onboarding-present-first.md); their open details are listed in
-`docs/open-questions.md`. Flows follow
-[ADR-0013](adr/0013-signed-flows-on-accounts.md); the day boundary and occurred-at
-follow [ADR-0014](adr/0014-end-of-day-positions-and-occurred-at.md); the life of
-an opening balance follows [ADR-0015](adr/0015-life-of-an-opening-balance.md); flow
-identity follows [ADR-0016](adr/0016-purposes-on-counterparty-flows.md). Ending
-assignments, member attribution and rounding follow ADR-0017 to ADR-0019.
+How they are recorded and checked is in the specs of
+[Household](../crates/household/SPEC.md) and [Ledger](../crates/ledger/SPEC.md). Sections marked
+*(ADR-0007)* follow from [ADR-0007](adr/0007-onboarding-present-first.md). Their open details are
+in [open-questions.md](open-questions.md).
 
 The kernel uses the accounting of stock-flow consistent models: everything is a stock held by
 a party, or a flow between stocks, and nothing appears or disappears without a counterparty.
@@ -37,15 +33,13 @@ primitives. Users and most code should never see `Generator<Flow<Unit>>`.
 ## Party
 
 Anything that can hold value or claims: household members, employers, banks, the
-state, legal entities, other private persons. The household itself is not a party
-([ADR-0023](adr/0023-household-accounts-owned-by-members.md)).
+state, legal entities, other private persons. The household itself is not a party.
 
 - External parties are modeled explicitly so every flow has two sides.
 - Each party outside the boundary, system parties included, has one **implicit
   account**, created with the party, and no other account. Members have none: what a
   member holds is in an account they own, and a member is never a counterparty
-  directly ([ADR-0013](adr/0013-signed-flows-on-accounts.md),
-  [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
+  directly ([ADR-0013](adr/0013-a-flow-goes-from-one-account-to-another.md)).
 - Parties have a kind (natural person, legal entity, institution, public body,
   aggregate, system). `system` parties exist for bookkeeping, not in the world, and are
   never used for real counterparties.
@@ -59,8 +53,7 @@ state, legal entities, other private persons. The household itself is not a part
   is a later concern.
 - In R1 the boundary is the set of members. A registered account is owned by members
   only, so it is a household account; an implicit account is owned by its party
-  outside the boundary ([ADR-0023](adr/0023-household-accounts-owned-by-members.md),
-  [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
+  outside the boundary.
 - *(ADR-0007)* A **suspense party** is the counterparty for flows that book
   unexplained differences at checkpoints. Its kind and scope are open (OQ-011).
 
@@ -70,21 +63,18 @@ A container that holds positions. Owned by one or more parties with ownership sh
 
 - The institution is optional. A bank or brokerage account has one; a physical cash
   wallet or a self-custodied crypto wallet does not. If an account names one, it is a
-  party of kind institution
-  ([ADR-0027](adr/0027-institution-is-a-party-of-kind-institution.md)).
+  party of kind institution.
 - Cash is held in accounts like any other unit. Withdrawing cash is a transfer between
   two household accounts, not an outflow.
 - Shares are exact fractions and sum to exactly 1 per account
   ([ADR-0019](adr/0019-exact-shares-and-whole-minor-units.md)).
 - Parties, accounts, ownership shares and purposes are corrected as versions, like
-  facts. A corrected ownership share applies to all dates
-  ([ADR-0025](adr/0025-corrections-to-household-data.md)).
+  facts. A corrected ownership share applies to all dates.
 - A member may own many accounts; one account may have many owners.
 - An implicit account is owned by its party alone, and is the other side of every flow
   with that party. No other account is registered for a party outside the boundary: a
   loan is a household account with a negative position, held at the lender
-  ([ADR-0013](adr/0013-signed-flows-on-accounts.md),
-  [ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
+  ([ADR-0013](adr/0013-a-flow-goes-from-one-account-to-another.md)).
 - Attribution to members (e.g. for tax) runs through ownership shares, never through
   the account itself.
 - Attribution allocates each flow to members in whole minor units. Money out is
@@ -98,12 +88,12 @@ A container that holds positions. Owned by one or more parties with ownership sh
   alone ([ADR-0011](adr/0011-opening-balance-as-transaction.md)). All other flows on
   the account are dated after it
   ([ADR-0014](adr/0014-end-of-day-positions-and-occurred-at.md)). Implicit accounts
-  never have one ([ADR-0056](adr/0056-registered-accounts-are-owned-by-members.md)).
+  never have one.
 - An opening balance is one fact with its own identity and versions; its checkpoint
   and its transaction are parts that are written together. An account has at most one
   non-void opening balance, and a household account takes no flow or checkpoint
   without one. A correction of it is rejected if it would invalidate a recorded flow
-  or checkpoint ([ADR-0015](adr/0015-life-of-an-opening-balance.md)).
+  or checkpoint.
 - *(ADR-0007)* Each registered account has **coverage** intervals, each marked
   complete, partial or unknown. Registered accounts have independent opening balances
   and coverage; there is no household-wide cutoff date.
@@ -130,7 +120,7 @@ A party's holding of a quantity of a unit, inside an account, at a point in time
 ## Flow and Transaction
 
 A flow is an amount of a unit that goes from one account to another. A transaction is one or
-more flows recorded together ([ADR-0013](adr/0013-signed-flows-on-accounts.md)).
+more flows recorded together ([ADR-0013](adr/0013-a-flow-goes-from-one-account-to-another.md)).
 
 - An amount has no sign. The flow lowers the position of the account it leaves and raises
   that of the account it reaches by the same amount.
@@ -156,7 +146,7 @@ more flows recorded together ([ADR-0013](adr/0013-signed-flows-on-accounts.md)).
 - A flow has a stable identity within its transaction across versions. Facts that
   depend on a flow, such as dimension assignments, reference the transaction and the
   flow, and follow it when the transaction is corrected or voided
-  ([ADR-0016](adr/0016-purposes-on-counterparty-flows.md)).
+  ([ADR-0016](adr/0016-purposes-on-flows.md)).
 - Facts use exact decimals and are append-only. A correction is a new version of the
   whole transaction; voiding is a final version marking it void
   ([ADR-0010](adr/0010-corrections-as-versions.md)).
@@ -216,7 +206,7 @@ A tag orthogonal to structure: purpose, pool, tax category, productive/unproduct
 - Plugins may define dimension vocabularies (e.g. a jurisdiction plugin defines
   deductible categories).
 - A purpose is assigned to a single flow that counts in in and out
-  ([ADR-0016](adr/0016-purposes-on-counterparty-flows.md)).
+  ([ADR-0016](adr/0016-purposes-on-flows.md)).
 
 ## Constraint
 

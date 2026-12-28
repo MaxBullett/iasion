@@ -68,7 +68,7 @@ Three levels, decided by the backend and shown where the input is:
   e.g. the ownership shares of an account with one owner. It appears once it matters.
 - Defaults: today's date, the account used last. Amounts are entered without a sign;
   the direction comes from what is recorded: money in or money out, a move between the
-  household's accounts being money out, chosen in one form (ADR-0060, ADR-0072).
+  household's accounts being money out, chosen in one form.
 - Dates are typed into a date field that reads "30.9", "30 Sep" or "yesterday" and
   shows what it read; a calendar beside it covers the dates near today.
 - Amount fields right-align, use tabular figures and the number pad on phone
@@ -80,11 +80,68 @@ Three levels, decided by the backend and shown where the input is:
 - Recording a flow asks what is recorded first and shows its fields once chosen. It
   keeps the form after a save: every field goes back to its default, the form folds back
   to the choice with focus on it, Record says "Recorded" for a moment, and what was
-  saved appears as a recent entry under the form (ADR-0059, ADR-0073, ADR-0074).
+  saved appears as a recent entry under the form.
 - Nothing moves while you type or leave a field: every control that can carry a
   message keeps one line for it, whether it says anything or not, so a date field's
-  reading or a refusal fills room that was there (ADR-0062). A button that moves
+  reading or a refusal fills room that was there. A button that moves
   between press and release loses the click.
+
+### The flow form
+
+One form records every flow. It is for one flow and an optional fee, which is a second flow. A
+transaction with others, recorded through the API, needs a form of its own, so its recent entry
+has no pencil.
+
+"Recording" is a toggle group with nothing chosen at first, nor after a save: a direction left
+over from the last entry would book the next one the wrong way round.
+
+| Option | Help text |
+|---|---|
+| Money in | "Arriving from a counterparty." |
+| Money out | "Leaving one of your accounts, to a counterparty or to another of your accounts." |
+
+A move between the household's accounts is entered only as money out, so there is one way to
+enter it.
+
+| Label | Control | Money in | Money out |
+|---|---|---|---|
+| Account | Account combobox | Where it arrives | Where it leaves |
+| From | Combobox | Counterparties | Not shown |
+| To | Combobox | Not shown | Counterparties, then tracked accounts, in two groups |
+| When | Date field | A date or an interval | A date or an interval |
+| Amount | Amount | What arrives | What arrives at To |
+| Fee | Amount | Not shown | Optional; empty is no fee |
+| Charged by | Combobox | Not shown | Institutions, once a fee is entered. Starts with the account's institution |
+| Note | Text | Optional | Optional |
+
+- Switching between the two keeps what both have.
+- A minus sign in an amount is rejected at the field.
+- After a save, every field goes back to its default, and none keeps the last entry's value but
+  the account. A value carried over is easy to miss and books the next line wrong.
+- That only institutions charge a fee is this form's choice, to keep the list short. The backend
+  takes any counterparty.
+
+### The counterparty form
+
+"Kind" is a toggle group with a help text for each option, since a bank is a legal entity too:
+
+| Option | Help text |
+|---|---|
+| Natural person | "A person, such as a friend or a landlord." |
+| Legal entity | "A company or association that is not a bank, such as a shop or an employer." |
+| Institution | "A bank or other provider that holds accounts or handles payments." |
+| Public body | "A government office or authority, such as the tax office." |
+| Aggregate | "Stands in for many small counterparties, such as grocery merchants." |
+
+### The starting point form
+
+- "Start tracking" offers "From a day" and "Later". From a day asks for "First day", today by
+  default, and "Balance at its start", 0.00 by default.
+- An account says "Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00", or "No starting
+  point".
+- Its pencil opens the same form. "Later" removes the starting point, without asking again, since
+  a new one can be recorded. Once the account has a flow, "Start tracking" is not shown.
+- There is no trash can on this line. It would read as removing the account.
 
 ## Empty, loading and error
 

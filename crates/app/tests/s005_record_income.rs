@@ -1,5 +1,6 @@
-//! S-005: Record income (`docs/story-map.md`), through the application layer
-//! (ADR-0034, decision 13), on a fresh database as the application role.
+//! S-005: Record income (`docs/stories/s-005-record-income.md`), through the
+//! application layer (ADR-0034, decision 13), on a fresh database as the application
+//! role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
 //! Money in is a flow from a counterparty to a household account, with an amount without a

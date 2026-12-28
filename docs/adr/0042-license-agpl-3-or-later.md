@@ -2,39 +2,28 @@
 
 - Status: accepted
 - Date: 2026-11-26
-- Refines: ADR-0004
 
 ## Context
 
-ADR-0004 licenses Iasion under the GNU Affero General Public License v3.0, without
-saying whether later versions of that license apply. Cargo manifests, the web
-package and `cargo-deny` (ADR-0039) need an exact SPDX identifier: `AGPL-3.0-only` or
-`AGPL-3.0-or-later`. The license text is the same for both; they differ in whether a
-recipient may also use the code under a later version the Free Software Foundation
-publishes. How contributors' rights are handled is still open (OQ-007).
+Iasion is public and meant to be self-hosted. Someone could offer a changed version as a service
+without publishing the changes. The build tools also need an exact license identifier.
 
 ## Decision
 
-1. **The license is AGPL-3.0-or-later:** version 3 of the GNU Affero General Public
-   License, or, at the recipient's option, any later version.
-2. **The SPDX identifier `AGPL-3.0-or-later`** is stated in the Cargo workspace
-   (`license`, inherited by every crate) and in the web package's `package.json`.
-3. **`LICENSE` stays the verbatim license text.** The README states the license with the
-   "or any later version" notice.
-4. **No per-file license headers.** The manifests and the README carry the license.
+1. **GNU Affero General Public License, version 3 or any later version.**
+2. **`AGPL-3.0-or-later`** is stated in the Cargo workspace and in `web/package.json`.
+3. **`LICENSE` is the unchanged text.** The README says "or any later version".
+4. **No license headers in files.**
 
 ## Alternatives considered
 
-- **AGPL-3.0-only:** moving to a later version would need every copyright holder's
-  agreement, which gets hard once others contribute (OQ-007).
-- **Per-file headers:** noise in every file, for a repository whose license is stated
-  once and unambiguously.
+- **MIT or Apache-2.0:** more adoption, but allows closed forks as a service.
+- **GPL-3.0:** does not cover use over a network.
+- **AGPL-3.0-only:** moving to a later version would need the consent of every contributor.
 
 ## Consequences
 
-- Recipients may use the code under a later AGPL version once one exists, including one
-  the maintainer would not have chosen.
-- The allow list of `cargo-deny` and of the web license check is judged against
-  AGPL-3.0-or-later.
-- OQ-007 stays open; it decides how outside contributions keep the licensing options
-  open.
+- Whoever runs a changed version for others has to publish its source.
+- Compiled-in plugins (ADR-0005) are very likely derivative works and must be compatible.
+- Every dependency must be compatible, which CI checks.
+- Licensing it differently as well is possible only while contributions allow it (OQ-007).

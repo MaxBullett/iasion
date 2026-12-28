@@ -21,7 +21,7 @@ All containers share the `iasion` network. No port is published on the VM.
 
 The image carries the license notices of the third-party code built into it, and the app
 serves them: `/licenses/frontend.txt` for the frontend's packages and
-`/licenses/server.txt` for the server's crates (ADR-0054). The base image's own packages
+`/licenses/server.txt` for the server's crates. The base image's own packages
 have theirs in `/usr/share/doc/`.
 
 On the VM:
@@ -35,8 +35,8 @@ On the VM:
 
 ### GitHub
 
-1. Apply the repository settings of [ADR-0039](adr/0039-ci-and-secret-scanning.md)
-   (decision 17). The required status checks are `secrets`, `rust`, `web`, `e2e`,
+1. Apply the repository settings in
+   [development.md](development.md#github-settings). The required status checks are `secrets`, `rust`, `web`, `e2e`,
    `supply-chain` and `image`. `publish` runs on `main` only and is not one of them.
 2. After the first push to `main`, the `publish` job creates the package
    `ghcr.io/<owner>/iasion`. Make it public: **Packages → iasion → Package settings →
@@ -63,8 +63,7 @@ In the Zero Trust dashboard:
    `IASION_PUBLIC_ORIGIN`.
 
 Access decides who reaches the instance; the app still verifies every request's token
-and serves only login identities ([ADR-0037](adr/0037-authentication.md),
-[ADR-0050](adr/0050-access-policy-stays-an-allowlist-kept-by-hand.md)).
+and serves only login identities ([ADR-0037](adr/0037-authentication.md)).
 
 ### A VM
 
@@ -158,7 +157,7 @@ migration, until `main` has a fix.
 
 One update cannot be rolled back this way: the migration `20261227000001`, which stores
 each flow with the account it leaves and the one it goes to
-([ADR-0013](adr/0013-signed-flows-on-accounts.md)). A release from before it starts on the
+([ADR-0013](adr/0013-a-flow-goes-from-one-account-to-another.md)). A release from before it starts on the
 migrated database, but cannot read or record flows. To go back, restore the backup taken
 before the update (Backups, below); what was recorded since is lost.
 
@@ -256,13 +255,12 @@ setup can sign in. Then, to let a member sign in:
 2. In the Zero Trust dashboard, add the same email to the household's rule group.
 
 Until both are done they cannot sign in. Removing a login identity in Iasion denies the
-email at once; remove it from the rule group as well to keep the two lists alike
-([ADR-0050](adr/0050-access-policy-stays-an-allowlist-kept-by-hand.md)).
+email at once; remove it from the rule group as well to keep the two lists alike.
 
 ## A lost login identity
 
 A household always has at least one login identity; recovering access when the last one
-is lost is an operator task ([ADR-0026](adr/0026-last-login-identity-and-recovery.md)). The command
+is lost is an operator task. The command
 for it comes with the login identities themselves (S-014), and its steps go here then.
 
 ## Firewall

@@ -14,7 +14,7 @@ All of these are binding.
 - Value objects are immutable and validated at construction. Invalid values must be
   unrepresentable, not checked later.
 - Every entity has its own newtype ID (`PartyId`, `AccountId`, ...). Raw UUIDs or
-  strings never cross module boundaries.
+  strings never cross module boundaries. IDs are UUIDs of version 7, made in `app`.
 
 ### Money and numbers
 
@@ -46,7 +46,7 @@ All of these are binding.
 - Recorded time uses UTC timestamps.
 - Domain code never reads the system clock. The as-of date and "now" are inputs.
   "Today" is the current date in the household's time zone, computed outside the
-  domain and passed in (ADR-0030).
+  domain and passed in.
 
 ### Aggregates and invariants
 
@@ -54,8 +54,8 @@ All of these are binding.
   - Transaction: at least one flow, each from one account to a different one, with an
     amount without a sign and a registered account on at least one side (ADR-0013).
   - Account: ownership shares are exact fractions that sum to exactly 1 (ADR-0019);
-    the owners of a registered account are members (ADR-0023, ADR-0056); at most one
-    non-void opening balance, none on an implicit account (ADR-0015, ADR-0056).
+    the owners of a registered account are members; at most one
+    non-void opening balance, none on an implicit account.
   - Contract: state is derived from terms plus lifecycle events.
 - Facts are append-only. Each fact has a stable ID and versions over recorded time; a
   correction is a new version, voiding is a final version marking it void. The
@@ -64,21 +64,20 @@ All of these are binding.
 - A correction or void never invalidates independent recorded facts (other
   transactions, checkpoints). One that would is rejected with a typed error naming the
   conflicting facts. Dependent facts, such as dimension assignments on a transaction's
-  flows, follow their parent (ADR-0015, ADR-0016).
+  flows, follow their parent (ADR-0016).
 - A correction may change anything but the fact's identity, as long as the new version
-  satisfies all rules and breaks no independent fact (ADR-0017).
+  satisfies all rules and breaks no independent fact.
 - Parties, accounts, ownership shares and purposes are versioned the same way. A
-  corrected ownership share applies to all dates; nothing has an effective date in R1
-  (ADR-0025).
+  corrected ownership share applies to all dates; nothing has an effective date in R1.
 - Every version records the member who recorded it, next to its recorded time.
   Sign-ins and denied requests are not facts: they are not stored, and appear in
-  operational logs only (ADR-0028).
+  operational logs only.
 - Names are stored trimmed. Two names are the same if they are equal ignoring case
   (Unicode default case folding, independent of locale). Purpose names are unique;
-  for parties a name that already exists only warns (ADR-0029).
+  for parties a name that already exists only warns.
 - Every correction or void names the version it replaces and is rejected if that
   version is no longer current. Recording something new checks invariants against the
-  current state in one step (ADR-0031).
+  current state in one step.
 - Queries use current knowledge (latest non-void version) by default. "As known on"
   queries select versions by recorded time.
 
@@ -173,8 +172,8 @@ Follows from [ADR-0053](adr/0053-css-approach.md).
 
 ## Code
 
-- Workspace and crate layout, where tests live, and workspace lints:
-  [ADR-0034](adr/0034-workspace-layout.md).
-- Frontend build, structure, state, lint and formatting:
-  [ADR-0043](adr/0043-frontend-tooling.md).
-- API design: [ADR-0036](adr/0036-api-contract.md).
+- The API's conventions: [its spec](../crates/api/SPEC.md).
+- What the checks enforce, and where tests live: [development.md](development.md).
+- One crate per context: [architecture.md](../architecture.md).
+- The frontend has no state library. Views load their data in small composables; a store
+  comes when views share state.
