@@ -14,6 +14,7 @@ Specs are never generated from code.
 | `docs/glossary.md` | Ubiquitous language. Use these terms exactly. |
 | `docs/conventions.md` | Domain patterns (binding) and code conventions |
 | `docs/story-map.md` | Activities, tasks, stories, with IDs and what is built |
+| `docs/stories/` | A file per story, with its acceptance criteria |
 | `docs/releases/` | Release definitions: scope, done criteria, enablers |
 | `docs/open-questions.md` | Unresolved decisions and unknowns |
 | `docs/adr/` | Why decisions that are expensive to reverse were made (index in `docs/adr/README.md`). Not needed to learn how something works. |
@@ -165,7 +166,7 @@ Refs: <IDs>
 
 ## Workflow per story
 
-1. Confirm the story and its acceptance criteria (Given/When/Then) exist in the spec.
+1. Confirm the story has a file in `docs/stories/` with acceptance criteria (Given/When/Then).
    Create the story branch. A question the specs do not answer is resolved in that
    branch: an open question, and an ADR if it needs one (rules 1 and 5).
    The ADR stays `proposed` while the story is built, and what building and testing teach

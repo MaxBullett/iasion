@@ -1,5 +1,6 @@
-//! S-004: Record an opening balance (`docs/story-map.md`), through the application
-//! layer (ADR-0034, decision 13), on a fresh database as the application role.
+//! S-004: Record an opening balance
+//! (`docs/stories/s-004-record-an-opening-balance.md`), through the application layer
+//! (ADR-0034, decision 13), on a fresh database as the application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
 //! "Shown as having no starting point, with a way to record one" is the frontend's;

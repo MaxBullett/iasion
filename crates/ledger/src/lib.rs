@@ -1209,7 +1209,7 @@ mod money_in_tests {
 }
 
 /// S-006: Record spending, and aggregate flows over an interval for money in and money
-/// out alike (`docs/story-map.md`; ADR-0009, ADR-0065).
+/// out alike (`docs/stories/s-006-record-spending.md`; ADR-0009, ADR-0065).
 #[cfg(test)]
 mod money_out_tests {
     use super::*;

@@ -1,5 +1,6 @@
-//! S-006: Record spending (`docs/story-map.md`), through the application layer
-//! (ADR-0034, decision 13), on a fresh database as the application role.
+//! S-006: Record spending (`docs/stories/s-006-record-spending.md`), through the
+//! application layer (ADR-0034, decision 13), on a fresh database as the application
+//! role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
 //! Money out is a flow from the account to the counterparty, money in one the other way

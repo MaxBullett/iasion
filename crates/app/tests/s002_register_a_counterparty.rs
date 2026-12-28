@@ -1,5 +1,6 @@
-//! S-002: Register a counterparty (`docs/story-map.md`), through the application layer
-//! (ADR-0034, decision 13), on a fresh database as the application role.
+//! S-002: Register a counterparty (`docs/stories/s-002-register-a-counterparty.md`),
+//! through the application layer (ADR-0034, decision 13), on a fresh database as the
+//! application role.
 //!
 //! Each test names the acceptance criterion it covers. Criteria that come from an ADR
 //! name it as well.

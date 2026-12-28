@@ -1,6 +1,6 @@
-//! S-007: Record a transfer between own accounts (`docs/story-map.md`), through the
-//! application layer (ADR-0034, decision 13), on a fresh database as the application
-//! role.
+//! S-007: Record a transfer between own accounts
+//! (`docs/stories/s-007-record-a-transfer.md`), through the application layer
+//! (ADR-0034, decision 13), on a fresh database as the application role.
 //!
 //! Each test names the acceptance criterion it covers, or the ADR or rule it verifies.
 //! A transfer is a flow from one registered account to another, with a date or an interval

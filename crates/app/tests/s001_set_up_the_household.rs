@@ -1,5 +1,6 @@
-//! S-001: Set up the household (`docs/story-map.md`), through the application layer
-//! (ADR-0034, decision 13), on a fresh database as the application role.
+//! S-001: Set up the household (`docs/stories/s-001-set-up-the-household.md`), through
+//! the application layer (ADR-0034, decision 13), on a fresh database as the
+//! application role.
 //!
 //! Each test names the acceptance criterion it covers. Criteria that come from an ADR
 //! name it as well.
