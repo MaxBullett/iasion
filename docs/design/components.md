@@ -590,6 +590,8 @@ Use:
 - What the signed-in member saved, read from the API, so it survives a reload. Three
   rows at first; the action link "Show more" fetches the next ten and goes once there
   are no more. Not shown while empty.
+- With fewer than three rows, or none, the room of the skeleton's three rows stays below,
+  unseen (States, Loading).
 - While loading: the heading and three skeleton rows (States, Loading), the list
   `aria-busy="true"`; while "Show more" fetches, three skeleton rows in its place. If
   the list cannot be read, an Error box with "Try again" (States) in its place; if
@@ -677,6 +679,8 @@ Use:
   Never an empty table.
 - Loading: blocks in `surface-2` in the shape of what is coming, on a container with
   `aria-busy="true"`. No spinners for content; the pulse stops under reduced motion.
+  What arrives never takes less room than the blocks did: a page that gets shorter jumps
+  when it is scrolled near its end, and a click on it can miss.
 - Error box (`role="alert"`, `error` on `error-bg`, with the error icon): what failed,
   in plain words. When loading failed, with a "Try again" button; when a form's request
   failed as a whole, above its save button. Its button is beside words that fit on its

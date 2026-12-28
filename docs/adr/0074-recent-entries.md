@@ -61,7 +61,9 @@ not only within a window after the save.
    moves. While it loads, its heading and three skeleton rows in the shape of a row
    stand in (docs/design/patterns.md, Empty, loading and error): a list with rows is
    the norm, an empty one only comes before the first save, after which the skeleton
-   goes and nothing is shown. While "Show more" fetches, three skeleton rows take its
+   goes and nothing is shown. The room of the three rows stays, unseen, whatever arrives:
+   without it the page got shorter, and one scrolled down to the form jumped, so that a
+   click on the form could miss. While "Show more" fetches, three skeleton rows take its
    place under the rows. If the list cannot be read, an error box with "Try again"
    stands in its place; if more cannot be read, the rows shown stay and the error box
    goes under them (docs/design/components.md, States).
