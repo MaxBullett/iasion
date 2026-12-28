@@ -19,7 +19,8 @@ Specs are never generated from code.
 | `docs/adr/` | Why decisions that are expensive to reverse were made (index in `docs/adr/README.md`). Not needed to learn how something works. |
 | `docs/design/` | Design system: principles, patterns, charts, components (tokens in `web/src/styles/tokens.css`) |
 | `fixtures/` | Test fixtures. `fixtures/private/` is gitignored. |
-| `crates/<context>/SPEC.md` | Per-context spec |
+| `docs/development.md` | Running it, tests, checks, CI, dependencies |
+| `crates/*/SPEC.md` | How each context, the views (`crates/views`) and the API (`crates/api`) work |
 
 Read `goal-and-requirements.md`, `docs/primitives.md`, `docs/glossary.md` and
 `docs/conventions.md` before any task.
@@ -93,18 +94,12 @@ and history, must be safe to publish.
 
 ### Automated checks
 
-Decided in `docs/adr/0039-ci-and-secret-scanning.md` and
-`docs/adr/0041-git-hooks-in-shell.md`:
-
-- **Git hooks** in `.githooks/` scan every commit, commit message and push with
-  Betterleaks, and check them against a local, gitignored denylist of private terms
-  (`.private-terms`: one term per line, matched ignoring case; `#` starts a comment).
-  Install them once per clone with `cargo xtask install-hooks`, or without Rust with
-  `git config core.hooksPath .githooks`. They need a local Betterleaks of the pinned
-  version or Docker.
-- **CI** scans every commit of a pull request with the same Betterleaks version. It
-  cannot check private terms, because the list is private: for real names, the local
-  hooks and review are the only checks.
+- **Git hooks** scan every commit, commit message and push for secrets and for the private
+  terms in `.private-terms`, which is local and gitignored. Install them once per clone
+  (`docs/development.md`, Git hooks).
+- **CI** scans every commit of a pull request for secrets. It cannot check private terms,
+  because the list is private: for real names, the local hooks and review are the only
+  checks.
 
 Do not claim a change passed these checks unless they ran.
 

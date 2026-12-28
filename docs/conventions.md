@@ -173,8 +173,8 @@ Follows from [ADR-0053](adr/0053-css-approach.md).
 
 ## Code
 
-- Workspace and crate layout, where tests live, and workspace lints:
-  [ADR-0034](adr/0034-workspace-layout.md).
-- Frontend build, structure, state, lint and formatting:
-  [ADR-0043](adr/0043-frontend-tooling.md).
-- API design: [ADR-0036](adr/0036-api-contract.md).
+- The API's conventions: [its spec](../crates/api/SPEC.md).
+- What the checks enforce, and where tests live: [development.md](development.md).
+- Crate layout: [ADR-0034](adr/0034-workspace-layout.md).
+- The frontend has no state library. Views load their data in small composables; a store
+  comes when views share state.
