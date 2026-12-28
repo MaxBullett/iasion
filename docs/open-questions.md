@@ -405,6 +405,19 @@ the answer passes back through them. Open:
 
 Status: open, decide before the first client that we do not ship ourselves
 
+## OQ-054: Does a purpose come back when its flow can carry one again?
+
+Raised while writing the classification spec.
+
+A correction that makes a flow a transfer ends its purpose (ADR-0017). If that was a mistake
+and the next correction makes the flow in or out again, it is still the same flow. Is its
+purpose current again, or is the flow Unclassified?
+
+Proposal: it is current again. Undoing a mistake should not cost the purpose, and it follows if
+"current" is worked out from the flow instead of being stored.
+
+Status: open, decide with S-010
+
 ## Answered
 
 | ID | Question | Answered in |

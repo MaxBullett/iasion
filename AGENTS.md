@@ -191,7 +191,7 @@ is answered shrinks to a line in `docs/open-questions.md`, and its answer goes i
 
 ## Testing expectations
 
-- Property-based tests for invariants (e.g. transactions net to zero).
+- Property-based tests for invariants (e.g. positions sum to zero over all accounts).
 - Golden tests against real-world artifacts where they exist (e.g. a bank's amortization
   schedule). Fixtures containing personal data must not be committed; use anonymized
   or synthetic equivalents.
