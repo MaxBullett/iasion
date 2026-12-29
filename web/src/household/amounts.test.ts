@@ -154,6 +154,118 @@ const account = (balance: string) => ({
   startTracking: { firstDay: '2026-10-01', balance },
 })
 
+/**
+ * S-017, "Reading what is typed": both ways to write an amount, told apart by the decimals
+ * the currency has. Each is sent as the plain decimal it was read as.
+ */
+describe('how an amount is read', () => {
+  const readings: [Currency, [typed: string, sent: string][]][] = [
+    [
+      euro,
+      [
+        // Three digits after the only separator are thousands: the euro has two decimals.
+        ['1.200', '1200'],
+        ['1,200', '1200'],
+        ['1.000', '1000'],
+        ['12.345', '12345'],
+        ['1200', '1200'],
+        // Any other number of digits is decimals.
+        ['12,50', '12.50'],
+        ['12.50', '12.50'],
+        ['12,5', '12.5'],
+        ['1200,50', '1200.50'],
+        // With both, the last one is the decimal point; repeated, it is thousands.
+        ['1.200,50', '1200.50'],
+        ['1,200.50', '1200.50'],
+        ['1.234.567,89', '1234567.89'],
+        ['1.234.567', '1234567'],
+        ['1,234,567', '1234567'],
+        // Not thousands: nothing, or too much, before the separator. The backend refuses
+        // the third decimal.
+        ['0.500', '0.500'],
+        ['0,500', '0.500'],
+        ['2450.005', '2450.005'],
+      ],
+    ],
+    [
+      yen,
+      [
+        ['1.200', '1200'],
+        ['1,200', '1200'],
+        ['1.000', '1000'],
+        // The backend refuses the decimals.
+        ['12,50', '12.50'],
+        ['1.200,50', '1200.50'],
+      ],
+    ],
+    [
+      dinar,
+      [
+        // Either is possible, so as amounts are shown: "." for decimals, "," for thousands.
+        ['1.200', '1.200'],
+        ['1,200', '1200'],
+        // Only one is possible.
+        ['0,500', '0.500'],
+        ['1200,500', '1200.500'],
+        ['1,25', '1.25'],
+        ['1.200,500', '1200.500'],
+        ['1,200.500', '1200.500'],
+        ['1.234.567', '1234567'],
+      ],
+    ],
+  ]
+
+  for (const [currency, cases] of readings) {
+    it.each(cases)(`reads %s in ${currency.code} as %s`, async (typed, sent) => {
+      const flows: NewTransaction[] = []
+      const balances: unknown[] = []
+      server.use(
+        recordTransactionHandler(baseUrl, (body) => flows.push(body)),
+        recordOpeningBalanceHandler(baseUrl, (body) => balances.push(body)),
+      )
+      const amount = { amount: sent, unit: currency.code }
+
+      await recordFlow(client, 'money_out', groceries(typed, typed), today, currency)
+      expect(flows[0]?.flows.map((flow) => flow.amount)).toEqual([amount, amount])
+
+      const from = (balance: string) => ({ firstDay: '2026-10-01', balance })
+      await recordOpeningBalance(client, joint, from(typed), currency)
+      await recordOpeningBalance(client, joint, from(`-${typed}`), currency)
+      expect(balances).toMatchObject([
+        { balance: amount },
+        { balance: { ...amount, amount: `-${sent}` } },
+      ])
+    })
+  }
+
+  /** "Separators that fit neither": nothing is sent. */
+  it.each(['1,2345.00', '1.2.3', '1.200.50', '1,200,50', '1.200,50.00', '.50', '1200.', '1.,200'])(
+    'cannot read %s',
+    async (typed) => {
+      const received: unknown[] = []
+      server.use(
+        recordTransactionHandler(baseUrl, (body) => received.push(body)),
+        recordOpeningBalanceHandler(baseUrl, (body) => received.push(body)),
+      )
+
+      for (const currency of [euro, yen, dinar]) {
+        expect(
+          await recordFlow(client, 'money_out', groceries(typed), today, currency),
+        ).toMatchObject({ kind: 'invalid', field: 'amount' })
+        expect(
+          await recordOpeningBalance(
+            client,
+            joint,
+            { firstDay: '2026-10-01', balance: typed },
+            currency,
+          ),
+        ).toMatchObject({ kind: 'invalid', field: 'balance' })
+      }
+      expect(received).toEqual([])
+    },
+  )
+})
+
 describe('what is shown', () => {
   /** S-017: "every amount I see or enter says USD". */
   it("names the amount's own currency", () => {
@@ -205,8 +317,21 @@ describe('what has changed', () => {
 
     expect(changed('1200')).toBe(false)
     expect(changed('1200.0')).toBe(false)
+    expect(changed('1.200')).toBe(false)
     expect(changed('120')).toBe(true)
     expect(changed('12000')).toBe(true)
+  })
+
+  /** "1.200" is another value in dinar than in yen. */
+  it('compares dinar as values', () => {
+    const transaction = recorded('KWD', '1.200', '0.100')
+    const shown = enteredFlow(transaction)!.entry
+    const changed = (amount: string) =>
+      flowChanged(transaction, 'money_out', { ...shown, amount }, today)
+
+    expect(changed('1.200')).toBe(false)
+    expect(changed('1,2')).toBe(false)
+    expect(changed('1,200')).toBe(true)
   })
 
   it('compares a starting point in yen as values', () => {
@@ -215,6 +340,7 @@ describe('what has changed', () => {
       startingPointChanged(opening, { ...enteredStartingPoint(opening), balance }, today)
 
     expect(changed('245000')).toBe(false)
+    expect(changed('245.000')).toBe(false)
     expect(changed('2450')).toBe(true)
   })
 })
@@ -274,7 +400,7 @@ describe('what is said at the field', () => {
 
   /** The example of an amount that can be read is one the currency has. */
   it('gives an example in the currency when it cannot read an amount', async () => {
-    expect(await recordFlow(client, 'money_out', groceries('12,50'), today, yen)).toEqual({
+    expect(await recordFlow(client, 'money_out', groceries('abc'), today, yen)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'Enter the amount as a number, like 3800.',

@@ -137,6 +137,7 @@ describe('flowChanged', () => {
     expect(changed(salary, {})).toBe(false)
     expect(changed(salary, { amount: '3800' })).toBe(false)
     expect(changed(salary, { amount: ' 3,800.0 ' })).toBe(false)
+    expect(changed(salary, { amount: '3.800,00' })).toBe(false)
     expect(changed(salary, { date: '28.10.2026' })).toBe(false)
     expect(changed(salary, { note: ' October salary, includes bonus ' })).toBe(false)
     expect(changed(withdrawal, { fee: '2' })).toBe(false)
@@ -155,7 +156,7 @@ describe('flowChanged', () => {
 
   /** It can be saved, so that saving says at the field what is wrong. */
   it('is changed by what cannot be read or is missing', () => {
-    expect(changed(groceries, { amount: '54,2' })).toBe(true)
+    expect(changed(groceries, { amount: '5,4,2' })).toBe(true)
     expect(changed(groceries, { date: 'soon' })).toBe(true)
     expect(changed(groceries, { other: null })).toBe(true)
   })
@@ -376,7 +377,7 @@ describe('correctFlow', () => {
 
   /** As when recording: said at the field, and nothing is sent. */
   it('says what it cannot read without a request', async () => {
-    const { kind, entry } = entered(groceries, { amount: '45,20' })
+    const { kind, entry } = entered(groceries, { amount: '4,5,20' })
 
     expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'invalid',

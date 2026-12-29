@@ -392,7 +392,7 @@ describe('registerAccount with a starting point', () => {
   it('asks for a balance it can read without asking the API', async () => {
     const unreadable: RegisterAccountForm = {
       ...joint,
-      startTracking: { firstDay: '2026-10-01', balance: '12,50' },
+      startTracking: { firstDay: '2026-10-01', balance: 'abc' },
     }
 
     expect(await sent(unreadable)).toEqual([])
@@ -734,17 +734,15 @@ describe('recordOpeningBalance', () => {
   })
 
   /**
-   * The balance as typed must be a plain decimal: an optional leading minus, "." as the
-   * decimal point, "," only between groups of three digits. Anything else could be
-   * misread (a decimal comma, "12,50", must not become 1250), so nothing is sent.
+   * The balance as typed must be a decimal with an optional leading minus, and separators
+   * where thousands or decimals can be (S-017, Reading what is typed). Anything else could
+   * be misread, so nothing is sent.
    */
   it('asks for a balance it can read without asking the API', async () => {
     for (const balance of [
       '',
       '   ',
       'abc',
-      '12,50',
-      '2.450,00',
       '1,2345.00',
       '2 450.00',
       '1.2.3',

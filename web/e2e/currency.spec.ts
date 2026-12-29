@@ -194,6 +194,106 @@ test('records and shows dinar with three decimals', async ({ page, request }) =>
   await expect(rows(page).first()).toContainText('−1.250 KWD')
 })
 
+// --- Reading what is typed --------------------------------------------------------------
+
+/**
+ * S-017: "when I type an amount as "1.200" …, then it is EUR 1,200.00", and "when I leave its
+ * field, then the field shows how it was read". What is recorded is what the field showed.
+ */
+test('shows how an amount was read once its field is left', async ({ page, request }) => {
+  await household(request, 'EUR')
+  await track(request, 'EUR', '2450.00')
+  await page.goto('/')
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const amount = flowForm(page).getByRole('textbox', { name: 'Amount' })
+  const fee = flowForm(page).getByRole('textbox', { name: 'Fee' })
+
+  for (const [typed, shown] of [
+    ['12,50', '12.50'],
+    ['1.200,50', '1,200.50'],
+    ['0', '0.00'],
+    // Cannot be read, or has too many decimals: as typed.
+    ['1,2345.00', '1,2345.00'],
+    ['0.500', '0.500'],
+    ['', ''],
+    ['1.200', '1,200.00'],
+  ] as const) {
+    await amount.fill(typed)
+    await expect(amount).toHaveValue(typed)
+    await amount.press('Tab')
+    await expect(amount).toHaveValue(shown)
+  }
+  await fee.fill('2,5')
+  await fee.press('Tab')
+  await expect(fee).toHaveValue('2.50')
+  await fee.fill('')
+
+  await recordGroceries(page, '1.200')
+  await expect(rows(page).first()).toContainText('−1,200.00 EUR')
+  expect((await recorded(request))[0]!.flows[0]!.amount).toEqual({
+    amount: '1200.00',
+    unit: 'EUR',
+  })
+})
+
+/** The same for a starting point, here overdrawn. */
+test('shows how a starting balance was read once its field is left', async ({ page, request }) => {
+  await household(request, 'EUR')
+  await page.goto('/')
+  await page.getByRole('button', { name: `Record starting point for ${joint}` }).click()
+  const dialog = page.getByRole('dialog', { name: 'Starting point' })
+  const balance = dialog.getByRole('textbox', { name: 'Balance at its start' })
+
+  await balance.fill('-1.200')
+  await balance.press('Tab')
+
+  await expect(balance).toHaveValue('-1,200.00')
+  await dialog.getByRole('button', { name: 'Record', exact: true }).click()
+  await expect(account(page)).toContainText('starting at EUR -1,200.00')
+})
+
+/** With three decimals, "1.200" stays what it is, and "1,200" is thousands. */
+test('reads dinar as amounts are shown', async ({ page, request }) => {
+  await household(request, 'KWD')
+  await track(request, 'KWD', '2450.500')
+  await page.goto('/')
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  const amount = flowForm(page).getByRole('textbox', { name: 'Amount' })
+
+  for (const [typed, shown] of [
+    ['1.200', '1.200'],
+    ['1,200', '1,200.000'],
+    ['1,25', '1.250'],
+  ] as const) {
+    await amount.fill(typed)
+    await amount.press('Tab')
+    await expect(amount).toHaveValue(shown)
+  }
+})
+
+/** Rewriting an amount is no change by the member: what was said about it stays. */
+test('keeps a refusal when the refused amount is left', async ({ page, request }) => {
+  await household(request, 'EUR')
+  await track(request, 'EUR', '2450.00')
+  await page.goto('/')
+  await recordGroceries(page, '54.20')
+  await expect(rows(page)).toHaveCount(1)
+
+  const amount = flowForm(page).getByRole('textbox', { name: 'Amount' })
+  await flowForm(page).getByRole('radio', { name: 'Money out' }).check()
+  await choose(page, flowForm(page).getByRole('combobox', { name: 'Account' }), joint)
+  await choose(page, flowForm(page).getByRole('combobox', { name: 'To' }), 'Corner Grocer')
+  await amount.fill('0')
+  await amount.press('Enter')
+  const refusal = flowForm(page).getByText('Enter an amount more than zero.')
+  await expect(refusal).toBeVisible()
+
+  await amount.press('Tab')
+
+  await expect(amount).toHaveValue('0.00')
+  await expect(refusal).toBeVisible()
+})
+
 // --- Changing it ------------------------------------------------------------------------
 
 /**

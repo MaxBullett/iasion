@@ -411,11 +411,11 @@ describe('recordMoneyIn', () => {
   })
 
   /**
-   * As for an opening balance: a plain decimal, "." as the decimal point, "," only
-   * between groups of three. "12,50" must not become 1250.
+   * As for an opening balance: a decimal, with separators only where thousands or decimals
+   * can be (S-017, Reading what is typed).
    */
   it('asks for an amount it can read, without asking the API', async () => {
-    for (const amount of ['', '   ', 'abc', '12,50', '3.800,00', '1,2345.00', '3 800', '1e3']) {
+    for (const amount of ['', '   ', 'abc', '1,2345.00', '3 800', '1e3']) {
       expect(await sentFor({ ...salary, amount })).toEqual([])
       expect(await recordMoneyIn(client, { ...salary, amount }, today, euro)).toEqual({
         kind: 'invalid',
@@ -924,7 +924,7 @@ describe('recordFlow, to an account and with a fee', () => {
   it('asks for a readable fee and who charged it before sending', async () => {
     const cases: [Partial<FlowEntry>, string, string][] = [
       [{ fee: '-2.00' }, 'fee', 'Enter the fee without a sign.'],
-      [{ fee: '2,00' }, 'fee', 'Enter the fee as a number, like 2.00.'],
+      [{ fee: '2,0,0' }, 'fee', 'Enter the fee as a number, like 2.00.'],
       [{ chargedBy: null }, 'chargedBy', 'Choose who charged the fee.'],
     ]
     for (const [change, field, message] of cases) {

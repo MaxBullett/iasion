@@ -77,13 +77,14 @@ describe('startingPointChanged', () => {
   it('compares the first day and the balance as values', () => {
     expect(changed('Thu 1 Oct 2026', '2,450.00')).toBe(false)
     expect(changed('1.10.2026', '2450')).toBe(false)
+    expect(changed('1.10.2026', '2.450,00')).toBe(false)
     expect(changed('2.10.2026', '2450')).toBe(true)
     expect(changed('1.10.2026', '-2450')).toBe(true)
   })
 
   it('is changed by what cannot be read', () => {
     expect(changed('soon', '2450')).toBe(true)
-    expect(changed('1.10.2026', '2450,00')).toBe(true)
+    expect(changed('1.10.2026', '2,45,0')).toBe(true)
   })
 })
 

@@ -41,6 +41,25 @@ Decimals, as ISO 4217 gives them:
 - Given a household in JPY and the joint account owned 50/50, when I record spending of JPY 1,201
   from it, then the members' parts are whole yen and sum to JPY 1,201.
 
+Reading what is typed. People write 1200.50 as "1,200.50" or "1.200,50", and a phone may offer
+only one of the two separators:
+
+- Given a household in EUR, when I type an amount as "1.200", "1,200" or "1200", then it is
+  EUR 1,200.00: the euro has no third decimal, so three digits after a separator are thousands.
+- Given a household in EUR, when I type "12,50" or "12.50", then it is EUR 12.50, and "1.200,50"
+  and "1,200.50" are both EUR 1,200.50.
+- Given a household in EUR, when I type "0.500", then it is rejected: it cannot be thousands, and
+  the euro has no third decimal.
+- Given a household in JPY, when I type "1.200" or "1,200", then it is JPY 1,200, and "12,50" is
+  rejected for its decimals.
+- Given a household in KWD, when I type "1.200", then it is KWD 1.200, and "1,200" is KWD 1,200.000:
+  with three decimals both are possible, so the period is for decimals and the comma for thousands,
+  as amounts are shown.
+- Given an amount that is typed with separators that fit neither, such as "1,2345.00", then it is
+  rejected and nothing is recorded.
+- Given an amount that can be read, when I leave its field, then the field shows how it was read,
+  such as "1,200.00". One that cannot be read or has too many decimals stays as typed.
+
 Changing it:
 
 - Given a household in EUR with no recorded amount, when I change its currency to JPY, then
