@@ -5,7 +5,8 @@
 // browser beyond a first day and a balance it can read; a refusal shows at the field it
 // is about, a failure of the whole request above the buttons.
 import { reactive, ref, watch } from 'vue'
-import type { ApiClient } from '../api/client'
+import type { ApiClient, Currency } from '../api/client'
+import { wholeAmount } from '../household/currency'
 import UiActions from '../ui/UiActions.vue'
 import UiButton from '../ui/UiButton.vue'
 import UiErrorBox from '../ui/UiErrorBox.vue'
@@ -26,6 +27,8 @@ const props = defineProps<{
   accountId: string
   /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
   today: string
+  /** What the household counts in (S-017). */
+  currency: Currency
 }>()
 
 const emit = defineEmits<{ recorded: [account: AccountRow]; cancel: [] }>()
@@ -35,7 +38,7 @@ type Field = 'startTracking' | StartingPointField
 const entry = reactive<StartTrackingEntry>({
   answer: 'from-day',
   firstDay: dateLabel(props.today),
-  balance: '0.00',
+  balance: wholeAmount('0', props.currency),
 })
 const message = ref<{ field: Field | null; text: string } | null>(null)
 const busy = ref(false)
@@ -51,7 +54,7 @@ async function submit() {
     return
   }
   busy.value = true
-  const result = await recordOpeningBalance(props.client, props.accountId, form)
+  const result = await recordOpeningBalance(props.client, props.accountId, form, props.currency)
   busy.value = false
   switch (result.kind) {
     case 'recorded':
@@ -83,6 +86,7 @@ watch(entry, () => {
       v-model:first-day="entry.firstDay"
       v-model:balance="entry.balance"
       :today="today"
+      :currency="currency"
       :message="message && message.field ? { field: message.field, text: message.text } : null"
     />
     <UiErrorBox v-if="message && message.field === null">{{ message.text }}</UiErrorBox>

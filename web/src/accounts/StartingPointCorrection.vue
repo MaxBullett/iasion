@@ -6,7 +6,7 @@
 // newer version is shown and used before anything can be saved, and one voided meanwhile
 // leaves only "Close" (decisions 8 to 10).
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import type { ApiClient, FactVersion } from '../api/client'
+import type { ApiClient, Currency, FactVersion } from '../api/client'
 import { changedText, conflictText } from '../household/conflict'
 import { usePartyDirectory } from '../household/directory'
 import UiActions from '../ui/UiActions.vue'
@@ -26,7 +26,13 @@ import {
 } from './accounts'
 import StartTracking from './StartTracking.vue'
 
-const props = defineProps<{ client: ApiClient; today: string; timeZone: string }>()
+const props = defineProps<{
+  client: ApiClient
+  today: string
+  timeZone: string
+  /** What the household counts in (S-017). */
+  currency: Currency
+}>()
 
 const emit = defineEmits<{
   corrected: [account: AccountRow]
@@ -113,7 +119,7 @@ async function submit() {
   const result =
     form === 'later'
       ? await voidOpeningBalance(props.client, recorded)
-      : await correctOpeningBalance(props.client, recorded, form)
+      : await correctOpeningBalance(props.client, recorded, form, props.currency)
   busy.value = false
   switch (result.kind) {
     case 'corrected':
@@ -180,6 +186,7 @@ defineExpose({ show })
           v-model:first-day="entry.firstDay"
           v-model:balance="entry.balance"
           :today="today"
+          :currency="currency"
           :later="replaced?.openingBalance?.canVoid"
           :message="message && message.field ? { field: message.field, text: message.text } : null"
         />

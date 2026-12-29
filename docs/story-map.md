@@ -86,6 +86,6 @@ the specs it links to. This table is the only place that says what is built.
 | [S-014](stories/s-014-sign-in.md) Sign in | - | R1 | in part: a request is served as the member its email maps to; mapping and removing emails is not built |
 | [S-015](stories/s-015-correct-household-data.md) Correct household data | A1.8 | R1 | not built |
 | [S-016](stories/s-016-view-an-accounts-transactions.md) View an account's transactions | A2.3 | R1 | not built |
-| [S-017](stories/s-017-choose-the-currency.md) Choose the household's currency | A1.1 | R1 | not built |
+| [S-017](stories/s-017-choose-the-currency.md) Choose the household's currency | A1.1 | R1 | built |
 
 The app shell (OQ-049) comes next, before S-009.

@@ -5,6 +5,7 @@
 // use is not voided. The IDs of the buttons, `…-correct` and `…-void`, are for giving
 // focus to a row's button after another row went.
 import UiIconButton from './UiIconButton.vue'
+import UiPencilIcon from './UiPencilIcon.vue'
 
 defineProps<{
   id: string
@@ -27,10 +28,7 @@ defineEmits<{ correct: [button: HTMLElement]; void: [button: HTMLElement] }>()
       tooltip="Correct"
       @press="$emit('correct', $event)"
     >
-      <svg aria-hidden="true" class="icon" viewBox="0 0 14 14">
-        <path d="M2 12l.6-2.8L9.7 2.1a1.1 1.1 0 0 1 1.6 0l.6.6a1.1 1.1 0 0 1 0 1.6L4.8 11.4z" />
-        <path d="M8.4 3.4l2.2 2.2" />
-      </svg>
+      <UiPencilIcon />
     </UiIconButton>
     <UiIconButton
       v-if="voidable"

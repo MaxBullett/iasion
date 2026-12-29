@@ -227,6 +227,21 @@ test('changes the currency while no amount is recorded', async ({ page, request 
   await expect(page.getByText('Currency: Japanese yen (JPY)')).toBeVisible()
 })
 
+/** The list is taller than the dialog: it reaches past the dialog's edge, not cut off. */
+test('shows the whole list of currencies over the dialog', async ({ page, request }) => {
+  await household(request, 'EUR')
+  await page.goto('/')
+  await pencil(page, 'Euro (EUR)').click()
+  await currency(change(page)).fill('dollar')
+
+  const list = page.getByRole('listbox')
+  const bottomShown = await list.evaluate((element) => {
+    const { left, bottom, width } = element.getBoundingClientRect()
+    return element.contains(document.elementFromPoint(left + width / 2, bottom - 4))
+  })
+  expect(bottomShown).toBe(true)
+})
+
 /** Nothing to save: the currency it has, or none. */
 test('changes nothing until another currency is chosen', async ({ page, request }) => {
   await household(request, 'EUR')
@@ -239,6 +254,9 @@ test('changes nothing until another currency is chosen', async ({ page, request 
   await expect(save(page)).toBeDisabled()
   await currency(change(page)).fill('')
   await expect(save(page)).toBeDisabled()
+  // The first Escape closes the list, which covers the buttons.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
   await change(page).getByRole('button', { name: 'Cancel', exact: true }).click()
 
   await expect(change(page)).toBeHidden()
@@ -254,9 +272,14 @@ test('changes nothing until another currency is chosen', async ({ page, request 
 test('offers to change the currency only while no amount counts', async ({ page, request }) => {
   await household(request, 'EUR')
   await page.goto('/')
-  const heading = page.getByRole('heading', { level: 2, name: 'Members' })
+  // Measured from the line above it: the page scrolls meanwhile.
+  const lineHeight = async () => {
+    const above = (await page.getByText('Time zone: Asia/Tokyo').boundingBox())!
+    const below = (await page.getByRole('heading', { level: 2, name: 'Members' }).boundingBox())!
+    return below.y - above.y
+  }
   await expect(pencil(page, 'Euro (EUR)')).toBeVisible()
-  const before = (await heading.boundingBox())!.y
+  const before = await lineHeight()
 
   await page.getByRole('button', { name: `Record starting point for ${joint}` }).click()
   await page
@@ -265,7 +288,7 @@ test('offers to change the currency only while no amount counts', async ({ page,
     .click()
   await expect(account(page)).toContainText('starting at EUR 0.00')
   await expect(pencil(page, 'Euro (EUR)')).toHaveCount(0)
-  expect((await heading.boundingBox())!.y).toBe(before)
+  expect(await lineHeight()).toBeCloseTo(before, 1)
 
   await account(page)
     .getByRole('button', { name: /^Correct starting point/ })

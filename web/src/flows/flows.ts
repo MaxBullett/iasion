@@ -15,6 +15,7 @@ import type {
   Problem,
   Transaction,
 } from '../api/client'
+import { currencyChangedText, currencyOf, decimalsText, wholeAmount } from '../household/currency'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
 import type { RecentEntry } from '../ui/recentEntries'
@@ -194,18 +195,20 @@ export function rememberedAccount(storage: Pick<Storage, 'getItem'>): string | n
  * between groups of three, "." as the decimal point. Anything else could be misread,
  * e.g. a decimal comma.
  */
-function readAmount(typed: string): string | { message: string } {
+function readAmount(typed: string, currency: Currency): string | { message: string } {
   const text = typed.trim()
   if (/^[-+−]/.test(text)) return { message: 'Enter the amount without a sign.' }
-  if (!isAmount(text)) return { message: 'Enter the amount as a number, like 3800.00.' }
+  if (!isAmount(text))
+    return { message: `Enter the amount as a number, like ${wholeAmount('3800', currency)}.` }
   return text.replaceAll(',', '')
 }
 
 /** The fee, read as the amount is (ADR-0072, decision 9). */
-function readFee(typed: string): string | { message: string } {
+function readFee(typed: string, currency: Currency): string | { message: string } {
   const text = typed.trim()
   if (/^[-+−]/.test(text)) return { message: 'Enter the fee without a sign.' }
-  if (!isAmount(text)) return { message: 'Enter the fee as a number, like 2.00.' }
+  if (!isAmount(text))
+    return { message: `Enter the fee as a number, like ${wholeAmount('2', currency)}.` }
   return text.replaceAll(',', '')
 }
 
@@ -252,6 +255,7 @@ function fieldRefusal(
   error: Refusal | undefined,
   period: boolean,
   kind: FlowKind,
+  currency: Currency,
 ): { kind: 'invalid'; field: FlowField; message: string } | null {
   const at = (field: FlowField, message: string) => ({ kind: 'invalid' as const, field, message })
   const field = pointedField(error?.pointer, kind)
@@ -283,8 +287,11 @@ function fieldRefusal(
         : at('amount', 'Enter an amount more than zero.')
     case '/problems/not-whole-minor-units':
       return fee
-        ? at('fee', 'Enter the fee in whole cents, like 2.00.')
-        : at('amount', 'Enter the amount in whole cents, like 3800.00.')
+        ? at('fee', `Enter the fee ${decimalsText(currency)}, like ${wholeAmount('2', currency)}.`)
+        : at(
+            'amount',
+            `Enter the amount ${decimalsText(currency)}, like ${wholeAmount('3800', currency)}.`,
+          )
     case '/problems/amount-out-of-range':
       return fee ? at('fee', 'The fee is too large.') : at('amount', 'The amount is too large.')
     case '/problems/not-a-counterparty':
@@ -323,7 +330,12 @@ type FlowBody = Pick<NewTransaction, 'date' | 'interval' | 'flows'> & { note: st
  * before asking (a choice missing, a date, period, amount or fee it cannot read) is said
  * at the field without a request.
  */
-function flowBody(kind: FlowKind, entry: FlowEntry, today: string): FlowBody | Invalid {
+function flowBody(
+  kind: FlowKind,
+  entry: FlowEntry,
+  today: string,
+  currency: Currency,
+): FlowBody | Invalid {
   const invalid = (field: FlowField, message: string): Invalid => ({
     kind: 'invalid',
     field,
@@ -338,23 +350,23 @@ function flowBody(kind: FlowKind, entry: FlowEntry, today: string): FlowBody | I
   }
   const when = readWhen(entry.date, today)
   if ('message' in when) return invalid('date', when.message)
-  const amount = readAmount(entry.amount)
+  const amount = readAmount(entry.amount, currency)
   if (typeof amount !== 'string') return invalid('amount', amount.message)
   const account = { account: entry.account }
   const flows: NewTransaction['flows'] =
     kind === 'money_in'
-      ? [{ from: entry.other, to: account, amount: { amount, unit: 'EUR' } }]
-      : [{ from: account, to: entry.other, amount: { amount, unit: 'EUR' } }]
+      ? [{ from: entry.other, to: account, amount: { amount, unit: currency.code } }]
+      : [{ from: account, to: entry.other, amount: { amount, unit: currency.code } }]
   // Money out's fee is a flow of its own from the same account (ADR-0072,
   // decision 9). An empty fee is no fee, whoever is chosen to have charged it.
   if (kind === 'money_out' && entry.fee.trim() !== '') {
-    const fee = readFee(entry.fee)
+    const fee = readFee(entry.fee, currency)
     if (typeof fee !== 'string') return invalid('fee', fee.message)
     if (entry.chargedBy === null) return invalid('chargedBy', 'Choose who charged the fee.')
     flows.push({
       from: account,
       to: { counterparty: entry.chargedBy },
-      amount: { amount: fee, unit: 'EUR' },
+      amount: { amount: fee, unit: currency.code },
     })
   }
   return { ...when, flows, note: entry.note === '' ? null : entry.note }
@@ -371,15 +383,17 @@ export async function recordFlow(
   kind: FlowKind,
   entry: FlowEntry,
   today: string,
-  currency?: Currency,
+  currency: Currency,
 ): Promise<RecordMoneyInResult> {
-  void currency // not used yet (S-017)
-  const body = flowBody(kind, entry, today)
+  const body = flowBody(kind, entry, today, currency)
   if ('kind' in body) return body
   try {
     const { data, error, response } = await client.POST('/api/transactions', { body })
     if (data) return { kind: 'recorded', transaction: data }
-    return fieldRefusal(error, 'interval' in body, kind) ?? refused(response.status, error?.title)
+    return (
+      fieldRefusal(error, 'interval' in body, kind, currency) ??
+      refused(response.status, currencyChangedText(error) ?? error?.title)
+    )
   } catch {
     return { kind: 'unreachable' }
   }
@@ -390,10 +404,9 @@ export function recordMoneyIn(
   client: ApiClient,
   entry: FlowEntry,
   today: string,
-  currency?: Currency,
+  currency: Currency,
 ): Promise<RecordMoneyInResult> {
-  void currency // not used yet (S-017)
-  return recordFlow(client, 'money_in', entry, today)
+  return recordFlow(client, 'money_in', entry, today, currency)
 }
 
 type FlowSide = Transaction['flows'][number]['from']
@@ -416,6 +429,11 @@ function flowAndFee({ flows }: Transaction) {
   return { flow, fee }
 }
 
+/** "EUR 54.20", with the decimals of its currency (S-017). */
+function moneyText({ amount, unit }: { amount: string; unit: string }): string {
+  return `${unit} ${amountText(amount)}`
+}
+
 function whenText({ valid_time: validTime }: Transaction): string {
   return 'date' in validTime
     ? dateLabel(validTime.date)
@@ -432,13 +450,13 @@ function whenText({ valid_time: validTime }: Transaction): string {
 export function flowText(transaction: Transaction): string {
   const { flow, fee } = flowAndFee(transaction)
   const [from, to] = [sideName(flow.from), sideName(flow.to)]
-  const amount = `EUR ${amountText(flow.amount.amount)}`
+  const amount = moneyText(flow.amount)
   const sides = !isAccount(flow.from)
     ? `from ${from} into ${to}`
     : isAccount(flow.to)
       ? `from ${from} to ${to}`
       : `to ${to} from ${from}`
-  const charged = fee ? `, fee EUR ${amountText(fee.amount.amount)} to ${sideName(fee.to)}` : ''
+  const charged = fee ? `, fee ${moneyText(fee.amount)} to ${sideName(fee.to)}` : ''
   return `${amount} ${sides}${charged}, ${whenText(transaction)}`
 }
 
@@ -449,7 +467,7 @@ export function flowText(transaction: Transaction): string {
 export function flowName(transaction: Transaction): string {
   const { flow } = flowAndFee(transaction)
   const side = isAccount(flow.from) ? `to ${sideName(flow.to)}` : `from ${sideName(flow.from)}`
-  return `EUR ${amountText(flow.amount.amount)} ${side}, ${whenText(transaction)}`
+  return `${moneyText(flow.amount)} ${side}, ${whenText(transaction)}`
 }
 
 /** What a save says to screen readers (ADR-0074, decision 4). */
@@ -574,9 +592,10 @@ export function flowChanged(
 ): boolean {
   const recorded = enteredFlow(replaced)
   if (!recorded) return true
+  const currency = currencyOf(replaced.flows[0]!.amount)
   const [before, after] = [
-    flowBody(recorded.kind, recorded.entry, today),
-    flowBody(kind, entry, today),
+    flowBody(recorded.kind, recorded.entry, today, currency),
+    flowBody(kind, entry, today, currency),
   ]
   if ('kind' in before || 'kind' in after) return true
   return comparable(before) !== comparable(after)
@@ -619,10 +638,9 @@ export async function correctFlow(
   kind: FlowKind,
   entry: FlowEntry,
   today: string,
-  currency?: Currency,
+  currency: Currency,
 ): Promise<CorrectFlowResult> {
-  void currency // not used yet (S-017)
-  const body = flowBody(kind, entry, today)
+  const body = flowBody(kind, entry, today, currency)
   if ('kind' in body) return body
   const flows = body.flows.map((flow, index) => ({
     ...flow,
@@ -640,8 +658,8 @@ export async function correctFlow(
     }
     return (
       changedMeanwhile(error) ??
-      fieldRefusal(error, 'interval' in body, kind) ??
-      refused(response.status, error?.title)
+      fieldRefusal(error, 'interval' in body, kind, currency) ??
+      refused(response.status, currencyChangedText(error) ?? error?.title)
     )
   } catch {
     return { kind: 'unreachable' }

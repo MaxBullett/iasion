@@ -72,7 +72,8 @@ Three levels, decided by the backend and shown where the input is:
 - Dates are typed into a date field that reads "30.9", "30 Sep" or "yesterday" and
   shows what it read; a calendar beside it covers the dates near today.
 - Amount fields right-align, use tabular figures and the number pad on phone
-  (`inputmode="decimal"`), and show the currency as a suffix.
+  (`inputmode="decimal"`), and show the currency as a suffix. Defaults, examples and
+  refusals have the currency's decimals: "like 3800.00" in euros, "like 3800" in yen.
 - Desktop: everything reachable by keyboard; Enter saves, Escape closes.
 - Phone: one column, controls `control-lg`, the primary button at the bottom within
   thumb reach.
@@ -85,6 +86,25 @@ Three levels, decided by the backend and shown where the input is:
   message keeps one line for it, whether it says anything or not, so a date field's
   reading or a refusal fills room that was there. A button that moves
   between press and release loses the click.
+
+### First setup
+
+Asks for "Your name", "Time zone", filled in from the browser, and "Currency", a combobox with
+nothing chosen: the browser does not know it, and a wrong guess is easily passed over. A currency
+is written "Japanese yen (JPY)", its name first, so that typing either finds it.
+
+### The household's currency
+
+The page shows it under the time zone, with a pencil that opens "Change currency", as long as no
+account has a starting point. A flow needs one, so then no amount counts
+([Household](../../crates/household/SPEC.md#changing-the-currency)).
+
+- "Change currency" is disabled until another one is chosen.
+- Changed by someone else meanwhile: as any conflict (components.md, Dialog).
+- An amount recorded meanwhile: "An amount has been recorded, so the currency can no longer
+  change.", with "Close".
+- A page left open since before a change still sends the old currency, which is refused: "The
+  household now counts in Japanese yen (JPY). Reload the page to go on."
 
 ### The flow form
 
@@ -136,7 +156,7 @@ enter it.
 ### The starting point form
 
 - "Start tracking" offers "From a day" and "Later". From a day asks for "First day", today by
-  default, and "Balance at its start", 0.00 by default.
+  default, and "Balance at its start", zero by default.
 - An account says "Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00", or "No starting
   point".
 - Its pencil opens the same form. "Later" removes the starting point, without asking again, since

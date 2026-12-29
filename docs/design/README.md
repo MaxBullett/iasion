@@ -70,7 +70,7 @@ spec says what each token is for.
 - Controls say what happens: "Record", "Assign purposes", "Show 25 Oct". A confirmation
   repeats it: "Recorded".
 - No emoji, no exclamation marks, no "Oops".
-- Amounts: two decimals, grouped thousands, tabular figures, the currency once per
+- Amounts: the decimals of the currency (`EUR` two, `JPY` none), grouped thousands, tabular figures, the currency once per
   column or figure (`EUR`), not on every number. Approximate amounts start with "≈ ".
   Dates: "Tue 20 Oct 2026" in controls, "20 Oct" in running text.
 

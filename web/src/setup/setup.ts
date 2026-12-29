@@ -6,7 +6,7 @@ export type SetupForm = {
   memberName: string
   timeZone: string
   /** The code of the currency chosen, or `null` (S-017). */
-  currency?: string | null
+  currency: string | null
 }
 
 export type SetupResult =
@@ -20,13 +20,20 @@ export type SetupResult =
 
 export const EMPTY_NAME_MESSAGE = 'Enter a name.'
 export const UNKNOWN_TIME_ZONE_MESSAGE = 'Choose a time zone from the list, e.g. Asia/Tokyo.'
+export const NO_CURRENCY_MESSAGE = 'Choose a currency.'
+export const UNKNOWN_CURRENCY_MESSAGE = 'Choose a currency from the list.'
 
-/** Sends the form as entered: trimming and checking are the backend's rules. */
+/**
+ * Sends the form as entered: trimming and checking are the backend's rules. Without a
+ * currency nothing is sent (S-017).
+ */
 export async function runFirstSetup(client: ApiClient, form: SetupForm): Promise<SetupResult> {
+  if (form.currency === null) {
+    return { kind: 'invalid', field: 'currency', message: NO_CURRENCY_MESSAGE }
+  }
   try {
     const { data, error, response } = await client.POST('/api/household', {
-      // The form asks for the currency with the rest of S-017.
-      body: { member_name: form.memberName, time_zone: form.timeZone, currency: 'EUR' },
+      body: { member_name: form.memberName, time_zone: form.timeZone, currency: form.currency },
     })
     if (data) return { kind: 'done', member: data.member }
     switch (error?.type) {
@@ -34,6 +41,8 @@ export async function runFirstSetup(client: ApiClient, form: SetupForm): Promise
         return { kind: 'invalid', field: 'member_name', message: EMPTY_NAME_MESSAGE }
       case '/problems/unknown-time-zone':
         return { kind: 'invalid', field: 'time_zone', message: UNKNOWN_TIME_ZONE_MESSAGE }
+      case '/problems/unknown-currency':
+        return { kind: 'invalid', field: 'currency', message: UNKNOWN_CURRENCY_MESSAGE }
       case '/problems/household-exists':
         return { kind: 'household-exists' }
       default:

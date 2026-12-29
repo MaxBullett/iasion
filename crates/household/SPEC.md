@@ -131,4 +131,4 @@ others come with S-015.
 
 ## Stories
 
-S-001 and S-002 are built, and S-017 except for its interface. S-015 will add to this spec.
+S-001, S-002 and S-017 are built. S-015 will add to this spec.
