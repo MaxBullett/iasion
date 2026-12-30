@@ -25,7 +25,7 @@ use iasion_app::{
     AccountId, AddMember, CounterpartyKind, Direction, End, Endpoint, EnteredFlow, FirstSetup,
     MemberFigures, MemberId, Money, Owner, OwnershipShare, PartyId, PgApp, Place, Position,
     RecordOpeningBalance, RecordTransaction, RecordTransactionError, RecordedTransaction,
-    RegisterAccount, RegisterCounterparty, StartingPoint, ValidTime,
+    RegisterAccount, RegisterCounterparty, StartingPoint, Unit, ValidTime,
 };
 use jiff::civil::{Date, date};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -52,6 +52,7 @@ async fn set_up(app: &PgApp) -> Household {
             FirstSetup {
                 member_name: "Alex".into(),
                 time_zone: "Asia/Tokyo".into(),
+                currency: "EUR".into(),
             },
         )
         .await
@@ -175,6 +176,7 @@ async fn tracked(
             starting_point: StartingPoint {
                 first_day,
                 balance: balance.parse().unwrap(),
+                unit: Unit::Eur,
             },
         },
     )
@@ -207,6 +209,7 @@ fn transfer(
             from: Endpoint::Account(from),
             to: Endpoint::Account(to),
             amount: amount.parse().unwrap(),
+            unit: Unit::Eur,
         }],
         note: None,
     }
@@ -225,6 +228,7 @@ fn with_fee(
         from,
         to: Endpoint::Counterparty(counterparty),
         amount: amount.parse().unwrap(),
+        unit: Unit::Eur,
     });
     command
 }
@@ -1038,6 +1042,7 @@ async fn two_flows_between_the_same_accounts_stay_two(
         from: Endpoint::Account(household.current),
         to: Endpoint::Counterparty(household.grocer),
         amount: amount.parse().unwrap(),
+        unit: Unit::Eur,
     };
 
     let recorded = app
@@ -1077,6 +1082,7 @@ async fn a_purchase_paid_from_two_accounts_is_split_flow_by_flow(
         from: Endpoint::Account(account),
         to: Endpoint::Counterparty(household.grocer),
         amount: amount.parse().unwrap(),
+        unit: Unit::Eur,
     };
 
     let recorded = app

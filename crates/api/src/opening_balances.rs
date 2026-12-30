@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iasion_app::{
-    CorrectOpeningBalance, CorrectOpeningBalanceError, OpeningBalanceId, RegisteredAccount,
+    CorrectOpeningBalance, CorrectOpeningBalanceError, OpeningBalanceId, RegisteredAccount, Unit,
     Version, VoidOpeningBalance, VoidOpeningBalanceError,
 };
 use serde::Deserialize;
@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 use crate::accounts::{
     Account, AmountError, Money, NewOpeningBalance, amount_out_of_range, not_whole_minor_units,
 };
-use crate::household::{acting_member, first_setup_pending, invalid_body};
+use crate::household::{first_setup_pending, invalid_body, member_and_currency};
 use crate::problem::{self, Current, ProblemType};
 use crate::transactions::VoidedVersion;
 use crate::{AppState, Caller};
@@ -60,8 +60,9 @@ pub(crate) struct OpeningBalanceCorrection {
         (status = UNPROCESSABLE_ENTITY, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "Transactions on the account are before the first day \
                 (`facts-before-first-day`, naming them in `transactions`); a first day after \
-                today (`after-today`, naming `today`); an amount not in whole cents \
-                (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)"),
+                today (`after-today`, naming `today`); an amount in \
+                another currency than the household\'s (`not-the-household-currency`, naming it \
+                in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)"),
         (status = SERVICE_UNAVAILABLE, body = problem::Problem, content_type = problem::CONTENT_TYPE,
             description = "No database"),
     ),
@@ -72,7 +73,7 @@ pub(crate) async fn correct_opening_balance(
     Path(id): Path<String>,
     body: Result<Json<OpeningBalanceCorrection>, JsonRejection>,
 ) -> Response {
-    let Some(acting) = acting_member(&caller) else {
+    let Some((acting, currency)) = member_and_currency(&caller) else {
         return first_setup_pending();
     };
     let Ok(opening_balance) = id.parse::<OpeningBalanceId>() else {
@@ -97,11 +98,13 @@ pub(crate) async fn correct_opening_balance(
         starting_point,
     };
     match state.app.correct_opening_balance(acting, command).await {
-        Ok(account) => Json(Account::from(account)).into_response(),
+        Ok(account) => Json(Account::of(account, currency)).into_response(),
         Err(error) => match error {
             CorrectOpeningBalanceError::UnknownOpeningBalance => unknown_opening_balance(),
             CorrectOpeningBalanceError::AlreadyVoid { voided } => opening_balance_void(voided),
-            CorrectOpeningBalanceError::VersionNotCurrent { current } => not_current(*current),
+            CorrectOpeningBalanceError::VersionNotCurrent { current } => {
+                not_current(*current, currency)
+            }
             CorrectOpeningBalanceError::FactsBeforeFirstDay { transactions } => {
                 problem::about_transactions(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -115,6 +118,9 @@ pub(crate) async fn correct_opening_balance(
             }
             CorrectOpeningBalanceError::NotWholeMinorUnits => not_whole_minor_units(),
             CorrectOpeningBalanceError::AmountOutOfRange => amount_out_of_range(),
+            CorrectOpeningBalanceError::NotTheHouseholdCurrency { currency } => {
+                problem::not_the_household_currency(currency, None)
+            }
             CorrectOpeningBalanceError::Unavailable => crate::database_unavailable(),
         },
     }
@@ -150,7 +156,7 @@ pub(crate) async fn void_opening_balance(
     Path(id): Path<String>,
     body: Result<Json<VoidedVersion>, JsonRejection>,
 ) -> Response {
-    let Some(acting) = acting_member(&caller) else {
+    let Some((acting, currency)) = member_and_currency(&caller) else {
         return first_setup_pending();
     };
     let Ok(opening_balance) = id.parse::<OpeningBalanceId>() else {
@@ -164,10 +170,12 @@ pub(crate) async fn void_opening_balance(
         version,
     };
     match state.app.void_opening_balance(acting, command).await {
-        Ok(account) => Json(Account::from(account)).into_response(),
+        Ok(account) => Json(Account::of(account, currency)).into_response(),
         Err(VoidOpeningBalanceError::UnknownOpeningBalance) => unknown_opening_balance(),
         Err(VoidOpeningBalanceError::AlreadyVoid { voided }) => opening_balance_void(voided),
-        Err(VoidOpeningBalanceError::VersionNotCurrent { current }) => not_current(*current),
+        Err(VoidOpeningBalanceError::VersionNotCurrent { current }) => {
+            not_current(*current, currency)
+        }
         Err(VoidOpeningBalanceError::InUse { transactions }) => problem::about_transactions(
             StatusCode::CONFLICT,
             ProblemType::OpeningBalanceInUse,
@@ -190,6 +198,6 @@ fn opening_balance_void(voided: Version) -> Response {
     problem::already_void("The opening balance is void", voided)
 }
 
-fn not_current(current: RegisteredAccount) -> Response {
-    problem::version_not_current(Current::Account(Box::new(current.into())))
+fn not_current(current: RegisteredAccount, currency: Unit) -> Response {
+    problem::version_not_current(Current::Account(Box::new(Account::of(current, currency))))
 }

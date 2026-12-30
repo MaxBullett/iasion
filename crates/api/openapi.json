@@ -95,7 +95,7 @@
             }
           },
           "422": {
-            "description": "An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`); for the opening balance, a date after today (`after-today`, naming `today`), an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "An empty name (`empty-name`); shares that do not sum to 1 (`shares-do-not-sum-to-one`, naming the `sum`) or are too precise (`shares-too-precise`); and, naming the party in `parties`, an institution not of kind institution (`not-an-institution`), an owner that is not a member (`owner-not-a-member`), no such party (`unknown-party`) or an owner named twice (`duplicate-owner`); for the opening balance, a date after today (`after-today`, naming `today`), an amount in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -184,7 +184,7 @@
             }
           },
           "422": {
-            "description": "An implicit account (`implicit-account`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "An implicit account (`implicit-account`); a first day after today (`after-today`, naming `today`); an amount in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -313,6 +313,27 @@
         }
       }
     },
+    "/api/currencies": {
+      "get": {
+        "summary": "The currencies a household can count in, by code (S-017). Served while first setup is\npending too, which asks for one.",
+        "operationId": "list_currencies",
+        "responses": {
+          "200": {
+            "description": "The currencies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Currency"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/household": {
       "post": {
         "summary": "Runs first setup (S-001): only while no household exists, only for the setup email\n(ADR-0024).",
@@ -369,7 +390,75 @@
             }
           },
           "422": {
-            "description": "An empty name (`empty-name`) or an unknown time zone (`unknown-time-zone`)",
+            "description": "An empty name (`empty-name`), an unknown time zone (`unknown-time-zone`) or currency (`unknown-currency`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No database",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/household/currency": {
+      "post": {
+        "summary": "Changes the household's currency, recorded by the signed-in member (S-017), while no\namount counts. To the one it has stores nothing. Answers with the household as the session\nshows it.",
+        "operationId": "change_currency",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurrencyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The household in its new currency",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Household"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a change of the currency (`invalid-body`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another version is current (`version-not-current`, with the household in `current`); an opening balance or a transaction that is not void is in the current currency (`currency-in-use`); or no household exists yet (`first-setup-pending`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An unknown currency (`unknown-currency`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -565,7 +654,7 @@
             }
           },
           "422": {
-            "description": "Transactions on the account are before the first day (`facts-before-first-day`, naming them in `transactions`); a first day after today (`after-today`, naming `today`); an amount not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
+            "description": "Transactions on the account are before the first day (`facts-before-first-day`, naming them in `transactions`); a first day after today (`after-today`, naming `today`); an amount in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -837,7 +926,7 @@
             }
           },
           "422": {
-            "description": "A flow with an account on neither side (`no-household-account`); a flow to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), not in whole cents (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a flow points at what it is about in `pointer`, such as `/flows/1/amount` or `/flows/0/to` (ADR-0072, decision 7)",
+            "description": "A flow with an account on neither side (`no-household-account`); a flow to where it comes from (`same-account`); an unknown account (`unknown-account`) or party (`unknown-party`); an implicit account named as an account (`implicit-account`); a member or system party named as a counterparty (`not-a-counterparty`); an account without an opening balance (`not-tracked`); an interval that ends before it starts (`ends-before-it-starts`); a date or an interval's first day on or before an account's opening balance (`before-opening-balance`, naming `opening_balance_date` and `first_day`); a date or an interval's last day after today (`after-today`, naming `today`); an amount of zero (`zero-amount`), in another currency than the household's (`not-the-household-currency`, naming it in `currency`), with more decimals than it has (`not-whole-minor-units`) or of 10^18 or more (`amount-out-of-range`). A problem about an account names it in `accounts`, one about a party in `parties`, and one about a flow points at what it is about in `pointer`, such as `/flows/1/amount` or `/flows/0/to` (ADR-0072, decision 7)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1075,7 +1164,10 @@
             "items": {
               "type": "string"
             },
-            "description": "The units the account holds: `[\"EUR\"]` for every account in R1 (ADR-0055)."
+            "description": "The units the account holds: the household's currency for every account in R1 (S-017).",
+            "example": [
+              "EUR"
+            ]
           }
         }
       },
@@ -1209,6 +1301,47 @@
           "aggregate"
         ]
       },
+      "Currency": {
+        "type": "object",
+        "description": "A currency amounts can be in: a national currency of ISO 4217.",
+        "required": [
+          "code",
+          "decimals"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "EUR"
+          },
+          "decimals": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many decimals an amount in it has: 2 for the euro, 0 for the yen.",
+            "minimum": 0
+          }
+        }
+      },
+      "CurrencyChange": {
+        "type": "object",
+        "description": "Changing the household's currency (S-017).",
+        "required": [
+          "currency",
+          "version"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "The code of one of `GET /api/currencies`.",
+            "example": "EUR"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The number of the household's version it replaces, which must be the current one.",
+            "minimum": 0
+          }
+        }
+      },
       "Current": {
         "oneOf": [
           {
@@ -1216,6 +1349,9 @@
           },
           {
             "$ref": "#/components/schemas/Account"
+          },
+          {
+            "$ref": "#/components/schemas/Household"
           }
         ],
         "description": "A fact as its own routes answer it, in its current version."
@@ -1293,12 +1429,18 @@
       },
       "FirstSetup": {
         "type": "object",
-        "description": "First setup: the first member's name and the household's time zone (S-001).",
+        "description": "First setup: the first member's name, and the household's time zone (S-001) and currency\n(S-017).",
         "required": [
           "member_name",
-          "time_zone"
+          "time_zone",
+          "currency"
         ],
         "properties": {
+          "currency": {
+            "type": "string",
+            "description": "The code of one of `GET /api/currencies`.",
+            "example": "EUR"
+          },
           "member_name": {
             "type": "string",
             "description": "As entered; stored trimmed, and rejected if empty."
@@ -1390,6 +1532,35 @@
           }
         }
       },
+      "Household": {
+        "type": "object",
+        "description": "The household as the session shows it.",
+        "required": [
+          "time_zone",
+          "today",
+          "currency",
+          "version"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency",
+            "description": "What every amount is recorded and shown in (S-017)."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The household's IANA time zone (ADR-0030)."
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "description": "Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13)."
+          },
+          "version": {
+            "$ref": "#/components/schemas/FactVersion",
+            "description": "What a change of the currency names."
+          }
+        }
+      },
       "Member": {
         "type": "object",
         "description": "A member of the household.",
@@ -1443,7 +1614,9 @@
             ]
           },
           "unit": {
-            "$ref": "#/components/schemas/UnitCode"
+            "type": "string",
+            "description": "The household's currency, an ISO 4217 code (S-017).",
+            "example": "EUR"
           }
         }
       },
@@ -1701,11 +1874,19 @@
             },
             "description": "`same-name` for an account: the accounts that have the name (ADR-0055). The\nproblems about one account of a recording: that account (ADR-0072, decision 7)."
           },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`not-the-household-currency` only: the household's currency, an ISO 4217 code.",
+            "example": "EUR"
+          },
           "current": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Current",
-                "description": "`version-not-current` only: the fact in its current version, a transaction, or for\nan opening balance its account (ADR-0075, decision 9)."
+                "description": "`version-not-current` only: the fact in its current version, a transaction, for an\nopening balance its account (ADR-0075, decision 9), or the household."
               },
               {
                 "type": "null"
@@ -1826,6 +2007,9 @@
           "/problems/same-name",
           "/problems/empty-name",
           "/problems/unknown-time-zone",
+          "/problems/unknown-currency",
+          "/problems/not-the-household-currency",
+          "/problems/currency-in-use",
           "/problems/shares-do-not-sum-to-one",
           "/problems/shares-too-precise",
           "/problems/not-an-institution",
@@ -1901,7 +2085,7 @@
           "household": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/SessionHousehold",
+                "$ref": "#/components/schemas/Household",
                 "description": "The household; `null` before first setup."
               },
               {
@@ -1931,25 +2115,6 @@
             ],
             "format": "int64",
             "description": "Version of the latest applied migration; `null` before the first."
-          }
-        }
-      },
-      "SessionHousehold": {
-        "type": "object",
-        "description": "The household as the session shows it.",
-        "required": [
-          "time_zone",
-          "today"
-        ],
-        "properties": {
-          "time_zone": {
-            "type": "string",
-            "description": "The household's IANA time zone (ADR-0030)."
-          },
-          "today": {
-            "type": "string",
-            "format": "date",
-            "description": "Today in that time zone (ADR-0030), `YYYY-MM-DD` (ADR-0036, decision 13)."
           }
         }
       },
@@ -2133,13 +2298,6 @@
           }
         ],
         "description": "A transaction's valid time (ADR-0065, decision 5): a civil date, `YYYY-MM-DD`\n(ADR-0014), or for an aggregate flow an interval whose first and last day both count\n(ADR-0009)."
-      },
-      "UnitCode": {
-        "type": "string",
-        "description": "The units of R1: EUR only.",
-        "enum": [
-          "EUR"
-        ]
       },
       "VoidedVersion": {
         "type": "object",

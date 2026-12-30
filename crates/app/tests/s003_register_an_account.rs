@@ -35,6 +35,7 @@ async fn set_up(app: &PgApp) -> Household {
             FirstSetup {
                 member_name: "Alex".into(),
                 time_zone: "Asia/Tokyo".into(),
+                currency: "EUR".into(),
             },
         )
         .await

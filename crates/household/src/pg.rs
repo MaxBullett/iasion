@@ -2,7 +2,8 @@
 //! (ADR-0033, ADR-0034). Functions take the connection of the command's transaction,
 //! so that a command spanning contexts writes them all in one (ADR-0033, decision 4).
 
-use iasion_shared_kernel::{HouseholdId, MemberId, Name, PartyId, TimeZone, Version};
+use iasion_shared_kernel::{HouseholdId, MemberId, Name, PartyId, TimeZone, Unit, Version};
+use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -23,6 +24,18 @@ pub async fn lock_household(connection: &mut PgConnection) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Holds the household's currency for the rest of the transaction (S-017): any number of
+/// commands that write amounts hold it at once, and none while [`lock_household`] is held.
+pub async fn hold_currency(connection: &mut PgConnection) -> sqlx::Result<()> {
+    sqlx::query!(
+        "SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock_shared($1, 0)) AS lock",
+        LOCK_HOUSEHOLD
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(())
+}
+
 pub async fn household_exists(connection: &mut PgConnection) -> sqlx::Result<bool> {
     let exists =
         sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM household.households) AS "exists!""#)
@@ -35,6 +48,7 @@ pub async fn household_exists(connection: &mut PgConnection) -> sqlx::Result<boo
 pub struct NewHousehold<'a> {
     pub id: HouseholdId,
     pub time_zone: TimeZone,
+    pub currency: Unit,
     pub first_member: MemberId,
     pub first_member_name: &'a Name,
     pub opening_party: PartyId,
@@ -79,11 +93,13 @@ pub async fn create_household(
     .await
     .map_err(CreateError::Database)?;
     sqlx::query!(
-        "INSERT INTO household.household_versions (household_id, version, recorded_by, time_zone)
-         VALUES ($1, 1, $2, $3)",
+        "INSERT INTO household.household_versions
+             (household_id, version, recorded_by, time_zone, currency)
+         VALUES ($1, 1, $2, $3, $4)",
         household,
         member,
-        new.time_zone.name()
+        new.time_zone.name(),
+        new.currency.code()
     )
     .execute(&mut *connection)
     .await
@@ -101,6 +117,49 @@ pub async fn create_household(
     .await
     .map_err(CreateError::Database)?;
     Ok(())
+}
+
+/// A new version of `replaced` with `currency`, recorded by `recorded_by` (S-017). The rest
+/// stays as it was.
+pub async fn change_currency(
+    connection: &mut PgConnection,
+    replaced: &Household,
+    currency: Unit,
+    recorded_by: MemberId,
+) -> sqlx::Result<()> {
+    let number = i32::try_from(replaced.version.number)
+        .map_err(|_| decode_error("version out of range".into()))?;
+    sqlx::query!(
+        "INSERT INTO household.household_versions
+             (household_id, version, recorded_by, time_zone, currency)
+         VALUES ($1, $2, $3, $4, $5)",
+        replaced.id.as_uuid(),
+        number + 1,
+        recorded_by.party().as_uuid(),
+        replaced.time_zone.name(),
+        currency.code()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// The household's currency as known on `known_on`, or now without. `None` if there was no
+/// household yet.
+pub async fn currency_known_on(
+    connection: &mut PgConnection,
+    known_on: Option<Timestamp>,
+) -> sqlx::Result<Option<Unit>> {
+    let code = sqlx::query_scalar!(
+        "SELECT currency FROM household.household_versions
+         WHERE recorded_at <= COALESCE($1, 'infinity'::timestamptz)
+         ORDER BY version DESC
+         LIMIT 1",
+        known_on.map(jiff_sqlx::Timestamp::from) as Option<jiff_sqlx::Timestamp>
+    )
+    .fetch_optional(connection)
+    .await?;
+    code.map(|code| unit(&code)).transpose()
 }
 
 /// Adds a member to the household, recorded by `recorded_by` (S-001, ADR-0028).
@@ -166,7 +225,7 @@ pub async fn register_counterparty(
 pub async fn household(connection: &mut PgConnection) -> sqlx::Result<Option<Household>> {
     let Some(row) = sqlx::query!(
         r#"SELECT h.id, v.version, v.recorded_at AS "recorded_at: jiff_sqlx::Timestamp",
-                  v.recorded_by, v.time_zone,
+                  v.recorded_by, v.time_zone, v.currency,
                   (SELECT p.id FROM household.parties p
                    WHERE p.household_id = h.id AND p.opening) AS "opening_party!"
            FROM household.households h
@@ -190,6 +249,7 @@ pub async fn household(connection: &mut PgConnection) -> sqlx::Result<Option<Hou
     Ok(Some(Household {
         id: HouseholdId::from_uuid(row.id),
         time_zone,
+        currency: unit(&row.currency)?,
         boundary,
         opening_party: PartyId::from_uuid(row.opening_party),
         version: version(row.version, row.recorded_at, row.recorded_by)?,
@@ -247,6 +307,10 @@ pub async fn party(connection: &mut PgConnection, id: PartyId) -> sqlx::Result<O
         inside_boundary: row.member,
         version: version(row.version, row.recorded_at, row.recorded_by)?,
     }))
+}
+
+fn unit(code: &str) -> sqlx::Result<Unit> {
+    Unit::from_code(code).ok_or_else(|| decode_error(format!("unknown currency {code:?}")))
 }
 
 fn kind(name: &str) -> sqlx::Result<PartyKind> {

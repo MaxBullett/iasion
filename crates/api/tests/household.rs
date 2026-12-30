@@ -35,7 +35,7 @@ fn query(path: &str, email: &str) -> Request<Body> {
 }
 
 fn setup_body() -> Value {
-    json!({ "member_name": "Alex", "time_zone": "Asia/Tokyo" })
+    json!({ "member_name": "Alex", "time_zone": "Asia/Tokyo", "currency": "JPY" })
 }
 
 // --- First setup: POST /api/household --------------------------------------------
@@ -62,6 +62,7 @@ async fn first_setup_creates_the_household() {
     assert_eq!(setups[0].0, SETUP_EMAIL);
     assert_eq!(setups[0].1.member_name, "Alex");
     assert_eq!(setups[0].1.time_zone, "Asia/Tokyo");
+    assert_eq!(setups[0].1.currency, "JPY");
 }
 
 /// S-001: before first setup, any other email is denied, and first setup never runs.
@@ -114,6 +115,11 @@ async fn the_errors_of_first_setup_are_problems() {
             problem::UNKNOWN_TIME_ZONE,
         ),
         (
+            FirstSetupError::UnknownCurrency,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            problem::UNKNOWN_CURRENCY,
+        ),
+        (
             FirstSetupError::HouseholdExists,
             StatusCode::CONFLICT,
             problem::HOUSEHOLD_EXISTS,
@@ -154,7 +160,8 @@ async fn a_malformed_first_setup_is_rejected() {
     for body in [
         json!({}),
         json!({ "member_name": "Alex" }),
-        json!({ "member_name": 1, "time_zone": "Asia/Tokyo" }),
+        json!({ "member_name": "Alex", "time_zone": "Asia/Tokyo" }),
+        json!({ "member_name": 1, "time_zone": "Asia/Tokyo", "currency": "JPY" }),
     ] {
         let reply = api
             .send(command(

@@ -2,10 +2,14 @@
 //! and intervals, UTC instants, versions, figure flags and name comparison
 //! (`architecture.md`, ADR-0032, ADR-0034).
 
+mod unit;
+
 use std::fmt;
 
 use rust_decimal::Decimal;
 use uuid::Uuid;
+
+pub use unit::Unit;
 
 /// A party's ID, a UUIDv7 made in `app` (ADR-0049, decision 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -168,29 +172,6 @@ fact_id!(
     /// A flow's ID, stable within its transaction across versions (ADR-0016).
     FlowId
 );
-
-/// What is counted (glossary: Unit). R1 counts EUR only (`docs/releases/r1.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Unit {
-    Eur,
-}
-
-impl Unit {
-    /// The ISO 4217 code.
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Eur => "EUR",
-        }
-    }
-
-    /// The decimals of its minor unit: 2 for EUR, counted in cents (glossary: Minor unit,
-    /// ADR-0019).
-    pub fn minor_unit_decimals(&self) -> u32 {
-        match self {
-            Self::Eur => 2,
-        }
-    }
-}
 
 /// An exact amount of a unit (`docs/conventions.md`: Money is decimal + currency). In
 /// whole minor units, and below 10^18 in magnitude, so that it fits the `NUMERIC(28, 10)`
@@ -422,7 +403,7 @@ mod tests {
         Money::eur(decimal(text))
     }
 
-    /// R1 counts in EUR only, in cents (glossary: Unit, Minor unit; ADR-0019).
+    /// EUR is counted in cents (glossary: Unit, Minor unit; ADR-0019).
     #[test]
     fn eur_is_counted_in_cents() {
         assert_eq!(Unit::Eur.code(), "EUR");
@@ -464,6 +445,31 @@ mod tests {
         for text in ["0.001", "2450.005", "-0.001", "-120.505"] {
             assert_eq!(eur(text), Err(MoneyError::NotWholeMinorUnits), "{text}");
         }
+    }
+
+    /// S-017: the yen has no smaller unit, and the Kuwaiti dinar has a thousand.
+    #[test]
+    fn money_is_in_whole_minor_units_of_its_currency() {
+        let money = |text: &str, unit| Money::new(decimal(text), unit);
+        assert_eq!(
+            money("1200", Unit::Jpy).unwrap().amount().to_string(),
+            "1200"
+        );
+        assert_eq!(money("1200.00", Unit::Jpy), money("1200", Unit::Jpy));
+        assert_eq!(
+            money("1200.50", Unit::Jpy),
+            Err(MoneyError::NotWholeMinorUnits)
+        );
+        assert_eq!(
+            money("1.25", Unit::Kwd).unwrap().amount().to_string(),
+            "1.250"
+        );
+        assert_eq!(
+            money("1.2505", Unit::Kwd),
+            Err(MoneyError::NotWholeMinorUnits)
+        );
+        assert_ne!(money("5", Unit::Usd), money("5", Unit::Eur));
+        assert_eq!(Money::zero(Unit::Jpy).amount().to_string(), "0");
     }
 
     /// S-004: "Given a new account opened on 2026-10-15 ... an opening balance of EUR 0.00"

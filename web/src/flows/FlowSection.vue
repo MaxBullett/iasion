@@ -17,7 +17,7 @@
 // the whole request above the button.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
-import type { ApiClient, Transaction } from '../api/client'
+import type { ApiClient, Currency, Transaction } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { usePartyDirectory } from '../household/directory'
@@ -58,6 +58,8 @@ const props = defineProps<{
   member: string
   /** The household's time zone, in which a conflict says when it happened (ADR-0030). */
   timeZone: string
+  /** What the household counts in (S-017). */
+  currency: Currency
 }>()
 
 /** A flow was recorded, corrected or voided. */
@@ -167,7 +169,13 @@ async function submit() {
     return
   }
   busy.value = true
-  const result = await recordFlow(props.client, kind.value, { ...entry.value }, props.today)
+  const result = await recordFlow(
+    props.client,
+    kind.value,
+    { ...entry.value },
+    props.today,
+    props.currency,
+  )
   busy.value = false
   switch (result.kind) {
     case 'recorded':
@@ -286,6 +294,7 @@ void directory.load()
         v-model:kind="kind"
         v-model:entry="entry"
         :today="today"
+        :currency="currency"
         :tracked="tracked"
         :message="message"
         @create-counterparty="createCounterparty"
@@ -342,6 +351,7 @@ void directory.load()
       :client="client"
       :today="today"
       :time-zone="timeZone"
+      :currency="currency"
       :tracked="tracked"
       @corrected="corrected"
       @current="replace"

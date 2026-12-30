@@ -189,15 +189,19 @@ export const test = base.extend<{ baseURL: string }>({
   },
 })
 
-/** Runs first setup through the API, as the setup email (S-001). */
+/** Runs first setup through the API, as the setup email (S-001), in EUR unless said. */
 export async function setUpHousehold(
   request: APIRequestContext,
-  setup: { memberName: string; timeZone: string },
+  setup: { memberName: string; timeZone: string; currency?: string },
 ) {
   if (!currentOrigin) throw new Error('setUpHousehold runs inside a test')
   // Commands must come from the app's own origin (ADR-0037, decision 11).
   const response = await request.post('/api/household', {
-    data: { member_name: setup.memberName, time_zone: setup.timeZone },
+    data: {
+      member_name: setup.memberName,
+      time_zone: setup.timeZone,
+      currency: setup.currency ?? 'EUR',
+    },
     headers: { origin: currentOrigin },
   })
   expect(response.status(), await response.text()).toBe(201)

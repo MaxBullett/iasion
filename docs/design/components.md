@@ -78,13 +78,14 @@ Use:
   puts the focus in the field ("Clear amount"). Its room is kept, so the text does not
   move, and Tab goes past it.
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
-  suffix.
+  suffix. Left, or on Enter, the field shows how it read what was typed: "1,200.00" for
+  "1.200" in euros. What it cannot read or refuses stays as typed.
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
   and what is needed; `aria-invalid="true"`.
 - Warned: the warning icon and a message; saving stays possible.
 - Noted: the info icon and a message.
 - Help text only when the label alone leaves a real question, in the message line
-  while there is no message ("0.00 for a new account"), `ink-2`.
+  while there is no message ("0.00 for a new account", "0" in yen), `ink-2`.
 
 Provide:
 
@@ -512,6 +513,7 @@ Use:
   option and starting with what was typed there.
 - At most 28rem wide, centred, `bg` on a backdrop of `ink` at 40%; on phone the width
   of the window less `space-2` on each side, so that a period fits its field.
+- A list that opens in a dialog shorter than it reaches past the dialog's edge.
 - On success, it closes and the new value is chosen in the picker that opened it.
 - To correct a fact: the form it was recorded with, filled with the current version,
   opened from the row's pencil, with "Save correction" and "Cancel". The save button is

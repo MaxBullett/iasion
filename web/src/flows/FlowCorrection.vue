@@ -8,7 +8,7 @@
 // (decision 10).
 import { computed, nextTick, ref, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
-import type { ApiClient, FactVersion, Transaction } from '../api/client'
+import type { ApiClient, Currency, FactVersion, Transaction } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { changedText, conflictText } from '../household/conflict'
@@ -32,6 +32,8 @@ const props = defineProps<{
   client: ApiClient
   today: string
   timeZone: string
+  /** What the household counts in (S-017). */
+  currency: Currency
   tracked: AccountRow[]
 }>()
 
@@ -139,6 +141,7 @@ async function submit() {
     kind.value,
     { ...entry.value },
     props.today,
+    props.currency,
   )
   busy.value = false
   switch (result.kind) {
@@ -221,6 +224,7 @@ defineExpose({ show })
           v-model:kind="kind"
           v-model:entry="entry"
           :today="today"
+          :currency="currency"
           :tracked="tracked"
           :message="message"
           :recorded-charged-by="recordedChargedBy"

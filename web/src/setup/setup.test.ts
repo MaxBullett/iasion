@@ -18,16 +18,16 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
 afterAll(() => server.close())
 
-const form = { memberName: 'Alex', timeZone: 'Asia/Tokyo' }
+const form = { memberName: 'Alex', timeZone: 'Asia/Tokyo', currency: 'EUR' }
 
 describe('runFirstSetup', () => {
-  it('sends the name and the time zone as they were entered', async () => {
+  it('sends the name, the time zone and the currency as they were entered', async () => {
     const received: unknown[] = []
     server.use(firstSetupHandler(baseUrl, (body) => received.push(body)))
 
-    await runFirstSetup(client, { memberName: ' Alex ', timeZone: 'Asia/Tokyo' })
+    await runFirstSetup(client, { memberName: ' Alex ', timeZone: 'Asia/Tokyo', currency: 'JPY' })
 
-    expect(received).toEqual([{ member_name: ' Alex ', time_zone: 'Asia/Tokyo' }])
+    expect(received).toEqual([{ member_name: ' Alex ', time_zone: 'Asia/Tokyo', currency: 'JPY' }])
   })
 
   it('returns the first member', async () => {
@@ -68,6 +68,36 @@ describe('runFirstSetup', () => {
       kind: 'invalid',
       field: 'time_zone',
       message: 'Choose a time zone from the list, e.g. Asia/Tokyo.',
+    })
+  })
+
+  /** S-017: "it asks for the currency … and cannot be completed without one". */
+  it('asks for a currency without sending anything', async () => {
+    const received: unknown[] = []
+    server.use(firstSetupHandler(baseUrl, (body) => received.push(body)))
+
+    expect(await runFirstSetup(client, { ...form, currency: null })).toEqual({
+      kind: 'invalid',
+      field: 'currency',
+      message: 'Choose a currency.',
+    })
+    expect(received).toEqual([])
+  })
+
+  /** S-017: a currency that is not one of ISO 4217's is rejected with a typed error. */
+  it('points an unknown currency at the currency field', async () => {
+    server.use(
+      firstSetupProblemHandler(baseUrl, {
+        type: '/problems/unknown-currency',
+        title: 'This is not a national currency of ISO 4217',
+        status: 422,
+      }),
+    )
+
+    expect(await runFirstSetup(client, { ...form, currency: 'XAU' })).toEqual({
+      kind: 'invalid',
+      field: 'currency',
+      message: 'Choose a currency from the list.',
     })
   })
 

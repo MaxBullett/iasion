@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM ledger.transactions t\n               JOIN LATERAL (\n                   SELECT voids FROM ledger.transaction_versions v\n                   WHERE v.transaction_id = t.id\n                   ORDER BY v.version DESC LIMIT 1\n               ) current ON NOT current.voids\n           ) OR EXISTS (\n               SELECT 1 FROM ledger.checkpoints c\n               JOIN LATERAL (\n                   SELECT voids FROM ledger.checkpoint_versions v\n                   WHERE v.checkpoint_id = c.id\n                   ORDER BY v.version DESC LIMIT 1\n               ) current ON NOT current.voids\n           ) AS \"amounts!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "amounts!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "29661a0e55692e2e70e2a0196f7d4b8aa6f0788d778f2ac2a1cdf6d669168340"
+}

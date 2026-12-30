@@ -318,6 +318,8 @@ test('saves only what changed', async ({ page, request }) => {
   await amount(dialog).press('Enter')
   await expect(dialog).toBeVisible()
   await amount(dialog).fill('54,2')
+  await expect(save(dialog)).toBeDisabled()
+  await amount(dialog).fill('5,4,2')
   await save(dialog).click()
   await expect(dialog.getByText('Enter the amount as a number, like 3800.00.')).toBeVisible()
 
@@ -359,7 +361,7 @@ test('leaves a flow being entered on the page as it was', async ({ page, request
 
   await expect(correction(page)).toBeHidden()
   await expect(form.getByRole('radio', { name: 'Money in' })).toBeChecked()
-  await expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('3800')
+  await expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('3,800.00')
 })
 
 // --- The detour --------------------------------------------------------------------------------

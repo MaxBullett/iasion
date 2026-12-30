@@ -1,16 +1,19 @@
 <script setup lang="ts">
 // "Start tracking" (S-004, ADR-0069): from a day, the first day tracked, with the
-// balance at its start, EUR 0.00 for a new account; or later. The question is asked only
+// balance at its start, zero for a new account; or later. The question is asked only
 // where both answers are open: while registering, with none chosen in advance, as there is
 // no reason to guess, and when correcting a starting point nothing depends on yet
 // (ADR-0075, decision 4). Otherwise the fields show with what starting means above them.
 // The first day is a date field (ADR-0057) starting on today (docs/design/patterns.md,
 // Entering data), up to today: tracking starts today at the latest (ADR-0069, decision
-// 4). Whole cents and "not after today" are the backend's rules (ADR-0019, ADR-0030),
+// 4). How many decimals and "not after today" are the backend's rules (ADR-0019, ADR-0030),
 // shown at the field.
 import { computed } from 'vue'
+import type { Currency } from '../api/client'
+import AmountField from '../household/AmountField.vue'
+import { wholeAmount } from '../household/currency'
 import UiDateField from '../ui/UiDateField.vue'
-import UiField, { type FieldMessage } from '../ui/UiField.vue'
+import type { FieldMessage } from '../ui/UiField.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import type { StartingPointField, StartTrackingAnswer } from './accounts'
 
@@ -18,6 +21,8 @@ const props = defineProps<{
   id: string
   /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
   today: string
+  /** What the household counts in (S-017). */
+  currency: Currency
   /** Asks "Start tracking", offering "Later". */
   later?: boolean
   message?: { field: 'startTracking' | StartingPointField; text: string } | null
@@ -65,15 +70,13 @@ function fieldMessage(field: 'startTracking' | StartingPointField): FieldMessage
       :today="today"
       :message="fieldMessage('firstDay')"
     />
-    <UiField
+    <AmountField
       :id="`${id}-balance`"
       v-model="balance"
       label="Balance at its start"
-      type="text"
-      inputmode="decimal"
-      autocomplete="off"
-      suffix="EUR"
-      hint="0.00 for a new account"
+      :currency="currency"
+      signed
+      :hint="`${wholeAmount('0', currency)} for a new account`"
       :message="fieldMessage('balance')"
     />
   </template>

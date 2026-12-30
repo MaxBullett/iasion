@@ -47,6 +47,8 @@ import {
 const baseUrl = 'http://iasion.test'
 const server = setupServer()
 const client = createApiClient(baseUrl)
+/** What the household counts in (S-017). */
+const euro = { code: 'EUR', decimals: 2 }
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
@@ -74,6 +76,7 @@ const accountRows: AccountRow[] = [
       date: '2026-09-30',
       firstDay: '2026-10-01',
       amount: '2450.00',
+      unit: 'EUR',
       canVoid: true,
     },
   },
@@ -106,7 +109,7 @@ const salary: FlowEntry = {
 async function sentFor(entry: FlowEntry): Promise<unknown[]> {
   const received: unknown[] = []
   server.use(recordTransactionHandler(baseUrl, (body) => received.push(body)))
-  await recordMoneyIn(client, entry, today)
+  await recordMoneyIn(client, entry, today, euro)
   return received
 }
 
@@ -399,7 +402,7 @@ describe('recordMoneyIn', () => {
   it('asks for the amount without a sign, without asking the API', async () => {
     for (const amount of ['-3800.00', '+3800.00', '- 3800', '−3800']) {
       expect(await sentFor({ ...salary, amount })).toEqual([])
-      expect(await recordMoneyIn(client, { ...salary, amount }, today)).toEqual({
+      expect(await recordMoneyIn(client, { ...salary, amount }, today, euro)).toEqual({
         kind: 'invalid',
         field: 'amount',
         message: 'Enter the amount without a sign.',
@@ -408,13 +411,13 @@ describe('recordMoneyIn', () => {
   })
 
   /**
-   * As for an opening balance: a plain decimal, "." as the decimal point, "," only
-   * between groups of three. "12,50" must not become 1250.
+   * As for an opening balance: a decimal, with separators only where thousands or decimals
+   * can be (S-017, Reading what is typed).
    */
   it('asks for an amount it can read, without asking the API', async () => {
-    for (const amount of ['', '   ', 'abc', '12,50', '3.800,00', '1,2345.00', '3 800', '1e3']) {
+    for (const amount of ['', '   ', 'abc', '1,2345.00', '3 800', '1e3']) {
       expect(await sentFor({ ...salary, amount })).toEqual([])
-      expect(await recordMoneyIn(client, { ...salary, amount }, today)).toEqual({
+      expect(await recordMoneyIn(client, { ...salary, amount }, today, euro)).toEqual({
         kind: 'invalid',
         field: 'amount',
         message: 'Enter the amount as a number, like 3800.00.',
@@ -423,12 +426,12 @@ describe('recordMoneyIn', () => {
   })
 
   it('asks for an account and a counterparty before sending', async () => {
-    expect(await recordMoneyIn(client, { ...salary, account: null }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, account: null }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'account',
       message: 'Choose an account.',
     })
-    expect(await recordMoneyIn(client, { ...salary, other: null }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, other: null }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'other',
       message: 'Choose who it is from.',
@@ -438,12 +441,12 @@ describe('recordMoneyIn', () => {
 
   /** The date field's own refusals, at the field (ADR-0057). */
   it('says at the date what it cannot read, without asking the API', async () => {
-    expect(await recordMoneyIn(client, { ...salary, date: '' }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, date: '' }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'Enter a date.',
     })
-    expect(await recordMoneyIn(client, { ...salary, date: '31.9' }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, date: '31.9' }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'September has 30 days.',
@@ -455,7 +458,7 @@ describe('recordMoneyIn', () => {
   it('returns the transaction recorded', async () => {
     server.use(recordTransactionHandler(baseUrl))
 
-    const result = await recordMoneyIn(client, salary, today)
+    const result = await recordMoneyIn(client, salary, today, euro)
 
     expect(result).toEqual({
       kind: 'recorded',
@@ -486,7 +489,7 @@ describe('recordMoneyIn', () => {
       first_day: '2026-10-01',
     })
 
-    expect(await recordMoneyIn(client, { ...salary, date: '30.9' }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, date: '30.9' }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'Choose 1 Oct 2026 or later, when tracking starts.',
@@ -502,7 +505,7 @@ describe('recordMoneyIn', () => {
       today: '2026-11-29',
     })
 
-    expect(await recordMoneyIn(client, salary, today)).toEqual({
+    expect(await recordMoneyIn(client, salary, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'Choose today or an earlier date.',
@@ -522,7 +525,7 @@ describe('recordMoneyIn', () => {
       pointer: '/flows/0/to',
     })
 
-    expect(await recordMoneyIn(client, { ...salary, account: wallet }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, account: wallet }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'account',
       message: 'Record a starting point for this account first.',
@@ -538,24 +541,24 @@ describe('recordMoneyIn', () => {
       pointer: '/flows/0/amount',
     })
 
-    expect(await recordMoneyIn(client, { ...salary, amount: '0.00' }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, amount: '0.00' }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'Enter an amount more than zero.',
     })
   })
 
-  it('says at the amount that it is not in whole cents, or too large', async () => {
+  it('says at the amount that it has too many decimals, or is too large', async () => {
     refusing({
       type: '/problems/not-whole-minor-units',
-      title: 'The amount is not in whole cents',
+      title: 'The amount has more decimals than its currency',
       status: 422,
       pointer: '/flows/0/amount',
     })
-    expect(await recordMoneyIn(client, { ...salary, amount: '0.001' }, today)).toEqual({
+    expect(await recordMoneyIn(client, { ...salary, amount: '0.001' }, today, euro)).toEqual({
       kind: 'invalid',
       field: 'amount',
-      message: 'Enter the amount in whole cents, like 3800.00.',
+      message: 'Enter the amount with two decimals at most, like 3800.00.',
     })
 
     refusing({
@@ -564,7 +567,7 @@ describe('recordMoneyIn', () => {
       status: 422,
       pointer: '/flows/0/amount',
     })
-    expect(await recordMoneyIn(client, salary, today)).toEqual({
+    expect(await recordMoneyIn(client, salary, today, euro)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'The amount is too large.',
@@ -581,7 +584,7 @@ describe('recordMoneyIn', () => {
       pointer: '/flows/0/from',
     })
 
-    expect(await recordMoneyIn(client, salary, today)).toEqual({
+    expect(await recordMoneyIn(client, salary, today, euro)).toEqual({
       kind: 'invalid',
       field: 'other',
       message: 'Choose a counterparty, not a member.',
@@ -598,7 +601,7 @@ describe('recordMoneyIn', () => {
       pointer: '/flows/0/to',
     })
 
-    expect(await recordMoneyIn(client, salary, today)).toEqual({
+    expect(await recordMoneyIn(client, salary, today, euro)).toEqual({
       kind: 'refused',
       status: 422,
       title: 'No account has this ID',
@@ -608,7 +611,7 @@ describe('recordMoneyIn', () => {
   it('says the server could not be reached', async () => {
     server.use(recordTransactionUnreachableHandler(baseUrl))
 
-    expect(await recordMoneyIn(client, salary, today)).toEqual({ kind: 'unreachable' })
+    expect(await recordMoneyIn(client, salary, today, euro)).toEqual({ kind: 'unreachable' })
   })
 })
 
@@ -652,7 +655,7 @@ const aMonthOfGroceries: FlowEntry = {
 async function sentForFlow(kind: FlowKind, entry: FlowEntry) {
   const received: unknown[] = []
   server.use(recordTransactionHandler(baseUrl, (body) => received.push(body)))
-  await recordFlow(client, kind, entry, today)
+  await recordFlow(client, kind, entry, today, euro)
   return received
 }
 
@@ -715,7 +718,7 @@ describe('recordFlow', () => {
   /** The field's own refusal of an interval, at the field, without asking the API. */
   it('says at the date that an interval ends before it starts, without asking the API', async () => {
     const entry = { ...aMonthOfGroceries, date: '31.10 to 1.10' }
-    expect(await recordFlow(client, 'money_out', entry, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', entry, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'It ends before it starts.',
@@ -730,7 +733,7 @@ describe('recordFlow', () => {
       title: 'The interval ends before it starts',
       status: 422,
     })
-    expect(await recordFlow(client, 'money_out', aMonthOfGroceries, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', aMonthOfGroceries, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'It ends before it starts.',
@@ -749,7 +752,13 @@ describe('recordFlow', () => {
       today: '2026-11-29',
     })
     expect(
-      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, date: '1.11 to 29.11' }, today),
+      await recordFlow(
+        client,
+        'money_out',
+        { ...aMonthOfGroceries, date: '1.11 to 29.11' },
+        today,
+        euro,
+      ),
     ).toEqual({
       kind: 'invalid',
       field: 'date',
@@ -767,7 +776,13 @@ describe('recordFlow', () => {
       first_day: '2026-10-01',
     })
     expect(
-      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, date: 'sep to oct' }, today),
+      await recordFlow(
+        client,
+        'money_out',
+        { ...aMonthOfGroceries, date: 'sep to oct' },
+        today,
+        euro,
+      ),
     ).toEqual({
       kind: 'invalid',
       field: 'date',
@@ -778,7 +793,7 @@ describe('recordFlow', () => {
   /** Money out's To is where it goes, a counterparty or an account (ADR-0072, decision 9). */
   it('asks where money out goes', async () => {
     expect(
-      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, other: null }, today),
+      await recordFlow(client, 'money_out', { ...aMonthOfGroceries, other: null }, today, euro),
     ).toEqual({ kind: 'invalid', field: 'other', message: 'Choose where it goes.' })
   })
 })
@@ -909,12 +924,14 @@ describe('recordFlow, to an account and with a fee', () => {
   it('asks for a readable fee and who charged it before sending', async () => {
     const cases: [Partial<FlowEntry>, string, string][] = [
       [{ fee: '-2.00' }, 'fee', 'Enter the fee without a sign.'],
-      [{ fee: '2,00' }, 'fee', 'Enter the fee as a number, like 2.00.'],
+      [{ fee: '2,0,0' }, 'fee', 'Enter the fee as a number, like 2.00.'],
       [{ chargedBy: null }, 'chargedBy', 'Choose who charged the fee.'],
     ]
     for (const [change, field, message] of cases) {
       expect(await sentForFlow('money_out', { ...withdrawal, ...change })).toEqual([])
-      expect(await recordFlow(client, 'money_out', { ...withdrawal, ...change }, today)).toEqual({
+      expect(
+        await recordFlow(client, 'money_out', { ...withdrawal, ...change }, today, euro),
+      ).toEqual({
         kind: 'invalid',
         field,
         message,
@@ -932,7 +949,13 @@ describe('recordFlow, to an account and with a fee', () => {
     })
 
     expect(
-      await recordFlow(client, 'money_out', { ...withdrawal, other: { account: joint } }, today),
+      await recordFlow(
+        client,
+        'money_out',
+        { ...withdrawal, other: { account: joint } },
+        today,
+        euro,
+      ),
     ).toEqual({
       kind: 'invalid',
       field: 'other',
@@ -959,7 +982,7 @@ describe('recordFlow, to an account and with a fee', () => {
         pointer,
       })
 
-      expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
+      expect(await recordFlow(client, 'money_out', withdrawal, today, euro)).toEqual({
         kind: 'invalid',
         field,
         message: 'Record a starting point for this account first.',
@@ -979,7 +1002,7 @@ describe('recordFlow, to an account and with a fee', () => {
       first_day: '2026-10-15',
     })
 
-    expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', withdrawal, today, euro)).toEqual({
       kind: 'invalid',
       field: 'date',
       message: 'Choose 15 Oct 2026 or later, when tracking starts.',
@@ -992,15 +1015,15 @@ describe('recordFlow, to an account and with a fee', () => {
       ['/problems/zero-amount', 'The amount is zero', 'Enter a fee more than zero.'],
       [
         '/problems/not-whole-minor-units',
-        'The amount is not in whole cents',
-        'Enter the fee in whole cents, like 2.00.',
+        'The amount has more decimals than its currency',
+        'Enter the fee with two decimals at most, like 2.00.',
       ],
       ['/problems/amount-out-of-range', 'The amount is too large', 'The fee is too large.'],
     ]
     for (const [type, title, message] of cases) {
       refusing({ type, title, status: 422, pointer: '/flows/1/amount' })
 
-      expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
+      expect(await recordFlow(client, 'money_out', withdrawal, today, euro)).toEqual({
         kind: 'invalid',
         field: 'fee',
         message,
@@ -1017,7 +1040,7 @@ describe('recordFlow, to an account and with a fee', () => {
       pointer: '/flows/0/amount',
     })
 
-    expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', withdrawal, today, euro)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'Enter an amount more than zero.',
@@ -1034,7 +1057,7 @@ describe('recordFlow, to an account and with a fee', () => {
       pointer: '/flows/1/to',
     })
 
-    expect(await recordFlow(client, 'money_out', withdrawal, today)).toEqual({
+    expect(await recordFlow(client, 'money_out', withdrawal, today, euro)).toEqual({
       kind: 'invalid',
       field: 'chargedBy',
       message: 'Choose a counterparty, not a member.',

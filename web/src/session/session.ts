@@ -1,6 +1,7 @@
 // Loading the signed-in session, as a state the screen renders (docs/conventions.md:
 // view logic outside components).
 import type { ApiClient, MemberRef } from '../api/client'
+import { householdState, type HouseholdState } from '../household/currency'
 
 export type SessionState =
   | { kind: 'loading' }
@@ -10,7 +11,7 @@ export type SessionState =
       firstSetupPending: boolean
       /** The member the session is served for; `null` before first setup (S-014). */
       member: MemberRef | null
-      household: { timeZone: string; today: string } | null
+      household: HouseholdState | null
       schemaVersion: number | null
       revision: string
     }
@@ -28,9 +29,7 @@ export async function loadSession(client: ApiClient): Promise<SessionState> {
         email: data.email,
         firstSetupPending: data.first_setup_pending,
         member: data.member,
-        household: data.household
-          ? { timeZone: data.household.time_zone, today: data.household.today }
-          : null,
+        household: data.household ? householdState(data.household) : null,
         schemaVersion: data.schema_version,
         revision: data.revision,
       }

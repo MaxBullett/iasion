@@ -9,6 +9,8 @@
 // (ADR-0064). The pickers ask the parent to create a party that is missing.
 import { computed, watch } from 'vue'
 import type { AccountRow } from '../accounts/accounts'
+import type { Currency } from '../api/client'
+import AmountField from '../household/AmountField.vue'
 import { usePartyDirectory } from '../household/directory'
 import UiCombobox from '../ui/UiCombobox.vue'
 import UiDateField from '../ui/UiDateField.vue'
@@ -32,6 +34,8 @@ const props = defineProps<{
   id: string
   /** Today in the household's time zone, `YYYY-MM-DD` (ADR-0030). */
   today: string
+  /** What the household counts in (S-017). */
+  currency: Currency
   /** The accounts with a starting point. */
   tracked: AccountRow[]
   message: { field: FlowField | null; text: string } | null
@@ -142,25 +146,19 @@ watch([feeEntered, () => entry.value.account], ([entered]) => {
       :today="today"
       :message="fieldMessage('date')"
     />
-    <UiField
+    <AmountField
       :id="`${id}-amount`"
       v-model="entry.amount"
       label="Amount"
-      type="text"
-      inputmode="decimal"
-      autocomplete="off"
-      suffix="EUR"
+      :currency="currency"
       :message="fieldMessage('amount')"
     />
     <template v-if="moneyOut">
-      <UiField
+      <AmountField
         :id="`${id}-fee`"
         v-model="entry.fee"
         label="Fee"
-        type="text"
-        inputmode="decimal"
-        autocomplete="off"
-        suffix="EUR"
+        :currency="currency"
         :message="fieldMessage('fee')"
       />
       <UiCombobox

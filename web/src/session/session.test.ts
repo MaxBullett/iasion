@@ -42,7 +42,13 @@ describe('loadSession', () => {
       kind: 'signed-in',
       firstSetupPending: false,
       member: { id: memberSession.member!.id, name: 'Alex' },
-      household: { timeZone: 'Asia/Tokyo', today: '2026-11-29' },
+      household: {
+        timeZone: 'Asia/Tokyo',
+        today: '2026-11-29',
+        // S-017: what amounts are in, and the version a change of it replaces.
+        currency: { code: 'EUR', decimals: 2 },
+        version: 1,
+      },
     })
   })
 

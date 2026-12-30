@@ -15,7 +15,7 @@ use iasion_app::{
     AccountId, AddMember, CorrectTransaction, CorrectedFlow, CounterpartyKind, Endpoint,
     EnteredFlow, FirstSetup, FirstSetupError, MemberId, Owner, OwnershipShare, PartyId, PgApp,
     RecordTransaction, RecordedTransaction, RegisterAccount, RegisterCounterparty, StartingPoint,
-    ValidTime, VoidTransaction,
+    Unit, ValidTime, VoidTransaction,
 };
 use jiff::ToSpan;
 use jiff::civil::Date;
@@ -61,6 +61,7 @@ pub async fn seed(app: &PgApp, setup_email: &str) -> Result<String, String> {
             FirstSetup {
                 member_name: "Alex".into(),
                 time_zone: TIME_ZONE.into(),
+                currency: "EUR".into(),
             },
         )
         .await
@@ -160,6 +161,7 @@ async fn register(app: &PgApp, alex: MemberId, start: Date) -> Result<Household,
                 starting_point: balance.map(|cents| StartingPoint {
                     first_day: start,
                     balance: euros(cents),
+                    unit: Unit::Eur,
                 }),
             },
         )
@@ -356,6 +358,7 @@ async fn correct_and_void(app: &PgApp, h: &Household, start: Date) -> Result<(),
                     from: joint,
                     to: grocer,
                     amount: euros(32_10),
+                    unit: Unit::Eur,
                 },
                 continues: Some(flow.id),
             }],
@@ -393,6 +396,7 @@ fn entry(
                     from,
                     to,
                     amount: euros(cents),
+                    unit: Unit::Eur,
                 })
                 .collect(),
             note: note.map(Into::into),

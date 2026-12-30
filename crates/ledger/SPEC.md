@@ -33,7 +33,8 @@ There are two kinds.
 - **Name:** stored trimmed, never empty. A name that another registered account has, ignoring
   case, is a warning that the member can override.
 - **Institution:** a party of kind institution.
-- **Unit:** an account records none. Every flow is in EUR in R1 (OQ-047).
+- **Unit:** an account records none. Every amount is in the
+  [household's currency](../household/SPEC.md#the-household) (OQ-047). One in another is rejected.
 
 ### Registering an account
 
@@ -59,7 +60,8 @@ starts at 0.00.
   party to the account, or the other way round if the balance is negative. So a position
   always follows from flows alone. ([ADR-0011](../../docs/adr/0011-opening-balance-as-transaction.md))
 - An account has at most one that is not void.
-- The balance is in whole cents and below 10^18 either way. It may be negative.
+- The balance is in the household's currency, in whole minor units (cents for EUR, yen for JPY),
+  and below 10^18 either way. It may be negative.
 - Every flow and checkpoint on the account is dated on or after the first day.
 - The first day is today at the latest.
 - Recording what happened before it means correcting it to an earlier day first. Nothing in the
@@ -106,7 +108,8 @@ The current account goes down by 202.00, the wallet up by 200.00.
 Checks, in this order. The first that fails is the answer, and it names the flow and the side
 or amount at fault:
 
-1. **Shape:** there is a flow; every amount is in whole cents, below 10^18 and more than zero;
+1. **Shape:** there is a flow; every amount is in the household's currency, in whole
+   minor units, below 10^18 and more than zero;
    then, flow by flow, a side is a registered account and the two sides differ.
 2. **What is named,** flow by flow, `from` before `to`: an account exists and is registered; a
    counterparty exists and is neither a member nor a system party.
@@ -227,9 +230,9 @@ touches. ([ADR-0018](../../docs/adr/0018-member-attribution-of-in-and-out.md),
   between members +100.00 for Alex and -100.00 for Sam.
 - For each member, the change in what they own is in - out + between members + opening
   balances. Between members sums to zero over the household.
-- Every split is in whole cents: each member's part is rounded down, and the cents left over
+- Every split is in whole minor units: each member's part is rounded down, and the units left over
   go to the largest remainders. Ties are broken by a key from the IDs of the flow and the
-  member, so the same member does not always get the extra cent.
+  member, so the same member does not always get the extra unit.
 
 **Not built (S-013):** these figures over a period.
 
@@ -245,6 +248,8 @@ household's time zone. This crate does not depend on Household.
 
 A command locks what it checks before it reads it:
 
+- A command that writes amounts first shares the household's lock, so that the
+  [currency](../household/SPEC.md#changing-the-currency) stays while it runs.
 - Recording a transaction locks every registered account it names.
 - Correcting or voiding one locks the transaction, then every registered account of the old
   and the new version.

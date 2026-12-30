@@ -19,7 +19,7 @@ use iasion_ledger::{
     AmountError, AttributedFlow, Attribution, FlowAccount, FlowDateError, NewFlow, OwnersError,
     pg as ledger,
 };
-use iasion_shared_kernel::{HouseholdId, LoginIdentityId, MoneyError, Name};
+use iasion_shared_kernel::{LoginIdentityId, MoneyError, Name};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -30,8 +30,8 @@ pub use iasion_ledger::{
     Position, ShareSum, Transaction, ValidTime,
 };
 pub use iasion_shared_kernel::{
-    AccountId, CheckpointId, FlowId, MemberId, Money, OpeningBalanceId, PartyId, TimeZone,
-    TransactionId, Unit, Version,
+    AccountId, CheckpointId, FlowId, HouseholdId, MemberId, Money, OpeningBalanceId, PartyId,
+    TimeZone, TransactionId, Unit, Version,
 };
 
 /// A boxed future that can be sent between threads, for ports used behind `dyn`.
@@ -78,6 +78,8 @@ pub struct FirstSetup {
     pub member_name: String,
     /// An IANA time zone name (ADR-0049, decision 4).
     pub time_zone: String,
+    /// The ISO 4217 code of the reporting currency (S-017).
+    pub currency: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,8 +90,33 @@ pub enum FirstSetupError {
     HouseholdExists,
     /// Not one of the IANA time zones (ADR-0049, decision 4).
     UnknownTimeZone,
+    /// Not one of the national currencies of ISO 4217 (S-017).
+    UnknownCurrency,
     /// The name is empty after trimming (ADR-0029, ADR-0048).
     EmptyName,
+    Unavailable,
+}
+
+/// Changing the reporting currency (S-017), while no amount counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeCurrency {
+    /// The number of the household's version this one replaces (ADR-0031).
+    pub version: u32,
+    /// An ISO 4217 code.
+    pub currency: String,
+}
+
+/// Why a change of the currency is rejected, in the order of the checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeCurrencyError {
+    /// Not one of the national currencies of ISO 4217.
+    UnknownCurrency,
+    /// The version named is not the current one, which is `current`.
+    VersionNotCurrent {
+        current: Box<Household>,
+    },
+    /// A transaction that is not void has an amount in the current currency.
+    AmountsRecorded,
     Unavailable,
 }
 
@@ -199,6 +226,11 @@ pub enum RegisterAccountError {
     AfterToday {
         today: Date,
     },
+    /// The starting point's balance is in another currency than the household's,
+    /// `currency` (S-017).
+    NotTheHouseholdCurrency {
+        currency: Unit,
+    },
     /// The starting point's balance is not in whole cents (ADR-0019).
     NotWholeMinorUnits,
     /// The starting point's balance is 10^18 or more in magnitude.
@@ -215,11 +247,13 @@ pub struct RecordOpeningBalance {
 
 /// "From a day" (ADR-0069): tracked from `first_day`, with `balance` at its start, 0.00
 /// for a new account. The Ledger sees an opening balance at the end of the day before
-/// (ADR-0014). The first day is today at the latest, whatever the balance. In EUR in R1.
+/// (ADR-0014). The first day is today at the latest, whatever the balance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartingPoint {
     pub first_day: Date,
     pub balance: Decimal,
+    /// What `balance` is in: the household's currency (S-017).
+    pub unit: Unit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,6 +266,8 @@ pub enum RecordOpeningBalanceError {
     OpeningBalanceExists { opening_balance: OpeningBalanceId },
     /// The opening balance would be dated after `today` (ADR-0030, decision 2).
     AfterToday { today: Date },
+    /// The balance is in another currency than the household's, `currency` (S-017).
+    NotTheHouseholdCurrency { currency: Unit },
     /// The balance is not in whole cents (ADR-0019, ADR-0033, decision 11).
     NotWholeMinorUnits,
     /// The balance is 10^18 or more in magnitude (`docs/conventions.md`).
@@ -253,12 +289,14 @@ pub struct RecordTransaction {
 }
 
 /// A flow as entered: an amount from one account or counterparty to another (ADR-0013). It
-/// has no sign and is more than zero, in EUR in R1.
+/// has no sign and is more than zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EnteredFlow {
     pub from: Endpoint,
     pub to: Endpoint,
     pub amount: Decimal,
+    /// What `amount` is in: the household's currency (S-017).
+    pub unit: Unit,
 }
 
 /// One side of a flow as entered: a registered account, or a counterparty standing for its
@@ -293,6 +331,9 @@ pub struct Place {
 pub enum RecordTransactionError {
     /// No flow at all. The API never passes an empty list on.
     NoFlows,
+    /// The amount of the flow at `flow` is in another currency than the household's,
+    /// `currency` (S-017).
+    NotTheHouseholdCurrency { flow: usize, currency: Unit },
     /// The amount of the flow at `flow` is not in whole cents (ADR-0019, ADR-0033,
     /// decision 11).
     NotWholeMinorUnits { flow: usize },
@@ -451,6 +492,10 @@ pub enum CorrectOpeningBalanceError {
     AfterToday {
         today: Date,
     },
+    /// The balance is in another currency than the household's, `currency` (S-017).
+    NotTheHouseholdCurrency {
+        currency: Unit,
+    },
     NotWholeMinorUnits,
     AmountOutOfRange,
     Unavailable,
@@ -583,6 +628,10 @@ pub struct SignedIn {
     pub time_zone: TimeZone,
     /// Today in the household's time zone (ADR-0030).
     pub today: Date,
+    /// The reporting currency (S-017).
+    pub currency: Unit,
+    /// The household's version, which a change of the currency names.
+    pub household_version: Version,
 }
 
 /// What the API needs of the application layer. [`PgApp`] implements it; the API's
@@ -595,6 +644,12 @@ pub trait Application: Send + Sync {
         email: String,
         setup: FirstSetup,
     ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>>;
+    /// Answers with the household as it is then.
+    fn change_currency(
+        &self,
+        acting: MemberId,
+        change: ChangeCurrency,
+    ) -> BoxFuture<'_, Result<Household, ChangeCurrencyError>>;
     fn add_member(
         &self,
         acting: MemberId,
@@ -701,6 +756,8 @@ impl PgApp {
             },
             today: self.today_in(&household.time_zone),
             time_zone: household.time_zone,
+            currency: household.currency,
+            household_version: household.version,
         }))
     }
 
@@ -724,6 +781,7 @@ impl PgApp {
         let name = Name::new(&setup.member_name).ok_or(FirstSetupError::EmptyName)?;
         let time_zone =
             TimeZone::from_name(&setup.time_zone).ok_or(FirstSetupError::UnknownTimeZone)?;
+        let currency = Unit::from_code(&setup.currency).ok_or(FirstSetupError::UnknownCurrency)?;
         let member = MemberId::from_party(PartyId::from_uuid(Uuid::now_v7()));
         let opening_party = PartyId::from_uuid(Uuid::now_v7());
         let created = household::create_household(
@@ -731,6 +789,7 @@ impl PgApp {
             household::NewHousehold {
                 id: HouseholdId::from_uuid(Uuid::now_v7()),
                 time_zone,
+                currency,
                 first_member: member,
                 first_member_name: &name,
                 opening_party,
@@ -763,6 +822,50 @@ impl PgApp {
         .map_err(setup_unavailable)?;
         transaction.commit().await.map_err(setup_unavailable)?;
         Ok(member)
+    }
+
+    /// Changes the reporting currency (S-017): a new version of the household, while no
+    /// amount counts, with the checks in the order of [`ChangeCurrencyError`]. One that
+    /// changes nothing stores nothing. Under the household's lock, which every command that
+    /// writes an amount shares, so that no amount is written in the currency it leaves.
+    pub async fn change_currency(
+        &self,
+        acting: MemberId,
+        change: ChangeCurrency,
+    ) -> Result<Household, ChangeCurrencyError> {
+        let currency =
+            Unit::from_code(&change.currency).ok_or(ChangeCurrencyError::UnknownCurrency)?;
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        household::lock_household(&mut transaction)
+            .await
+            .map_err(unavailable)?;
+        let current = household::household(&mut transaction)
+            .await
+            .map_err(unavailable)?
+            .ok_or(ChangeCurrencyError::Unavailable)?;
+        if current.version.number != change.version {
+            return Err(ChangeCurrencyError::VersionNotCurrent {
+                current: Box::new(current),
+            });
+        }
+        if current.currency == currency {
+            return Ok(current);
+        }
+        if ledger::has_amounts(&mut transaction)
+            .await
+            .map_err(unavailable)?
+        {
+            return Err(ChangeCurrencyError::AmountsRecorded);
+        }
+        household::change_currency(&mut transaction, &current, currency, acting)
+            .await
+            .map_err(unavailable)?;
+        let changed = household::household(&mut transaction)
+            .await
+            .map_err(unavailable)?
+            .ok_or(ChangeCurrencyError::Unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(changed)
     }
 
     /// Adds a member, recorded by `acting` (S-001, ADR-0028). A name that a current
@@ -908,14 +1011,6 @@ impl PgApp {
                 RegisterAccountError::SharesDoNotSumToOne { sum }
             }
         })?;
-        let opening = account
-            .starting_point
-            .map(opening_of)
-            .transpose()
-            .map_err(|error| match error {
-                MoneyError::NotWholeMinorUnits => RegisterAccountError::NotWholeMinorUnits,
-                MoneyError::OutOfRange => RegisterAccountError::AmountOutOfRange,
-            })?;
         let mut transaction = self.pool.begin().await.map_err(account_unavailable)?;
         household::lock_household(&mut transaction)
             .await
@@ -926,6 +1021,17 @@ impl PgApp {
         else {
             return Err(RegisterAccountError::Unavailable);
         };
+        let opening = account
+            .starting_point
+            .map(|starting_point| opening_of(starting_point, household.currency))
+            .transpose()
+            .map_err(|error| match error {
+                Unfit::OtherCurrency { currency } => {
+                    RegisterAccountError::NotTheHouseholdCurrency { currency }
+                }
+                Unfit::NotWholeMinorUnits => RegisterAccountError::NotWholeMinorUnits,
+                Unfit::OutOfRange => RegisterAccountError::AmountOutOfRange,
+            })?;
         let parties = household::current_parties(&mut transaction)
             .await
             .map_err(account_unavailable)?;
@@ -1023,16 +1129,25 @@ impl PgApp {
         command: RecordOpeningBalance,
     ) -> Result<OpeningBalanceId, RecordOpeningBalanceError> {
         let mut transaction = self.pool.begin().await.map_err(opening_unavailable)?;
+        household::hold_currency(&mut transaction)
+            .await
+            .map_err(opening_unavailable)?;
         let Some(household) = household::household(&mut transaction)
             .await
             .map_err(opening_unavailable)?
         else {
             return Err(RecordOpeningBalanceError::Unavailable);
         };
-        let opening = opening_of(command.starting_point).map_err(|error| match error {
-            MoneyError::NotWholeMinorUnits => RecordOpeningBalanceError::NotWholeMinorUnits,
-            MoneyError::OutOfRange => RecordOpeningBalanceError::AmountOutOfRange,
-        })?;
+        let opening =
+            opening_of(command.starting_point, household.currency).map_err(
+                |error| match error {
+                    Unfit::OtherCurrency { currency } => {
+                        RecordOpeningBalanceError::NotTheHouseholdCurrency { currency }
+                    }
+                    Unfit::NotWholeMinorUnits => RecordOpeningBalanceError::NotWholeMinorUnits,
+                    Unfit::OutOfRange => RecordOpeningBalanceError::AmountOutOfRange,
+                },
+            )?;
         ledger::lock_account(&mut transaction, command.account)
             .await
             .map_err(opening_unavailable)?;
@@ -1083,6 +1198,9 @@ impl PgApp {
         command: RecordTransaction,
     ) -> Result<RecordedTransaction, RecordTransactionError> {
         let mut transaction = self.pool.begin().await.map_err(transaction_unavailable)?;
+        household::hold_currency(&mut transaction)
+            .await
+            .map_err(transaction_unavailable)?;
         let Some(household) = household::household(&mut transaction)
             .await
             .map_err(transaction_unavailable)?
@@ -1095,6 +1213,7 @@ impl PgApp {
             command.valid_time,
             &command.flows,
             &[],
+            &household,
             today,
         )
         .await?;
@@ -1180,6 +1299,9 @@ impl PgApp {
         command: CorrectTransaction,
     ) -> Result<RecordedTransaction, CorrectTransactionError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        household::hold_currency(&mut transaction)
+            .await
+            .map_err(unavailable)?;
         let Some(household) = household::household(&mut transaction)
             .await
             .map_err(unavailable)?
@@ -1202,6 +1324,7 @@ impl PgApp {
             command.valid_time,
             &entered,
             &accounts,
+            &household,
             today,
         )
         .await
@@ -1279,6 +1402,9 @@ impl PgApp {
         command: CorrectOpeningBalance,
     ) -> Result<RegisteredAccount, CorrectOpeningBalanceError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        household::hold_currency(&mut transaction)
+            .await
+            .map_err(unavailable)?;
         let Some(household) = household::household(&mut transaction)
             .await
             .map_err(unavailable)?
@@ -1288,10 +1414,16 @@ impl PgApp {
         let replaced =
             replaced_opening_balance(&mut transaction, command.opening_balance, command.version)
                 .await?;
-        let opening = opening_of(command.starting_point).map_err(|error| match error {
-            MoneyError::NotWholeMinorUnits => CorrectOpeningBalanceError::NotWholeMinorUnits,
-            MoneyError::OutOfRange => CorrectOpeningBalanceError::AmountOutOfRange,
-        })?;
+        let opening =
+            opening_of(command.starting_point, household.currency).map_err(
+                |error| match error {
+                    Unfit::OtherCurrency { currency } => {
+                        CorrectOpeningBalanceError::NotTheHouseholdCurrency { currency }
+                    }
+                    Unfit::NotWholeMinorUnits => CorrectOpeningBalanceError::NotWholeMinorUnits,
+                    Unfit::OutOfRange => CorrectOpeningBalanceError::AmountOutOfRange,
+                },
+            )?;
         let today = self.today_in(&household.time_zone);
         let Some(date) = opening.date_by(today) else {
             return Err(CorrectOpeningBalanceError::AfterToday { today });
@@ -1477,7 +1609,10 @@ impl PgApp {
         let changes = ledger::changes_on(&mut connection, account, known_on)
             .await
             .map_err(unavailable)?;
-        Ok(Some(iasion_ledger::position(&changes, as_of, Unit::Eur)))
+        let currency = household::currency_known_on(&mut connection, known_on)
+            .await
+            .map_err(unavailable)?;
+        Ok(currency.map(|currency| iasion_ledger::position(&changes, as_of, currency)))
     }
 
     /// The flows of `transaction` that are in or out, each with which it is, in their order
@@ -1838,6 +1973,12 @@ impl From<Unavailable> for CorrectTransactionError {
     }
 }
 
+impl From<Unavailable> for ChangeCurrencyError {
+    fn from(_: Unavailable) -> Self {
+        Self::Unavailable
+    }
+}
+
 impl From<Unavailable> for VoidTransactionError {
     fn from(_: Unavailable) -> Self {
         Self::Unavailable
@@ -1997,11 +2138,32 @@ impl Opening {
     }
 }
 
-fn opening_of(starting_point: StartingPoint) -> Result<Opening, MoneyError> {
+/// Why an entered amount is not money of the household.
+enum Unfit {
+    /// It is not in `currency`, the household's (S-017).
+    OtherCurrency {
+        currency: Unit,
+    },
+    NotWholeMinorUnits,
+    OutOfRange,
+}
+
+/// `amount` of `unit` as money, which is in the household's `currency` (S-017).
+fn money_in(currency: Unit, amount: Decimal, unit: Unit) -> Result<Money, Unfit> {
+    if unit != currency {
+        return Err(Unfit::OtherCurrency { currency });
+    }
+    Money::new(amount, unit).map_err(|error| match error {
+        MoneyError::NotWholeMinorUnits => Unfit::NotWholeMinorUnits,
+        MoneyError::OutOfRange => Unfit::OutOfRange,
+    })
+}
+
+fn opening_of(starting_point: StartingPoint, currency: Unit) -> Result<Opening, Unfit> {
     Ok(Opening {
         entered: starting_point.first_day,
         date: starting_point.first_day.yesterday().ok(),
-        balance: Money::eur(starting_point.balance)?,
+        balance: money_in(currency, starting_point.balance, starting_point.unit)?,
     })
 }
 
@@ -2070,6 +2232,7 @@ async fn checked_flows(
     valid_time: ValidTime,
     entered: &[EnteredFlow],
     replaced: &[AccountId],
+    household: &Household,
     today: Date,
 ) -> Result<(ValidTime, Vec<NewFlow>), RecordTransactionError> {
     if entered.is_empty() {
@@ -2078,7 +2241,7 @@ async fn checked_flows(
     let amounts = entered
         .iter()
         .enumerate()
-        .map(|(n, flow)| entered_amount(n, flow.amount))
+        .map(|(n, flow)| entered_amount(n, flow, household.currency))
         .collect::<Result<Vec<_>, _>>()?;
     // The registered accounts named, each once, with where it is first named.
     let mut accounts: Vec<(AccountId, Place)> = Vec::new();
@@ -2125,12 +2288,19 @@ async fn checked_flows(
     Ok((stored, flows))
 }
 
-/// The amount of the flow at `flow` as money in EUR, more than zero and without a sign
-/// (ADR-0013, ADR-0030).
-fn entered_amount(flow: usize, amount: Decimal) -> Result<Money, RecordTransactionError> {
-    let amount = Money::eur(amount).map_err(|error| match error {
-        MoneyError::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits { flow },
-        MoneyError::OutOfRange => RecordTransactionError::AmountOutOfRange { flow },
+/// The amount of `entered`, the flow at `flow`, as money in the household's `currency`, more
+/// than zero and without a sign (ADR-0013, ADR-0030).
+fn entered_amount(
+    flow: usize,
+    entered: &EnteredFlow,
+    currency: Unit,
+) -> Result<Money, RecordTransactionError> {
+    let amount = money_in(currency, entered.amount, entered.unit).map_err(|error| match error {
+        Unfit::OtherCurrency { currency } => {
+            RecordTransactionError::NotTheHouseholdCurrency { flow, currency }
+        }
+        Unfit::NotWholeMinorUnits => RecordTransactionError::NotWholeMinorUnits { flow },
+        Unfit::OutOfRange => RecordTransactionError::AmountOutOfRange { flow },
     })?;
     iasion_ledger::check_amount(&amount).map_err(|error| match error {
         AmountError::Zero => RecordTransactionError::ZeroAmount { flow },
@@ -2249,6 +2419,14 @@ impl Application for PgApp {
         setup: FirstSetup,
     ) -> BoxFuture<'_, Result<MemberId, FirstSetupError>> {
         Box::pin(PgApp::first_setup(self, email, setup))
+    }
+
+    fn change_currency(
+        &self,
+        acting: MemberId,
+        change: ChangeCurrency,
+    ) -> BoxFuture<'_, Result<Household, ChangeCurrencyError>> {
+        Box::pin(PgApp::change_currency(self, acting, change))
     }
 
     fn add_member(

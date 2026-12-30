@@ -15,9 +15,10 @@
 // it, or takes it back while the account has no flow (S-008, ADR-0075); what it did is said
 // once to screen readers. The list goes out as it changes, for the flow form (S-005).
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import type { ApiClient, MemberRef } from '../api/client'
+import type { ApiClient, Currency, MemberRef } from '../api/client'
 import CounterpartyForm from '../counterparties/CounterpartyForm.vue'
 import type { CounterpartyRow } from '../counterparties/counterparties'
+import { wholeAmount } from '../household/currency'
 import { usePartyDirectory } from '../household/directory'
 import { withAdded } from '../household/lateList'
 import MemberForm from '../members/MemberForm.vue'
@@ -54,6 +55,8 @@ const props = defineProps<{
   today: string
   /** The household's time zone, in which a conflict says when it happened (ADR-0030). */
   timeZone: string
+  /** What the household counts in (S-017). */
+  currency: Currency
 }>()
 
 const emit = defineEmits<{
@@ -137,9 +140,13 @@ const splitParts = computed(() =>
   enteredShares.value.map((entry) => ({ key: entry.party, value: shareValue(entry.share) })),
 )
 
-/** No answer; the first day today, EUR 0.00 at its start (ADR-0069). */
+/** No answer; the first day today, zero at its start (ADR-0069). */
 function freshStart(): StartTrackingEntry {
-  return { answer: null, firstDay: dateLabel(props.today), balance: '0.00' }
+  return {
+    answer: null,
+    firstDay: dateLabel(props.today),
+    balance: wholeAmount('0', props.currency),
+  }
 }
 
 /** What was said about "Start tracking" or one of its fields. */
@@ -200,17 +207,21 @@ async function load() {
 
 async function submit(despiteSameName: boolean) {
   busy.value = true
-  const result = await registerAccount(props.client, {
-    name: name.value,
-    owners: owners.value.map((owner) => ({
-      party: owner.party,
-      share: shares[owner.party] ?? '',
-    })),
-    split: split.value,
-    institution: institution.value,
-    despiteSameName,
-    startTracking: startTracking(start, props.today),
-  })
+  const result = await registerAccount(
+    props.client,
+    {
+      name: name.value,
+      owners: owners.value.map((owner) => ({
+        party: owner.party,
+        share: shares[owner.party] ?? '',
+      })),
+      split: split.value,
+      institution: institution.value,
+      despiteSameName,
+      startTracking: startTracking(start, props.today),
+    },
+    props.currency,
+  )
   busy.value = false
   switch (result.kind) {
     case 'registered':
@@ -330,6 +341,14 @@ watch(
   { deep: true },
 )
 
+// The balance offered is zero in the household's currency: "0" once that is the yen.
+watch(
+  () => props.currency,
+  (now, before) => {
+    if (start.balance === wholeAmount('0', before)) start.balance = wholeAmount('0', now)
+  },
+)
+
 watch(accounts, (rows) => {
   if (rows) emit('accounts', rows)
 })
@@ -444,6 +463,7 @@ onMounted(() => {
         v-model:first-day="start.firstDay"
         v-model:balance="start.balance"
         :today="today"
+        :currency="currency"
         later
         :message="startTrackingMessage"
       />
@@ -484,6 +504,7 @@ onMounted(() => {
         :client="client"
         :account-id="startingPointOf.id"
         :today="today"
+        :currency="currency"
         @recorded="startingPointRecorded"
         @cancel="startingPointDialog?.close()"
       />
@@ -493,6 +514,7 @@ onMounted(() => {
       :client="client"
       :today="today"
       :time-zone="timeZone"
+      :currency="currency"
       @corrected="startingPointCorrected"
       @removed="startingPointRemoved"
       @current="replaceAccount"

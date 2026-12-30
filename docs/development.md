@@ -135,7 +135,8 @@ Plain SQL in `crates/migrations/migrations/`, named `<timestamp>_<context>_<name
 - One that has been applied is never edited. The app refuses to start if it was. For a new
   one you want to change, `./dev down --wipe` starts over.
 - There is no way back but the backup taken before each update.
-- They add. One that removes something is refused for now.
+- They add. One that removes something is refused for now, except for a constraint: that removes
+  no data, and the previous release can still write what it wrote before.
   ([ADR-0040](adr/0040-deployment.md))
 - They never change what a stored version says.
   ([ADR-0033](adr/0033-persistence-postgresql-versioned-facts.md))

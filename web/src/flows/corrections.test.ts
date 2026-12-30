@@ -33,6 +33,8 @@ import {
 const baseUrl = 'http://iasion.test'
 const server = setupServer()
 const client = createApiClient(baseUrl)
+/** What the household counts in (S-017). */
+const euro = { code: 'EUR', decimals: 2 }
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => server.resetHandlers())
@@ -84,7 +86,7 @@ async function sentFor(transaction: Transaction, kind: FlowKind, entry: FlowEntr
       received.push({ id, body }),
     ),
   )
-  await correctFlow(client, transaction, kind, entry, today)
+  await correctFlow(client, transaction, kind, entry, today, euro)
   expect(received).toHaveLength(1)
   return received[0]!
 }
@@ -135,6 +137,7 @@ describe('flowChanged', () => {
     expect(changed(salary, {})).toBe(false)
     expect(changed(salary, { amount: '3800' })).toBe(false)
     expect(changed(salary, { amount: ' 3,800.0 ' })).toBe(false)
+    expect(changed(salary, { amount: '3.800,00' })).toBe(false)
     expect(changed(salary, { date: '28.10.2026' })).toBe(false)
     expect(changed(salary, { note: ' October salary, includes bonus ' })).toBe(false)
     expect(changed(withdrawal, { fee: '2' })).toBe(false)
@@ -153,7 +156,7 @@ describe('flowChanged', () => {
 
   /** It can be saved, so that saving says at the field what is wrong. */
   it('is changed by what cannot be read or is missing', () => {
-    expect(changed(groceries, { amount: '54,2' })).toBe(true)
+    expect(changed(groceries, { amount: '5,4,2' })).toBe(true)
     expect(changed(groceries, { date: 'soon' })).toBe(true)
     expect(changed(groceries, { other: null })).toBe(true)
   })
@@ -307,7 +310,7 @@ describe('correctFlow', () => {
     const { kind, entry } = entered(groceries, { note: 'For the weekend' })
     server.use(correctTransactionHandler(baseUrl, nextVersion(groceries)))
 
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'corrected',
       transaction: nextVersion(groceries),
     })
@@ -318,7 +321,9 @@ describe('correctFlow', () => {
     const { kind, entry } = entered(groceries)
     server.use(correctTransactionHandler(baseUrl, groceries))
 
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({ kind: 'unchanged' })
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
+      kind: 'unchanged',
+    })
   })
 
   /** Decisions 9 and 10: the current version in full, or that it is void. */
@@ -332,7 +337,7 @@ describe('correctFlow', () => {
         current: nextVersion(groceries),
       }),
     )
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'not-current',
       current: nextVersion(groceries),
     })
@@ -345,7 +350,7 @@ describe('correctFlow', () => {
         voided,
       }),
     )
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'void',
       voided,
     })
@@ -363,7 +368,7 @@ describe('correctFlow', () => {
       }),
     )
 
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'Enter an amount more than zero.',
@@ -372,9 +377,9 @@ describe('correctFlow', () => {
 
   /** As when recording: said at the field, and nothing is sent. */
   it('says what it cannot read without a request', async () => {
-    const { kind, entry } = entered(groceries, { amount: '45,20' })
+    const { kind, entry } = entered(groceries, { amount: '4,5,20' })
 
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'invalid',
       field: 'amount',
       message: 'Enter the amount as a number, like 3800.00.',
@@ -385,7 +390,7 @@ describe('correctFlow', () => {
     const { kind, entry } = entered(groceries)
     server.use(changeUnreachableHandler(baseUrl, 'transactions', 'correction'))
 
-    expect(await correctFlow(client, groceries, kind, entry, today)).toEqual({
+    expect(await correctFlow(client, groceries, kind, entry, today, euro)).toEqual({
       kind: 'unreachable',
     })
   })

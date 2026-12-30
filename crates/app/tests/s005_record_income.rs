@@ -20,7 +20,7 @@ use iasion_app::{
     AccountId, AddMember, CounterpartyKind, Direction, End, Endpoint, EnteredFlow, FirstSetup,
     MemberId, Money, Owner, OwnershipShare, PartyId, PgApp, Place, RecordOpeningBalance,
     RecordTransaction, RecordTransactionError, RegisterAccount, RegisterCounterparty,
-    StartingPoint, TransactionAccount, ValidTime,
+    StartingPoint, TransactionAccount, Unit, ValidTime,
 };
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
@@ -51,6 +51,7 @@ async fn set_up_in(app: &PgApp, time_zone: &str) -> Household {
             FirstSetup {
                 member_name: "Alex".into(),
                 time_zone: time_zone.into(),
+                currency: "EUR".into(),
             },
         )
         .await
@@ -83,6 +84,7 @@ async fn set_up_in(app: &PgApp, time_zone: &str) -> Household {
             starting_point: StartingPoint {
                 first_day: september_30().tomorrow().unwrap(),
                 balance: "2450.00".parse().unwrap(),
+                unit: Unit::Eur,
             },
         },
     )
@@ -180,6 +182,7 @@ fn money_in(
             // A decimal (ADR-0033, decision 11), inferred from the command's field type:
             // iasion-app does not depend on rust_decimal directly.
             amount: amount.parse().unwrap(),
+            unit: Unit::Eur,
         }],
         note: None,
     }
@@ -353,6 +356,7 @@ async fn the_positions_of_all_accounts_sum_to_zero(pool: PgPoolOptions, connect:
                 from: Endpoint::Account(household.joint),
                 to: Endpoint::Counterparty(household.bank),
                 amount: "4.90".parse().unwrap(),
+                unit: Unit::Eur,
             }],
             note: None,
         },
@@ -413,6 +417,7 @@ async fn a_salary_with_tax_withheld_is_recorded_in_full(
         from: Endpoint::Account(household.joint),
         to: Endpoint::Counterparty(tax_office),
         amount: "1000.00".parse().unwrap(),
+        unit: Unit::Eur,
     });
 
     let recorded = app
@@ -451,6 +456,7 @@ async fn a_flow_between_two_counterparties_is_rejected(
         from: Endpoint::Counterparty(household.acme),
         to: Endpoint::Counterparty(household.bank),
         amount: "1000.00".parse().unwrap(),
+        unit: Unit::Eur,
     };
     let alone = RecordTransaction {
         flows: vec![outside()],

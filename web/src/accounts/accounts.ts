@@ -5,7 +5,16 @@
 // starting point is sent the same way both times.
 // The rules are the backend's; this only turns the form into a request and the answers
 // into what the section shows.
-import type { Account, ApiClient, FactVersion, NewOpeningBalance, Problem } from '../api/client'
+import type {
+  Account,
+  ApiClient,
+  Currency,
+  FactVersion,
+  NewOpeningBalance,
+  Problem,
+} from '../api/client'
+import { amountText, readAmount } from '../household/amount'
+import { currencyChangedText, currencyOf, decimalsText, wholeAmount } from '../household/currency'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
 import { dateLabel, readDate } from '../ui/readDate'
 
@@ -20,7 +29,7 @@ export type AccountRow = {
   institutionId: string | null
   owners: AccountOwnerRow[]
   /**
-   * The balance at the end of `date` (`YYYY-MM-DD`), an exact decimal string in EUR, so
+   * The balance at the end of `date` (`YYYY-MM-DD`), an exact decimal string, so
    * at the start of `firstDay`, the day after, from which it is tracked (ADR-0069); or
    * `null` without a starting point: unknown, never zero (S-004).
    */
@@ -34,6 +43,8 @@ export type AccountOpeningBalance = {
   date: string
   firstDay: string
   amount: string
+  /** The currency's code (S-017). */
+  unit: string
   /** Whether it can be voided: while the account has no flow (ADR-0015, decision 6). */
   canVoid: boolean
 }
@@ -145,6 +156,7 @@ function row(account: Account): AccountRow {
           date: account.opening_balance.date,
           firstDay: account.opening_balance.first_day,
           amount: account.opening_balance.balance.amount,
+          unit: account.opening_balance.balance.unit,
           canVoid: account.opening_balance.can_void,
         }
       : null,
@@ -160,24 +172,13 @@ export function dateText(date: string): string {
 }
 
 /**
- * An exact decimal string with two decimals and grouped thousands: "-2,450.00". Works on
- * the text, never through a floating-point number, so no amount is rounded (ADR-0019).
- */
-export function amountText(amount: string): string {
-  const negative = amount.startsWith('-')
-  const [whole = '0', fraction = ''] = (negative ? amount.slice(1) : amount).split('.')
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${negative ? '-' : ''}${grouped}.${fraction.padEnd(2, '0')}`
-}
-
-/**
  * "Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00" (ADR-0069, decision 6), or
  * `null` without a starting point.
  */
 export function openingBalanceText(account: AccountRow): string | null {
   const opening = account.openingBalance
   if (!opening) return null
-  return `Tracked from ${dateLabel(opening.firstDay)}, starting at EUR ${amountText(opening.amount)}`
+  return `Tracked from ${dateLabel(opening.firstDay)}, starting at ${opening.unit} ${amountText(opening.amount)}`
 }
 
 /** The same within a sentence: "tracked from Thu 1 Oct 2026, starting at …". */
@@ -221,6 +222,7 @@ function shares(form: RegisterAccountForm): Fraction[] | null {
 export async function registerAccount(
   client: ApiClient,
   form: RegisterAccountForm,
+  currency: Currency,
 ): Promise<RegisterAccountResult> {
   if (form.owners.length === 0) {
     return { kind: 'invalid', field: 'owners', message: 'Choose at least one owner.' }
@@ -234,8 +236,9 @@ export async function registerAccount(
   let openingBalance: NewOpeningBalance | null = null
   if (startTracking !== 'later' && 'kind' in startTracking) return startTracking
   if (startTracking !== 'later') {
-    openingBalance = openingBalanceBody(startTracking)
-    if (openingBalance === null) return unreadableBalance
+    const body = openingBalanceBody(startTracking, currency)
+    if ('kind' in body) return body
+    openingBalance = body
   }
   try {
     const { data, error, response } = await client.POST('/api/accounts', {
@@ -270,13 +273,13 @@ export async function registerAccount(
         break
     }
     if (startTracking !== 'later') {
-      const refusal = startingPointRefusal(error?.type)
+      const refusal = startingPointRefusal(error?.type, currency)
       if (refusal) return refusal
     }
     return {
       kind: 'refused',
       status: response.status,
-      title: error?.title ?? `The server answered ${response.status}`,
+      title: currencyChangedText(error) ?? error?.title ?? `The server answered ${response.status}`,
     }
   } catch {
     return { kind: 'unreachable' }
@@ -294,45 +297,49 @@ export type RecordOpeningBalanceResult =
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
 
-/**
- * A balance as typed, as the decimal string the API takes: an optional leading minus,
- * digits with "," only between groups of three, and "." as the decimal point. Anything
- * else could be misread, e.g. a decimal comma, so it is `null`.
- */
-function balanceAmount(typed: string): string | null {
-  const text = typed.trim()
-  if (!/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(text)) return null
-  return text.replaceAll(',', '')
+function invalidBalance(message: string) {
+  return { kind: 'invalid', field: 'balance', message } as const
 }
 
-const unreadableBalance = {
-  kind: 'invalid',
-  field: 'balance',
-  message: 'Enter the balance as an amount, like 2450.00.',
-} as const
+function tooPreciseBalance(currency: Currency) {
+  return invalidBalance(
+    `Enter the balance ${decimalsText(currency)}, like ${wholeAmount('2450', currency)}.`,
+  )
+}
 
-/** The starting point as the API takes it, or `null` if the balance cannot be read. */
-function openingBalanceBody(form: OpeningBalanceForm): NewOpeningBalance | null {
-  const amount = balanceAmount(form.balance)
-  if (amount === null) return null
-  return { first_day: form.firstDay, balance: { amount, unit: 'EUR' } }
+/** The starting point as the API takes it, or what to say at a balance it cannot read. */
+function openingBalanceBody(
+  form: OpeningBalanceForm,
+  currency: Currency,
+): NewOpeningBalance | ReturnType<typeof invalidBalance> {
+  const reading = readAmount(form.balance, currency)
+  switch (reading.kind) {
+    case 'unreadable':
+      return invalidBalance(
+        `Enter the balance as an amount, like ${wholeAmount('2450', currency)}.`,
+      )
+    case 'too-precise':
+      return tooPreciseBalance(currency)
+    case 'read':
+      return {
+        first_day: form.firstDay,
+        balance: { amount: reading.amount, unit: currency.code },
+      }
+  }
 }
 
 /**
- * A refusal of the starting point, pointed at the field the member entered: whole cents
+ * A refusal of the starting point, pointed at the field the member entered: too many decimals
  * and the range at the balance, a first day after today at the first day (ADR-0019,
  * ADR-0030, ADR-0069). `null` for any other.
  */
 function startingPointRefusal(
   type: string | undefined,
+  currency: Currency,
 ): { kind: 'invalid'; field: StartingPointField; message: string } | null {
   switch (type) {
     case '/problems/not-whole-minor-units':
-      return {
-        kind: 'invalid',
-        field: 'balance',
-        message: 'Enter the balance in whole cents, like 2450.00.',
-      }
+      return tooPreciseBalance(currency)
     case '/problems/amount-out-of-range':
       return { kind: 'invalid', field: 'balance', message: 'The balance is too large.' }
     case '/problems/after-today':
@@ -342,28 +349,29 @@ function startingPointRefusal(
 }
 
 /**
- * Records the account's starting point. Whole cents and the latest first day are the
+ * Records the account's starting point. How many decimals and the latest first day are the
  * backend's rules; their refusals are pointed at the field the member entered.
  */
 export async function recordOpeningBalance(
   client: ApiClient,
   accountId: string,
   form: OpeningBalanceForm,
+  currency: Currency,
 ): Promise<RecordOpeningBalanceResult> {
-  const body = openingBalanceBody(form)
-  if (body === null) return unreadableBalance
+  const body = openingBalanceBody(form, currency)
+  if ('kind' in body) return body
   try {
     const { data, error, response } = await client.POST('/api/accounts/{id}/opening-balance', {
       params: { path: { id: accountId } },
       body,
     })
     if (data) return { kind: 'recorded', account: row(data) }
-    const refusal = startingPointRefusal(error?.type)
+    const refusal = startingPointRefusal(error?.type, currency)
     if (refusal) return refusal
     return {
       kind: 'refused',
       status: response.status,
-      title: error?.title ?? `The server answered ${response.status}`,
+      title: currencyChangedText(error) ?? error?.title ?? `The server answered ${response.status}`,
     }
   } catch {
     return { kind: 'unreachable' }
@@ -392,12 +400,12 @@ export function startingPointChanged(
 ): boolean {
   const form = startTracking(entry, today)
   if (form === null || form === 'later' || 'kind' in form) return true
-  const balance = balanceAmount(form.balance)
-  if (balance === null) return true
+  const balance = readAmount(form.balance, currencyOf(replaced))
+  if (balance.kind !== 'read') return true
   // "02450" and "2,450.00" are one value: without leading and trailing zeros.
   const value = (amount: string) =>
     amount.replace(/^(-?)0+(?=\d)/, '$1').replace(/\.0*$|(\.\d*?)0+$/, '$1')
-  return form.firstDay !== replaced.firstDay || value(balance) !== value(replaced.amount)
+  return form.firstDay !== replaced.firstDay || value(balance.amount) !== value(replaced.amount)
 }
 
 /** What a correction or a void meets when the starting point changed meanwhile. */
@@ -455,9 +463,10 @@ export async function correctOpeningBalance(
   client: ApiClient,
   replaced: AccountOpeningBalance,
   form: OpeningBalanceForm,
+  currency: Currency,
 ): Promise<CorrectOpeningBalanceResult> {
-  const body = openingBalanceBody(form)
-  if (body === null) return unreadableBalance
+  const body = openingBalanceBody(form, currency)
+  if ('kind' in body) return body
   try {
     const { data, error, response } = await client.POST('/api/opening-balances/{id}/correction', {
       params: { path: { id: replaced.id } },
@@ -479,8 +488,8 @@ export async function correctOpeningBalance(
     }
     return (
       startingPointConflict(error) ??
-      startingPointRefusal(error?.type) ??
-      refused(response.status, error?.title)
+      startingPointRefusal(error?.type, currency) ??
+      refused(response.status, currencyChangedText(error) ?? error?.title)
     )
   } catch {
     return { kind: 'unreachable' }

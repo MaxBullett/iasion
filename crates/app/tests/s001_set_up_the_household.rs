@@ -21,6 +21,7 @@ fn alex() -> FirstSetup {
     FirstSetup {
         member_name: "Alex".into(),
         time_zone: "Asia/Tokyo".into(),
+        currency: "EUR".into(),
     }
 }
 
@@ -125,6 +126,7 @@ async fn first_setup_again_is_rejected(pool: PgPoolOptions, connect: PgConnectOp
             FirstSetup {
                 member_name: "Sam".into(),
                 time_zone: "America/New_York".into(),
+                currency: "EUR".into(),
             },
         )
         .await;
@@ -141,6 +143,7 @@ async fn of_two_concurrent_first_setups_one_wins(pool: PgPoolOptions, connect: P
     let sam = FirstSetup {
         member_name: "Sam".into(),
         time_zone: "Asia/Tokyo".into(),
+        currency: "EUR".into(),
     };
 
     let (first, second) = tokio::join!(
@@ -268,6 +271,7 @@ async fn the_member_name_is_stored_trimmed(pool: PgPoolOptions, connect: PgConne
             FirstSetup {
                 member_name: "  Alex \t".into(),
                 time_zone: "Asia/Tokyo".into(),
+                currency: "EUR".into(),
             },
         )
         .await
@@ -287,6 +291,7 @@ async fn an_empty_name_is_rejected(pool: PgPoolOptions, connect: PgConnectOption
         let setup = FirstSetup {
             member_name: name.into(),
             time_zone: "Asia/Tokyo".into(),
+            currency: "EUR".into(),
         };
         assert_eq!(
             app.first_setup(SETUP_EMAIL.into(), setup).await,
@@ -347,6 +352,7 @@ async fn today_follows_the_time_zone_set_at_first_setup(
         FirstSetup {
             member_name: "Alex".into(),
             time_zone: "America/New_York".into(),
+            currency: "EUR".into(),
         },
     )
     .await
@@ -365,6 +371,7 @@ async fn an_unknown_time_zone_is_rejected(pool: PgPoolOptions, connect: PgConnec
         let setup = FirstSetup {
             member_name: "Alex".into(),
             time_zone: time_zone.into(),
+            currency: "EUR".into(),
         };
         assert_eq!(
             app.first_setup(SETUP_EMAIL.into(), setup).await,
