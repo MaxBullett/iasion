@@ -10,9 +10,10 @@
 // shown at the field.
 import { computed } from 'vue'
 import type { Currency } from '../api/client'
+import AmountField from '../household/AmountField.vue'
 import { wholeAmount } from '../household/currency'
 import UiDateField from '../ui/UiDateField.vue'
-import UiField, { type FieldMessage } from '../ui/UiField.vue'
+import type { FieldMessage } from '../ui/UiField.vue'
 import UiToggleGroup from '../ui/UiToggleGroup.vue'
 import type { StartingPointField, StartTrackingAnswer } from './accounts'
 
@@ -69,14 +70,12 @@ function fieldMessage(field: 'startTracking' | StartingPointField): FieldMessage
       :today="today"
       :message="fieldMessage('firstDay')"
     />
-    <UiField
+    <AmountField
       :id="`${id}-balance`"
       v-model="balance"
       label="Balance at its start"
-      type="text"
-      inputmode="decimal"
-      autocomplete="off"
-      :suffix="currency.code"
+      :currency="currency"
+      signed
       :hint="`${wholeAmount('0', currency)} for a new account`"
       :message="fieldMessage('balance')"
     />

@@ -361,7 +361,7 @@ test('leaves a flow being entered on the page as it was', async ({ page, request
 
   await expect(correction(page)).toBeHidden()
   await expect(form.getByRole('radio', { name: 'Money in' })).toBeChecked()
-  await expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('3800')
+  await expect(form.getByRole('textbox', { name: 'Amount' })).toHaveValue('3,800.00')
 })
 
 // --- The detour --------------------------------------------------------------------------------

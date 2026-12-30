@@ -74,6 +74,14 @@ Three levels, decided by the backend and shown where the input is:
 - Amount fields right-align, use tabular figures and the number pad on phone
   (`inputmode="decimal"`), and show the currency as a suffix. Defaults, examples and
   refusals have the currency's decimals: "like 3800.00" in euros, "like 3800" in yen.
+- Amounts are read with "." or "," for decimals, whichever was typed, since a phone may
+  offer only one:
+  - With both, the last one is for decimals. One that is repeated is for thousands.
+  - A single one with three digits after it is for thousands ("1.200" is 1,200.00), unless
+    it cannot be: "0.500" and "2450.000" are refused, as the euro has no third decimal.
+  - With any other number of digits after it, it is for decimals: "12,50".
+  - In a currency with three decimals, "1.200" and "1,200" can each be either, so "." is for
+    decimals and "," for thousands, as amounts are shown.
 - Desktop: everything reachable by keyboard; Enter saves, Escape closes.
 - Phone: one column, controls `control-lg`, the primary button at the bottom within
   thumb reach.

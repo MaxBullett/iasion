@@ -6,7 +6,7 @@
 // its recent entry and what is said of it. The account used last is a preference of this
 // browser, not a fact, so it is kept in the browser's storage, never in the database
 // (ADR-0028).
-import { amountText, dateText, type AccountRow } from '../accounts/accounts'
+import { dateText, type AccountRow } from '../accounts/accounts'
 import type {
   ApiClient,
   Currency,
@@ -15,6 +15,7 @@ import type {
   Problem,
   Transaction,
 } from '../api/client'
+import { amountText, readAmount } from '../household/amount'
 import { currencyChangedText, currencyOf, decimalsText, wholeAmount } from '../household/currency'
 import type { CounterpartyRow } from '../counterparties/counterparties'
 import { dateLabel, intervalLabel, readDate } from '../ui/readDate'
@@ -191,29 +192,32 @@ export function rememberedAccount(storage: Pick<Storage, 'getItem'>): string | n
 }
 
 /**
- * The amount as the API takes it: no sign (ADR-0060, decision 3), digits with "," only
- * between groups of three, "." as the decimal point. Anything else could be misread,
- * e.g. a decimal comma.
+ * The amount or the fee as the API takes it, or what to say at its field. It has no sign:
+ * the direction comes from what is recorded (ADR-0060, decision 3).
  */
-function readAmount(typed: string, currency: Currency): string | { message: string } {
-  const text = typed.trim()
-  if (/^[-+−]/.test(text)) return { message: 'Enter the amount without a sign.' }
-  if (!isAmount(text))
-    return { message: `Enter the amount as a number, like ${wholeAmount('3800', currency)}.` }
-  return text.replaceAll(',', '')
+function readUnsigned(
+  typed: string,
+  field: 'amount' | 'fee',
+  currency: Currency,
+): string | { message: string } {
+  if (/^[-+−]/.test(typed.trim())) return { message: `Enter the ${field} without a sign.` }
+  const reading = readAmount(typed, currency)
+  switch (reading.kind) {
+    case 'unreadable':
+      return { message: `Enter the ${field} as a number, like ${example(field, currency)}.` }
+    case 'too-precise':
+      return { message: tooPreciseText(field, currency) }
+    case 'read':
+      return reading.amount
+  }
 }
 
-/** The fee, read as the amount is (ADR-0072, decision 9). */
-function readFee(typed: string, currency: Currency): string | { message: string } {
-  const text = typed.trim()
-  if (/^[-+−]/.test(text)) return { message: 'Enter the fee without a sign.' }
-  if (!isAmount(text))
-    return { message: `Enter the fee as a number, like ${wholeAmount('2', currency)}.` }
-  return text.replaceAll(',', '')
+function example(field: 'amount' | 'fee', currency: Currency): string {
+  return wholeAmount(field === 'fee' ? '2' : '3800', currency)
 }
 
-function isAmount(text: string): boolean {
-  return /^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(text)
+function tooPreciseText(field: 'amount' | 'fee', currency: Currency): string {
+  return `Enter the ${field} ${decimalsText(currency)}, like ${example(field, currency)}.`
 }
 
 /** What a refusal names, as far as the form needs it (ADR-0069, ADR-0072, decision 7). */
@@ -286,12 +290,7 @@ function fieldRefusal(
         ? at('fee', 'Enter a fee more than zero.')
         : at('amount', 'Enter an amount more than zero.')
     case '/problems/not-whole-minor-units':
-      return fee
-        ? at('fee', `Enter the fee ${decimalsText(currency)}, like ${wholeAmount('2', currency)}.`)
-        : at(
-            'amount',
-            `Enter the amount ${decimalsText(currency)}, like ${wholeAmount('3800', currency)}.`,
-          )
+      return at(fee ? 'fee' : 'amount', tooPreciseText(fee ? 'fee' : 'amount', currency))
     case '/problems/amount-out-of-range':
       return fee ? at('fee', 'The fee is too large.') : at('amount', 'The amount is too large.')
     case '/problems/not-a-counterparty':
@@ -350,7 +349,7 @@ function flowBody(
   }
   const when = readWhen(entry.date, today)
   if ('message' in when) return invalid('date', when.message)
-  const amount = readAmount(entry.amount, currency)
+  const amount = readUnsigned(entry.amount, 'amount', currency)
   if (typeof amount !== 'string') return invalid('amount', amount.message)
   const account = { account: entry.account }
   const flows: NewTransaction['flows'] =
@@ -360,7 +359,7 @@ function flowBody(
   // Money out's fee is a flow of its own from the same account (ADR-0072,
   // decision 9). An empty fee is no fee, whoever is chosen to have charged it.
   if (kind === 'money_out' && entry.fee.trim() !== '') {
-    const fee = readFee(entry.fee, currency)
+    const fee = readUnsigned(entry.fee, 'fee', currency)
     if (typeof fee !== 'string') return invalid('fee', fee.message)
     if (entry.chargedBy === null) return invalid('chargedBy', 'Choose who charged the fee.')
     flows.push({

@@ -180,10 +180,8 @@ describe('how an amount is read', () => {
         ['1.234.567,89', '1234567.89'],
         ['1.234.567', '1234567'],
         ['1,234,567', '1234567'],
-        // Not thousands: nothing, or too much, before the separator. The backend refuses
-        // the third decimal.
-        ['0.500', '0.500'],
-        ['0,500', '0.500'],
+        // Not thousands: too much before the separator. The backend refuses the third
+        // decimal.
         ['2450.005', '2450.005'],
       ],
     ],
@@ -237,6 +235,36 @@ describe('how an amount is read', () => {
       ])
     })
   }
+
+  /**
+   * "When I type "0.500", then it is rejected". The backend would take it for 0.50, so the
+   * form refuses it: it may as well have been meant as thousands.
+   */
+  it.each([
+    [euro, '0.500', 'with two decimals at most, like', '3800.00', '2450.00'],
+    [euro, '0,500', 'with two decimals at most, like', '3800.00', '2450.00'],
+    [euro, '2450.000', 'with two decimals at most, like', '3800.00', '2450.00'],
+    [yen, '0.000', 'without decimals, like', '3800', '2450'],
+  ])('refuses the third decimal in %o %s', async (currency, typed, decimals, flow, balance) => {
+    const received: unknown[] = []
+    server.use(
+      recordTransactionHandler(baseUrl, (body) => received.push(body)),
+      recordOpeningBalanceHandler(baseUrl, (body) => received.push(body)),
+    )
+
+    expect(await recordFlow(client, 'money_out', groceries(typed), today, currency)).toEqual({
+      kind: 'invalid',
+      field: 'amount',
+      message: `Enter the amount ${decimals} ${flow}.`,
+    })
+    const form = { firstDay: '2026-10-01', balance: typed }
+    expect(await recordOpeningBalance(client, joint, form, currency)).toEqual({
+      kind: 'invalid',
+      field: 'balance',
+      message: `Enter the balance ${decimals} ${balance}.`,
+    })
+    expect(received).toEqual([])
+  })
 
   /** "Separators that fit neither": nothing is sent. */
   it.each(['1,2345.00', '1.2.3', '1.200.50', '1,200,50', '1.200,50.00', '.50', '1200.', '1.,200'])(

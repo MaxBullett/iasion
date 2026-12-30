@@ -13,7 +13,8 @@ import type {
   NewOpeningBalance,
   Problem,
 } from '../api/client'
-import { currencyChangedText, decimalsText, wholeAmount } from '../household/currency'
+import { amountText, readAmount } from '../household/amount'
+import { currencyChangedText, currencyOf, decimalsText, wholeAmount } from '../household/currency'
 import { equalShares, parseShare, percentText, type Fraction } from './shares'
 import { dateLabel, readDate } from '../ui/readDate'
 
@@ -171,18 +172,6 @@ export function dateText(date: string): string {
 }
 
 /**
- * An exact decimal string as the API writes it, with all of its currency's decimals
- * (S-017), with grouped thousands: "-2,450.00". Works on the text, never through a
- * floating-point number, so no amount is rounded (ADR-0019).
- */
-export function amountText(amount: string): string {
-  const negative = amount.startsWith('-')
-  const [whole = '0', fraction] = (negative ? amount.slice(1) : amount).split('.')
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${negative ? '-' : ''}${grouped}${fraction === undefined ? '' : `.${fraction}`}`
-}
-
-/**
  * "Tracked from Thu 1 Oct 2026, starting at EUR 2,450.00" (ADR-0069, decision 6), or
  * `null` without a starting point.
  */
@@ -247,8 +236,9 @@ export async function registerAccount(
   let openingBalance: NewOpeningBalance | null = null
   if (startTracking !== 'later' && 'kind' in startTracking) return startTracking
   if (startTracking !== 'later') {
-    openingBalance = openingBalanceBody(startTracking, currency)
-    if (openingBalance === null) return unreadableBalance(currency)
+    const body = openingBalanceBody(startTracking, currency)
+    if ('kind' in body) return body
+    openingBalance = body
   }
   try {
     const { data, error, response } = await client.POST('/api/accounts', {
@@ -307,33 +297,35 @@ export type RecordOpeningBalanceResult =
   | { kind: 'refused'; status: number; title: string }
   | { kind: 'unreachable' }
 
-/**
- * A balance as typed, as the decimal string the API takes: an optional leading minus,
- * digits with "," only between groups of three, and "." as the decimal point. Anything
- * else could be misread, e.g. a decimal comma, so it is `null`.
- */
-function balanceAmount(typed: string): string | null {
-  const text = typed.trim()
-  if (!/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(text)) return null
-  return text.replaceAll(',', '')
+function invalidBalance(message: string) {
+  return { kind: 'invalid', field: 'balance', message } as const
 }
 
-function unreadableBalance(currency: Currency) {
-  return {
-    kind: 'invalid',
-    field: 'balance',
-    message: `Enter the balance as an amount, like ${wholeAmount('2450', currency)}.`,
-  } as const
+function tooPreciseBalance(currency: Currency) {
+  return invalidBalance(
+    `Enter the balance ${decimalsText(currency)}, like ${wholeAmount('2450', currency)}.`,
+  )
 }
 
-/** The starting point as the API takes it, or `null` if the balance cannot be read. */
+/** The starting point as the API takes it, or what to say at a balance it cannot read. */
 function openingBalanceBody(
   form: OpeningBalanceForm,
   currency: Currency,
-): NewOpeningBalance | null {
-  const amount = balanceAmount(form.balance)
-  if (amount === null) return null
-  return { first_day: form.firstDay, balance: { amount, unit: currency.code } }
+): NewOpeningBalance | ReturnType<typeof invalidBalance> {
+  const reading = readAmount(form.balance, currency)
+  switch (reading.kind) {
+    case 'unreadable':
+      return invalidBalance(
+        `Enter the balance as an amount, like ${wholeAmount('2450', currency)}.`,
+      )
+    case 'too-precise':
+      return tooPreciseBalance(currency)
+    case 'read':
+      return {
+        first_day: form.firstDay,
+        balance: { amount: reading.amount, unit: currency.code },
+      }
+  }
 }
 
 /**
@@ -347,11 +339,7 @@ function startingPointRefusal(
 ): { kind: 'invalid'; field: StartingPointField; message: string } | null {
   switch (type) {
     case '/problems/not-whole-minor-units':
-      return {
-        kind: 'invalid',
-        field: 'balance',
-        message: `Enter the balance ${decimalsText(currency)}, like ${wholeAmount('2450', currency)}.`,
-      }
+      return tooPreciseBalance(currency)
     case '/problems/amount-out-of-range':
       return { kind: 'invalid', field: 'balance', message: 'The balance is too large.' }
     case '/problems/after-today':
@@ -371,7 +359,7 @@ export async function recordOpeningBalance(
   currency: Currency,
 ): Promise<RecordOpeningBalanceResult> {
   const body = openingBalanceBody(form, currency)
-  if (body === null) return unreadableBalance(currency)
+  if ('kind' in body) return body
   try {
     const { data, error, response } = await client.POST('/api/accounts/{id}/opening-balance', {
       params: { path: { id: accountId } },
@@ -412,12 +400,12 @@ export function startingPointChanged(
 ): boolean {
   const form = startTracking(entry, today)
   if (form === null || form === 'later' || 'kind' in form) return true
-  const balance = balanceAmount(form.balance)
-  if (balance === null) return true
+  const balance = readAmount(form.balance, currencyOf(replaced))
+  if (balance.kind !== 'read') return true
   // "02450" and "2,450.00" are one value: without leading and trailing zeros.
   const value = (amount: string) =>
     amount.replace(/^(-?)0+(?=\d)/, '$1').replace(/\.0*$|(\.\d*?)0+$/, '$1')
-  return form.firstDay !== replaced.firstDay || value(balance) !== value(replaced.amount)
+  return form.firstDay !== replaced.firstDay || value(balance.amount) !== value(replaced.amount)
 }
 
 /** What a correction or a void meets when the starting point changed meanwhile. */
@@ -478,7 +466,7 @@ export async function correctOpeningBalance(
   currency: Currency,
 ): Promise<CorrectOpeningBalanceResult> {
   const body = openingBalanceBody(form, currency)
-  if (body === null) return unreadableBalance(currency)
+  if ('kind' in body) return body
   try {
     const { data, error, response } = await client.POST('/api/opening-balances/{id}/correction', {
       params: { path: { id: replaced.id } },

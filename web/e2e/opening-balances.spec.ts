@@ -303,14 +303,17 @@ test('rejects a first day after today at the first day field', async ({ page, re
   await page.goto('/')
   await recordButton(page, joint).click()
 
-  for (const amount of ['2450.00', '0.00']) {
-    await fromADay(page, amount, later)
+  for (const [typed, shown] of [
+    ['2450.00', '2,450.00'],
+    ['0.00', '0.00'],
+  ] as const) {
+    await fromADay(page, typed, later)
     await submit(page)
 
     await expect(form(page).getByText('Choose today or an earlier day.')).toBeVisible()
     await expect(dialog(page)).toBeVisible()
     await expect(firstDay(page)).toHaveValue(dateLabel(later))
-    await expect(balance(page)).toHaveValue(amount)
+    await expect(balance(page)).toHaveValue(shown)
   }
 })
 
