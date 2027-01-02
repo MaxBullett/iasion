@@ -28,6 +28,11 @@ counterparty or account, so that I know where money comes from and where it goes
 - Given flows on Alex's current account and on the joint account, when I group by account, then
   each account is listed with what went out of it and what came into it, transfers between them
   are left out, and the view says so.
+- Given in of EUR 5,000.00, out of EUR 3,000.00 and a transfer of EUR 800.00 from the joint account
+  to the mortgage in the same period, then the chart shows EUR 800.00 that went into the
+  mortgage and EUR 1,200.00 that stayed in our accounts.
+- Given a current account that opens the period at EUR -200.00 and closes it at EUR 500.00, then the
+  chart shows EUR 200.00 as paid off on that account and EUR 500.00 as stayed.
 - Given any period, when I group by counterparty or by account, then the lines add up to in and
   to out.
 - Given a purpose whose in and out net to exactly zero in the period, then it is listed in

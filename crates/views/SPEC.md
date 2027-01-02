@@ -45,6 +45,10 @@ Every registered account with its position at a date, and the **net worth**, whi
 
 - An account that is not tracked at that date is unknown, and net worth names it. One without
   an opening balance says that it has no starting point.
+- **The sign says what it is:** a position above zero is something the household has, one below
+  zero is a **debt**. Each has its own sum, and together they are net worth. It goes by the
+  position at the date, not by the kind of account: a mortgage is a debt until it is paid off,
+  and a current account is one while it is overdrawn.
 - An account says so if its latest checkpoint on or before the date has a difference. Later
   checkpoints do not count.
 
@@ -109,6 +113,23 @@ October 2026, with all accounts opened on 30 Sep:
 | Alex | 2,000.00 | 3,000.00 | 300.00 | -500.00 | 4,200.00 |
 | Sam | 2,000.00 | 2,500.00 | 300.00 | +500.00 | 4,700.00 |
 | Household | 4,000.00 | 5,500.00 | 600.00 | 0.00 | 8,900.00 |
+
+### What became of the difference
+
+In minus out is what the household gained, but not all of it can be spent: a mortgage
+payment is neither in nor out, and the money is gone from the account. So the difference is
+split where each position crosses zero:
+
+in - out + between members = change in what the accounts hold + change in debt, paid off counting
+as positive
+
+- Each account counts from its opening figure, or from its opening balance if that lies
+  within the period.
+- In 5,000.00, out 3,000.00, and 800.00 moved to the mortgage: the mortgage is 800.00 lower and
+  1,200.00 stayed in the accounts.
+- A current account that goes from -200.00 to 500.00 paid off 200.00 of debt and holds 500.00 more.
+- A debt that grew, through a loan paid out or interest charged to it, counts the other way:
+  money that was borrowed.
 
 ### What the period cuts off
 

@@ -80,6 +80,9 @@ Use:
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
   suffix. Left, or on Enter, the field shows how it read what was typed: "1,200.00" for
   "1.200" in euros. What it cannot read or refuses stays as typed.
+- An amount that can be below zero, such as a starting balance, has a ± button at its start that
+  sets or removes the minus, because a phone's number pad may have none. **Not built yet.** Its
+  help text says "What you owe has a minus."
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
   and what is needed; `aria-invalid="true"`.
 - Warned: the warning icon and a message; saving stays possible.

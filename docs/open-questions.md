@@ -243,18 +243,10 @@ of it ([charts.md](design/charts.md#in-and-out-the-sankey)): unclassified on bot
 for what is between members, and "Stayed in your accounts" or "From your accounts" instead of "Left
 over". Open:
 
-- **Which account is a debt?** "Into the mortgage" shows money that went into one apart from
-  money that stayed. An account does not say that it is a debt: a mortgage is an account
-  like any other with a negative position (S-003). Proposal: registering an account asks whether
-  the household has it or owes it, which also gives the opening balance its sign. That needs
-  a field in the ledger and a glossary term.
-- **Borrowing:** a loan paid out to a current account is a transfer, neither in nor out. Is
-  it a node on the left, "From the loan"?
 - **Netted to zero:** purposes that net to exactly zero have a group of their own in the list. Are
   they left out of the chart, and is that said near it?
 
-Status: open, to be settled with S-013. The debt question comes earlier if the Overview or Accounts
-show debts apart (OQ-049).
+Status: open, to be settled with S-013.
 
 ## OQ-047: Accounts with a currency
 

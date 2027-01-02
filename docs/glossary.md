@@ -105,6 +105,8 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Balance sheet:** the view of derived positions per account as of a date, for the
   household or a member.
 - **Net worth:** the sum of all positions of household accounts as of a date.
+- **Debt:** a position of a household account below zero, as of a date. A mortgage is one, and so
+  is an overdrawn current account. No account is marked as a debt.
 - **In and out (view):** the view of a period: in and out, grouped by purpose (netted, as income
   and spending), counterparty or account (not netted), with the reconciliation from opening to
   closing.

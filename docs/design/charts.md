@@ -34,9 +34,10 @@ grouped like the list: by purpose, counterparty or account.
 
 | Node | Side | When |
 |---|---|---|
-| "Into the mortgage", by the account's name | Right | Money went into a debt |
-| "Stayed in your accounts" | Right | The rest, if there is one |
-| "From your accounts" | Left | More went out than came in |
+| "Into the mortgage", by the account's name | Right | That debt got smaller |
+| "Stayed in your accounts" | Right | The accounts hold more than before |
+| "From your accounts" | Left | The accounts hold less than before |
+| "Borrowed on the car loan", by the account's name | Left | That debt got bigger |
 | "From Sam", "To Sam" | Left, right | In a member's view, what is between members |
 
 - Nodes are 12px wide with `radius-sm`; band opacity 0.45 in dark and 0.32 in light;
@@ -49,7 +50,8 @@ grouped like the list: by purpose, counterparty or account.
   at the bottom. The nodes above are named in text at its edge, all other values are in the list
   beneath.
 
-How the chart knows a debt, and what happens to purposes netted to zero, is open:
+How much each of them is: [Views](../../crates/views/SPEC.md#what-became-of-the-difference). What
+happens to purposes netted to zero is open:
 [OQ-044](../open-questions.md#oq-044-the-in-and-out-chart-and-s-013).
 
 ## Projections (later releases)
