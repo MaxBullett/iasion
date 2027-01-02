@@ -80,6 +80,9 @@ Use:
 - Amounts: right-aligned, tabular figures, `inputmode="decimal"`, the currency as a
   suffix. Left, or on Enter, the field shows how it read what was typed: "1,200.00" for
   "1.200" in euros. What it cannot read or refuses stays as typed.
+- An amount that can be below zero, such as a starting balance, has a ± button at its start that
+  sets or removes the minus, because a phone's number pad may have none. **Not built yet.** Its
+  help text says "What you owe has a minus."
 - Rejected: a 2px `error` border, the error icon and a message with the actual values
   and what is needed; `aria-invalid="true"`.
 - Warned: the warning icon and a message; saving stays possible.
@@ -250,6 +253,8 @@ Use:
 - Phone: the header keeps the mark and the primary action; the views move to the tab
   bar, at most four, each with an icon above its label.
 - The current view has `aria-current="page"`: `surface-2` fill, bold `ink`.
+- Household, which is no view but what is set up once, is a menu at the top on both
+  ([structure.md](structure.md#the-places)).
 
 Provide:
 
@@ -658,8 +663,9 @@ Use:
 
 - As-of date: previous day, the date as a button that opens the date field's calendar,
   next day, then "Today".
-- Period: previous, the period name, next. The length (month, quarter, year) is a
-  Segmented control beside it.
+- Period: previous, the period name as a button, next. The button opens the length (month,
+  quarter, year, own dates) as a Segmented control. Choosing a length closes it; own dates
+  keep it open for the first and the last day.
 - On phone the date button takes the remaining width and every button is `control-lg`.
 
 Provide:

@@ -16,6 +16,11 @@ As a household member, I want to see what we own at a date, so that I know where
   balance sheet per member, then each member is attributed EUR 500.00.
 - Given all accounts, then household net worth equals the sum of all positions of
   household accounts, and equals the sum of the per-member figures.
+- Given a joint account with EUR 1,000.00, Alex's current account with EUR -200.00 and a mortgage
+  with EUR -180,000.00, then the balance sheet shows EUR 1,000.00 as what we have, EUR -180,200.00
+  as debts, and net worth of EUR -179,200.00.
+- Given the day after, on which EUR 500.00 arrive on Alex's current account, then that account
+  is among what we have, and debts are EUR -180,000.00.
 - Given an account whose latest checkpoint on or before the as-of date has a difference,
   then the balance sheet shows that the account has an unexplained difference. Later
   checkpoints are not considered.

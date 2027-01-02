@@ -1,7 +1,8 @@
 # Story map
 
-What people do with Iasion, from activities to tasks to stories, and what is built. Tasks for
-A3 to A5 and stories beyond R1 follow.
+What people do with Iasion, from activities to tasks to stories, and what is built. Stories
+beyond R1 follow. Where each task lives in the app is in
+[design/structure.md](design/structure.md).
 
 Left to right is the user's flow, not build order. Build order comes from release slices.
 
@@ -40,8 +41,9 @@ Onboarding follows [ADR-0007](adr/0007-onboarding-present-first.md).
 | A1.10 | Record valuations | | later |
 | A1.11 | Attach documents | | later |
 | A1.12 | Maintain contracts over time | Rate resets, prepayments, end dates. | later |
-| A1.13 | Import & confirm | | R2 |
+| A1.13 | Import from more sources | Further file formats and sources, LLM-assisted import, matching transfers between imported accounts. | R2 |
 | A1.14 | Set up recurring flows | A scheduled generator from a fixed recurrence, e.g. rent by standing order. Its expected flows become realized ones by confirmation or matching (OQ-051). | later |
+| A1.15 | Import a statement | Catch up on an account from its bank's export: review every line, decide the unclear ones, then record them with the closing balance as a checkpoint. | R1 |
 
 ### A2: Understand the present
 
@@ -50,17 +52,40 @@ Onboarding follows [ADR-0007](adr/0007-onboarding-present-first.md).
 | A2.1 | View balance sheet | Positions and net worth as of a date, per member and household. | R1 |
 | A2.2 | View in and out | Inflows and outflows by purpose over a period, per member and household. | R1 |
 | A2.3 | View account activity | An account's transactions over a period, with its positions and checkpoints. | R1 |
+| A2.4 | See where we stand | Net worth today, what was recorded lately and what needs a look, on one page. | R1 |
+| A2.5 | Understand spending | What spending is made of, what changed, and where money could be saved. | later |
+| A2.6 | Assess the split | Whether what each member pays and earns is balanced, by the household's own idea of fair. | later |
+| A2.7 | Prepare taxes | The figures of a tax year, with the flows and documents behind them, to export. | later |
+| A2.8 | Explore flows between accounts | A graph of all accounts, joined by lines as thick as the net of what went between them over a period. | later |
 
-### A3 to A5
+### A3: Explore the future
 
-_TBD_
+| ID | Task | Description | Release |
+|---|---|---|---|
+| A3.1 | Look ahead | What is expected to come in and go out over the next weeks and months. | later |
+| A3.2 | Explore a scenario | Project a change, such as an investment, with its risk, its return and what the money could have done instead. | later |
+
+### A4: Decide
+
+| ID | Task | Description | Release |
+|---|---|---|---|
+| A4.1 | Size the buffer | How much to keep at hand, e.g. in overnight savings, and how much can be tied up for longer. | later |
+| A4.2 | Weigh a purchase | Whether it is reasonable, given current and expected flows. | later |
+| A4.3 | Compare uses of surplus | E.g. investing against an extra mortgage payment. The [first guiding question](../goal-and-requirements.md#first-guiding-question-mvp-driver). | later |
+
+### A5: Monitor
+
+| ID | Task | Description | Release |
+|---|---|---|---|
+| A5.1 | Hear what stands out | Findings about spending and about risks in the household's finances, and control over the checks behind them. | later |
+| A5.2 | Set budgets and targets | Suggested from the household's own history, then compared with what happened. | later |
 
 ## Release slices
 
 | Release | Theme | Definition |
 |---|---|---|
 | R1 | Manual ledger | [releases/r1.md](releases/r1.md) |
-| R2 | Import and checkpoint differences (provisional) | Import, deduplication, transfer matching, resolving checkpoint differences |
+| R2 | More imports and checkpoint differences (provisional) | More formats and sources, transfer matching, resolving checkpoint differences |
 
 ## Stories
 
@@ -88,4 +113,5 @@ the specs it links to. This table is the only place that says what is built.
 | [S-016](stories/s-016-view-an-accounts-transactions.md) View an account's transactions | A2.3 | R1 | not built |
 | [S-017](stories/s-017-choose-the-currency.md) Choose the household's currency | A1.1 | R1 | built |
 
-The app shell (OQ-049) comes next, before S-009.
+The app shell (OQ-049) comes next, before S-009. A1.15 and A2.4 are in R1 and get their stories
+when the shell is settled.

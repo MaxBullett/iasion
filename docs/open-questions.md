@@ -162,7 +162,7 @@ Status: open, parked until the investment release
 
 ## OQ-037: Booking date and value date in imports
 
-For R2.
+For R1, since a statement can be imported there (A1.15).
 
 Bank statements distinguish a booking date and a value date, and statement balances
 follow the booking date. This is stated by the domain expert; once it becomes a rule in
@@ -174,9 +174,9 @@ a spec it needs a primary source (`AGENTS.md`, rule 2). Open:
 - Is the other date kept, and where?
 - Does the answer differ per importer or source?
 
-Related: ADR-0014, OQ-010.
+Related: ADR-0014, OQ-010, OQ-057.
 
-Status: open, parked until R2
+Status: open, decide with the story for A1.15
 
 ## OQ-038: Exchanges of units in in and out
 
@@ -238,21 +238,13 @@ Status: open, parked
 
 ## OQ-044: The In and out chart and S-013
 
-Raised when the design system was written into `docs/design/` (ADR-0053).
+Raised when the design system was written into `docs/design/` (ADR-0053). Mockups settled most
+of it ([charts.md](design/charts.md#in-and-out-the-sankey)): unclassified on both sides, a node
+for what is between members, and "Stayed in your accounts" or "From your accounts" instead of "Left
+over". Open:
 
-The design system draws In and out as a Sankey from income by purpose to spending by
-purpose, with a node for what stays in the household, labelled "Left over"
-(`docs/design/charts.md`). It was drawn before S-013 was specified in full. Open:
-
-- S-013 shows unclassified flows as in and out separately. Does the chart show an
-  unclassified node on both sides?
-- Purposes that net to exactly zero are listed in a group of their own, "Netted to
-  zero". Are they left out of the chart, and is that said near it?
-- A member view has between members (ADR-0018). Is it a node of its own, on which
-  side, and how is a negative amount drawn?
-- What stays is in minus out over the period. No glossary term names it, and with
-  between members it is not the change in a member's positions. Is it a view term
-  ("Left over"), and does it show when out exceeds in?
+- **Netted to zero:** purposes that net to exactly zero have a group of their own in the list. Are
+  they left out of the chart, and is that said near it?
 
 Status: open, to be settled with S-013.
 
@@ -300,11 +292,15 @@ Status: open, decide with the app shell (OQ-049)
 ## OQ-049: The app shell
 
 The walking skeleton and S-001 to S-008 put everything on one page. A shell with places and
-navigation replaces it, starting from what the household does most often, then mockups for
-phone and desktop. Open:
+navigation replaces it. Its places are decided ([structure.md](design/structure.md)). Open, to be
+tried in mockups for phone and desktop:
 
-- Which places does the app have, and what does it open on?
+- How does the Overview look?
 - Where do forms go (OQ-048)?
+- What is the Overview's main figure once there are accounts that are not money, such as a
+  mortgage: net worth, or the money the household can use?
+- Does recording several flows in a row keep the form open and the date? Today the form folds up
+  after each save and the date goes back to today.
 
 To settle on the way, since the docs or the app contradict themselves:
 
@@ -312,8 +308,6 @@ To settle on the way, since the docs or the app contradict themselves:
   row (Recent entries); before the amount ("EUR 2,450.00" in text) or after it
   ("200.00 EUR" in fields and rows).
 - "Flow" or "transaction": the page says "Record a flow", then "Correct transaction".
-- Whether the app has opinions: docs/design/README.md says that nothing in it judges
-  spending.
 
 Status: open, next, before S-009
 
@@ -436,6 +430,55 @@ flow. The view adds up, and shows the money without claiming when it was spent. 
 a name in the glossary.
 
 Status: open, decide with S-013
+
+## OQ-056: Does a budget sit on a purpose or on a pool?
+
+Raised when the app's structure was written down.
+
+A budget is a constraint on a pool's flows (docs/primitives.md, Composition examples). In the app
+it is wanted per purpose: "Eating out is EUR 80 over your budget of EUR 250". Open:
+
+- Can a constraint sit on a purpose directly, or does a purpose with a budget become a pool?
+- Is a budget the household's, a member's, or either?
+
+Status: open, decide with the first story on budgets (A5.2)
+
+## OQ-057: How does importing a statement work?
+
+Raised when importing moved into R1 (A1.15). What the page looks like is in
+docs/design/structure.md (Importing a statement). Open:
+
+- **Source:** a CSV export in R1, from any bank: its columns are assigned once per account. Later an Open Banking provider can deliver the same lines to the same review. That
+  hands the household's transactions to a third party, and the consent has to be renewed
+  regularly. Calling banks directly probably needs a registration as an account
+  information service, which is not checked against the law yet.
+- **Reading the file:** which encodings, separators, and ways to write a day or an amount are
+  recognized? What about a day that can be read two ways (03/04), money in and out in two
+  columns, or a file whose columns have changed since?
+- **Which day:** the household picks the column. Is the booking date suggested, because balances
+  follow it (OQ-037)?
+- **A payment in another currency:** a file may have its original amount and rate. Are they kept
+  (OQ-047)?
+- **Without a closing balance:** can an import be recorded without one, and then leaves no
+  checkpoint?
+- **When a line matches a flow:** proposal: same account, amount, day and counterparty is a match
+  and starts on Skip. The same amount within a few days, or the same day with a slightly
+  different amount, is asked. A flow matches one line at most, so two equal payments on
+  one day need two flows. How many days, and how much is slightly?
+- **Many matches:** lines that match a flow stay in the list, so that a wrong match is noticed. With
+  80 lines that may be too long. To be looked at with a file of real length.
+- **A decision for someone else:** Alex may not know what Sam's flow was. Can a line be left open
+  for Sam while the rest is recorded? Until then it is kept as it is.
+- **The same file twice:** a CSV may have no reference per line. How is a line recognized again,
+  so that it stays skipped after its flow was corrected or voided?
+- **An account without a starting point:** does the statement's opening balance become it? And
+  what happens to lines before an account's first day?
+- **Undoing an import:** it voids and corrects many flows at once. What if one of them
+  was corrected since?
+- **Where it belongs:** architecture.md has Ingestion as a later context. Does R1 need it?
+- **The file:** is it kept? It holds personal data, and documents are not in R1.
+
+Status: open, decide with the story for A1.15
 
 ## Answered
 

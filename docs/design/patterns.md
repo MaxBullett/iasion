@@ -7,8 +7,8 @@ How views are put together. Part of the design system ([README](README.md)).
 Every view has the same order, top to bottom:
 
 1. **Title and controls.** The `title` on the left; the controls that change what the
-   view shows on the right: the as-of Stepper for a date, period and member Segmented
-   controls for a period. On phone they stack under the title, full width.
+   view shows on the right: the as-of Stepper for a date; for a period its Stepper, and a
+   Segmented control for the member. On phone they stack under the title, full width.
 2. **The main thing.** One Figure (size l) or one chart: the answer to the view's
    question. Its markers (pills) and one sentence of context sit directly under it.
 3. **Supporting figures.** At most three Figures of size m in a row (for example in,
