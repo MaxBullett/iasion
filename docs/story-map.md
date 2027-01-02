@@ -56,6 +56,7 @@ Onboarding follows [ADR-0007](adr/0007-onboarding-present-first.md).
 | A2.5 | Understand spending | What spending is made of, what changed, and where money could be saved. | later |
 | A2.6 | Assess the split | Whether what each member pays and earns is balanced, by the household's own idea of fair. | later |
 | A2.7 | Prepare taxes | The figures of a tax year, with the flows and documents behind them, to export. | later |
+| A2.8 | Explore flows between accounts | A graph of all accounts, joined by lines as thick as the net of what went between them over a period. | later |
 
 ### A3: Explore the future
 

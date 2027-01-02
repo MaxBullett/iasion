@@ -73,6 +73,23 @@ part leads to the page behind it.
 
 In an empty household it says what to do first: register an account.
 
+## In and out
+
+- **Period:** a month, a quarter, a year, or any two dates. It opens on the current month. The
+  arrows move by the length chosen; with own dates, by as many days as those cover.
+- **Whose:** the household, or one member's part.
+- **Views:** the same figures can be looked at in more than one way. A toggle above them
+  switches, and the device remembers the choice. Period and member stay as they are.
+
+| View | Shows | Starts with it |
+|---|---|---|
+| **Chart** | The [Sankey](charts.md#in-and-out-the-sankey), with the list below it | Desktop |
+| **List** | The purposes, each with a bar for its size | Phone |
+| Between accounts, later | A graph of the accounts, joined by what went between them (A2.8) | |
+
+Both views exist on every device. In, out and how they lead from the opening to the closing
+figure are the same in each and stay outside the toggle.
+
 ## Two ways to enter
 
 | | Record | Import a statement |

@@ -61,6 +61,13 @@ I know where money comes from and where it goes.
 - Given any period, then each member reconciles (opening + opening balances + in - out +
   between members = closing), between-members lines sum to zero across the household, and
   members' in and out sum to the household's in and out, all in whole cents.
+- Given the in and out view, when I choose a month, a quarter, a year, or a first and a last
+  day of my own, then it shows that period, both days included.
+- Given a first day after the last day, then the field says so and the view keeps the period it
+  showed.
+- Given the in and out view, when I switch between chart and list, then period, member and
+  figures stay the same, and this device opens with that view from then on. Before I have
+  chosen, a desktop starts with the chart and a phone with the list.
 - Given the in and out view, when I expand a line (a purpose, or Unclassified in or out),
   then its flows are listed with their transactions, and I can open each transaction
   (S-016).

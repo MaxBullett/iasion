@@ -660,8 +660,9 @@ Use:
 
 - As-of date: previous day, the date as a button that opens the date field's calendar,
   next day, then "Today".
-- Period: previous, the period name, next. The length (month, quarter, year) is a
-  Segmented control beside it.
+- Period: previous, the period name as a button, next. The button opens the length (month,
+  quarter, year, own dates) as a Segmented control. Choosing a length closes it; own dates
+  keep it open for the first and the last day.
 - On phone the date button takes the remaining width and every button is `control-lg`.
 
 Provide:

@@ -36,6 +36,7 @@ spending.
 - Order spending by size, largest first, then unclassified, then what stays last.
 - Transfers between the household's own accounts are neither in nor out and are not
   drawn (glossary, Transfer); say so once near the chart.
+- It is one view of In and out, beside the list ([structure.md](structure.md#in-and-out)).
 - On phone the Sankey turns: income as a bar at the top, purposes as a row of nodes at
   the bottom, the values in the list beneath.
 
