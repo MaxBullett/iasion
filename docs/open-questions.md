@@ -456,16 +456,24 @@ Status: open, decide with the first story on budgets (A5.2)
 Raised when importing moved into R1 (A1.15). What the page looks like is in
 docs/design/structure.md (Importing a statement). Open:
 
-- **Source:** proposal: a bank's CSV export in R1. Without a closing balance in the file, it is
-  typed in. Later an Open Banking provider can deliver the same lines to the same review. That
+- **Source:** a CSV export in R1, from any bank: its columns are assigned once per account. Later an Open Banking provider can deliver the same lines to the same review. That
   hands the household's transactions to a third party, and the consent has to be renewed
   regularly. Calling banks directly probably needs a registration as an account
   information service, which is not checked against the law yet.
+- **Reading the file:** which encodings, separators, and ways to write a day or an amount are
+  recognized? What about a day that can be read two ways (03/04), money in and out in two
+  columns, or a file whose columns have changed since?
+- **Which day:** the household picks the column. Is the booking date suggested, because balances
+  follow it (OQ-037)?
+- **A payment in another currency:** a file may have its original amount and rate. Are they kept
+  (OQ-047)?
+- **Without a closing balance:** can an import be recorded without one, and then leaves no
+  checkpoint?
 - **When a line matches a flow:** proposal: same account, amount, day and counterparty is a match
   and starts on Skip. The same amount within a few days, or the same day with a slightly
   different amount, is asked. A flow matches one line at most, so two equal payments on
   one day need two flows. How many days, and how much is slightly?
-- **The same file twice:** is a line recognized by the bank's own reference where there is one,
+- **The same file twice:** a CSV may have no reference per line. How is a line recognized again,
   so that it stays skipped after its flow was corrected or voided?
 - **An account without a starting point:** does the statement's opening balance become it? And
   what happens to lines before an account's first day?

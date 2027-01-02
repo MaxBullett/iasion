@@ -85,15 +85,23 @@ In an empty household it says what to do first: register an account.
 
 ### Importing a statement
 
-Nothing is recorded until every line has been seen and every unclear one decided. The closing
-balance is shown next to ours throughout and follows each decision.
+Iasion knows no bank by name. The first file of an account asks **what is in which column**: day,
+amount, counterparty, description. The columns are guessed from what is in them, and the first
+lines are shown as they will be read. A column that cannot be read as what it is meant to be
+says so and blocks the way on. The answer is kept for the account, so the next file goes
+straight to the review, where it can still be changed.
+
+Nothing is recorded until every line has been seen and every unclear one decided. The bank's
+closing balance is entered by hand where the file has none. Ours is next to it throughout
+and follows each decision.
 
 1. **To decide** comes first: what almost matches. It reads like a merge conflict: the
    statement's line on the left, our flow on the right, and what differs as the heading ("Same
    amount, one day apart"). The choices are always the same and in that order: **Use
    statement**, **Keep both**, **Use ours**. Under them it says what the choice does.
 2. A flow of ours that is **not on the statement** is there too, in the same order:
-   **Void**, **Change account**, **Keep as is**. "Change account" then asks which one.
+   **Void**, **Change account**, **Keep as is**. "Change account" then asks
+   which one, in a field that can be searched.
 3. **Other lines** are one list by date. Each has **Record** and **Skip**. A line that matches a
    recorded flow starts on Skip and says which flow it matches, so a wrong match can be
    overruled. All others start on Record, with a guessed counterparty and purpose.
