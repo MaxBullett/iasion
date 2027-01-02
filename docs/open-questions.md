@@ -300,11 +300,15 @@ Status: open, decide with the app shell (OQ-049)
 ## OQ-049: The app shell
 
 The walking skeleton and S-001 to S-008 put everything on one page. A shell with places and
-navigation replaces it, starting from what the household does most often, then mockups for
-phone and desktop. Open:
+navigation replaces it. Its places are decided ([structure.md](design/structure.md)). Open, to be
+tried in mockups for phone and desktop:
 
-- Which places does the app have, and what does it open on?
+- How does the Overview look?
 - Where do forms go (OQ-048)?
+- What is the Overview's main figure once there are accounts that are not money, such as a
+  mortgage: net worth, or the money the household can use?
+- Does recording several flows in a row keep the form open and the date? Today the form folds up
+  after each save and the date goes back to today.
 
 To settle on the way, since the docs or the app contradict themselves:
 
@@ -312,8 +316,6 @@ To settle on the way, since the docs or the app contradict themselves:
   row (Recent entries); before the amount ("EUR 2,450.00" in text) or after it
   ("200.00 EUR" in fields and rows).
 - "Flow" or "transaction": the page says "Record a flow", then "Correct transaction".
-- Whether the app has opinions: docs/design/README.md says that nothing in it judges
-  spending.
 
 Status: open, next, before S-009
 
@@ -436,6 +438,18 @@ flow. The view adds up, and shows the money without claiming when it was spent. 
 a name in the glossary.
 
 Status: open, decide with S-013
+
+## OQ-056: Does a budget sit on a purpose or on a pool?
+
+Raised when the app's structure was written down.
+
+A budget is a constraint on a pool's flows (docs/primitives.md, Composition examples). In the app
+it is wanted per purpose: "Eating out is EUR 80 over your budget of EUR 250". Open:
+
+- Can a constraint sit on a purpose directly, or does a purpose with a budget become a pool?
+- Is a budget the household's, a member's, or either?
+
+Status: open, decide with the first story on budgets (A5.2)
 
 ## Answered
 

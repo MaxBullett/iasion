@@ -1,0 +1,114 @@
+# Structure
+
+How the app fits together: its places, what each one answers, and how to get around. Part of
+the design system ([README](README.md)). How a single view is built is in
+[patterns.md](patterns.md).
+
+**Not built yet.** Today everything is on one page. The places are decided; what holds a form
+and how the Overview looks are tried in mockups first
+([OQ-048](../open-questions.md#oq-048-what-holds-a-form),
+[OQ-049](../open-questions.md#oq-049-the-app-shell)).
+
+## Look up or enter
+
+People open Iasion either to look something up or to enter something.
+
+- What you look up has a **place**, named after the question it answers and not after what the
+  database holds.
+- Entering is an **action**. It starts from wherever you are and brings you back there.
+
+## The places
+
+| Place | Question | In R1 | Later |
+|---|---|---|---|
+| **Overview** | Where do we stand? | Net worth today, what was recorded lately, what needs a look | The weeks ahead, findings of checks |
+| **Accounts** | What do we have? | Every account's balance and net worth at a date; each account with its transactions and checkpoints | Loans, investments, property |
+| **In and out** | What happened? | Money in and out over a period, by purpose, for the household or a member | Budgets, how fair the split is, a tax year with an export |
+| **Plan** | What could happen? | Not there | Repeating flows, contracts, scenarios, comparing choices |
+
+- The app opens on the Overview.
+- Plan appears once it has something in it. With it there are four places, the most a phone's tab
+  bar takes ([Navigation](components.md#navigation)). Whatever comes next goes into one of them.
+- **Household** is not a place. It holds what is set up once and rarely changed, so it is a menu
+  at the top: members, counterparties, purposes, currency and time zone, later the checks.
+
+## The map
+
+```
+[Record]                  on every page
+
+Overview                  /
+Accounts                  /accounts
+  Register an account
+  One account             /accounts/<id>
+    One transaction       /transactions/<id>       correct, void, assign purposes
+    Enter a statement     /accounts/<id>/statement
+In and out                /in-and-out
+  One purpose             /in-and-out/<purpose>    the transactions behind it
+Plan                      /plan                    later
+
+Household                 a menu
+  Members                 /household/members
+  Counterparties          /household/counterparties
+  Purposes                /household/purposes
+  Settings                /household/settings      currency, time zone
+  Checks                  /household/checks        later
+```
+
+- Every page has an address, so back, reload and a link to it work. What a page shows, such as its
+  date, period and member, is in the address too.
+- Before first setup, the app shows only first setup.
+
+## The Overview
+
+It answers its question without a choice to make first: always today, always the household. It
+has no controls. Another date or one member is a question for Accounts or In and out, and each
+part leads to the page behind it.
+
+1. **Net worth**, with what has to be said about it
+   ([Honest figures](patterns.md#honest-figures)). Opens Accounts.
+2. **To check**: an unexplained checkpoint difference, flows without a purpose, an account
+   without a starting point. Each says what to do about it. Left out when there is nothing.
+3. **Recorded lately**, by any member, with who recorded it. Opens the transaction.
+
+In an empty household it says what to do first: register an account.
+
+## Two ways to enter
+
+| | Record | Enter a statement |
+|---|---|---|
+| For | One flow as it happens, mostly on a phone | Catching up on many, mostly at a desk |
+| Starts from | Every page | One account |
+| Account | Asked, starting with the one used last | Set |
+| Date | Today | Stays from row to row |
+| Ends with | The flow saved | The statement's closing balance, which becomes a checkpoint. It fits, or the difference is shown |
+
+## What needs a look
+
+Iasion has opinions, and each one shows what it rests on ([README](README.md#principles)). A
+**check** looks at the household's facts and reports a **finding** when something stands out. In
+R1 there are only the fixed ones under To check. Later:
+
+- An opinion rests on one of three things: a budget or target the household set, its own history,
+  or a default we ship, which has a source and can be changed.
+- A finding says what stands out and by how much: "Eating out is EUR 330 this month. It is
+  usually EUR 150 to 220."
+- "Usually" is a range that is wider the less there is to go by, so with little history nothing
+  stands out. A finding also has to be above a minimum amount.
+- A finding appears on the Overview and where it belongs, such as at its purpose in In and out.
+  "Why am I seeing this?" shows what it rests on, and changes it or turns it off.
+- **Household: Checks** lists every check, also those turned off: on or off, its settings, and
+  what it found last.
+- Each check is a module in the backend that declares what it needs, its settings with their
+  defaults, and its findings. The Overview, the places and the list all draw from that, so
+  a new check needs no new page. The shared interface comes after two or three real checks.
+
+## Where today's page goes
+
+| Today | Then |
+|---|---|
+| Who is signed in, time zone, currency | Household: Settings |
+| Members, Counterparties | Household |
+| Accounts, starting points | Accounts |
+| Record a flow | Record, on every page |
+| Last recorded | Under the form for your own entries, and on the Overview for everyone's |

@@ -2,13 +2,13 @@
 
 Iasion is a self-hosted tool for one household to understand its money: what it owns,
 where money comes from and goes, and later what the future might hold. It serves the
-household's own intentions and nothing else. Nothing in it nudges, upsells, rewards
-streaks or judges spending.
+household's own intentions and nothing else: it sells nothing and rewards no streaks.
 
 This is the design system's spec ([ADR-0053](../adr/0053-css-approach.md)):
 
 - this file: principles, voice, colour, type, space, interaction, accessibility, logo,
   icons and motion;
+- [structure.md](structure.md): the app's places, what each answers, and how to get around;
 - [patterns.md](patterns.md): how a view is built, honest figures, validation,
   entering data, empty, loading and error states, phone layouts;
 - [charts.md](charts.md): charts, and the In and out chart;
@@ -40,6 +40,10 @@ spec says what each token is for.
   pills, "unknown" in place of a number), never as a quiet zero (ADR-0021).
   Unclassified amounts stay visible as their own band instead of being guessed into
   another.
+- **Opinions show what they rest on.** Iasion has opinions, and shows what each one rests on: a
+  budget or target the household set, its own history, or a default it can change. It says what
+  stands out and by how much, never what kind of person you are
+  ([structure.md](structure.md#what-needs-a-look)).
 - **Information looks different from action.** Information is a round pill or plain
   text. Anything you can act on is a button (rounded rectangle) or a link underlined in
   `signal`. A pill is never clickable.
@@ -63,8 +67,10 @@ spec says what each token is for.
 - Use the [glossary](../glossary.md)'s terms for the domain (position, checkpoint,
   starting point, purpose, member, unclassified) and explain what follows from them:
   "Tracked from 26 Oct, so nothing is known about it before then."
-- No judgement of money. In and out are told apart by sign and direction, never by good
-  or bad colours. `error` is only for input that cannot be saved.
+- Say what stands out and against what, never a verdict on the person: "Eating out is EUR 80
+  over your budget of EUR 250", not "You spend too much on eating out".
+- In and out are told apart by sign and direction, never by good or bad colours. `error` is
+  only for input that cannot be saved.
 - Errors say what is wrong and how to fix it, with the actual values: "Ownership shares
   add up to 90%. They must add up to 100%."
 - Controls say what happens: "Record", "Assign purposes", "Show 25 Oct". A confirmation

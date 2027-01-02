@@ -88,7 +88,11 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Login identity:** what a signed-in request is known by, in R1 the email verified by
   Cloudflare Access. It maps to exactly one member; a member may have several, or none. A household always has at least one.
 - **Pool:** a dimension grouping positions and flows for a purpose, with an owner.
-- **Budget:** a constraint on a pool's flows.
+- **Budget:** a constraint on a pool's flows. Whether one can sit on a purpose is open (OQ-056).
+- **Check:** a rule that looks at the household's facts and reports a finding when something
+  stands out. It rests on a budget or target, the household's own history, or a default that can
+  be changed. Not to be confused with a checkpoint, which is an observed balance.
+- **Finding:** what a check reports: what stands out, by how much, and against what.
 - **Member attribution:** dividing amounts among the members through the ownership shares
   of the accounts they moved on, in whole minor units (ADR-0018, ADR-0019).
 - **Between members:** in a member view, what remains of the change in a member's

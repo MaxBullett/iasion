@@ -250,6 +250,8 @@ Use:
 - Phone: the header keeps the mark and the primary action; the views move to the tab
   bar, at most four, each with an icon above its label.
 - The current view has `aria-current="page"`: `surface-2` fill, bold `ink`.
+- Household, which is no view but what is set up once, is a menu at the top on both
+  ([structure.md](structure.md#the-places)).
 
 Provide:
 
