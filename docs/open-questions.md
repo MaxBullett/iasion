@@ -456,8 +456,11 @@ Status: open, decide with the first story on budgets (A5.2)
 Raised when importing moved into R1 (A1.15). What the page looks like is in
 docs/design/structure.md (Importing a statement). Open:
 
-- **Format:** which one R1 reads. It should be one the household's banks offer, and contain the
-  closing balance.
+- **Source:** proposal: a bank's CSV export in R1. Without a closing balance in the file, it is
+  typed in. Later an Open Banking provider can deliver the same lines to the same review. That
+  hands the household's transactions to a third party, and the consent has to be renewed
+  regularly. Calling banks directly probably needs a registration as an account
+  information service, which is not checked against the law yet.
 - **When a line matches a flow:** proposal: same account, amount, day and counterparty is a match
   and starts on Skip. The same amount within a few days, or the same day with a slightly
   different amount, is asked. A flow matches one line at most, so two equal payments on

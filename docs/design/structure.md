@@ -88,17 +88,18 @@ In an empty household it says what to do first: register an account.
 Nothing is recorded until every line has been seen and every unclear one decided. The closing
 balance is shown next to ours throughout and follows each decision.
 
-1. **To decide** comes first: what almost matches. The statement's line and our flow are side by
-   side, with what differs as the heading ("Same amount, one day apart"). The choices are always
-   the same three: **Keep ours**, **Use statement's**, **Keep both**. Under them it says what the
-   choice does.
-2. A flow of ours that is **not on the statement** is there too: **Keep as is**, **Change
-   account**, **Void**. "Change account" then asks which one.
+1. **To decide** comes first: what almost matches. It reads like a merge conflict: the
+   statement's line on the left, our flow on the right, and what differs as the heading ("Same
+   amount, one day apart"). The choices are always the same and in that order: **Use
+   statement**, **Keep both**, **Use ours**. Under them it says what the choice does.
+2. A flow of ours that is **not on the statement** is there too, in the same order:
+   **Void**, **Change account**, **Keep as is**. "Change account" then asks which one.
 3. **Other lines** are one list by date. Each has **Record** and **Skip**. A line that matches a
    recorded flow starts on Skip and says which flow it matches, so a wrong match can be
    overruled. All others start on Record, with a guessed counterparty and purpose.
 
-- All choices are visible, and none of the first two kinds is made in advance.
+- Each decision is one toggle with all its choices visible. None of the first two kinds is
+  made in advance.
 - The button says what it will do: "Record 4 flows, correct 2".
 - The whole import can be undone at once.
 
