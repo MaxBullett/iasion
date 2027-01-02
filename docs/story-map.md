@@ -41,9 +41,9 @@ Onboarding follows [ADR-0007](adr/0007-onboarding-present-first.md).
 | A1.10 | Record valuations | | later |
 | A1.11 | Attach documents | | later |
 | A1.12 | Maintain contracts over time | Rate resets, prepayments, end dates. | later |
-| A1.13 | Import & confirm | | R2 |
+| A1.13 | Import from more sources | Further file formats and sources, LLM-assisted import, matching transfers between imported accounts. | R2 |
 | A1.14 | Set up recurring flows | A scheduled generator from a fixed recurrence, e.g. rent by standing order. Its expected flows become realized ones by confirmation or matching (OQ-051). | later |
-| A1.15 | Enter a statement | Catch up on an account: its flows one after another, then the closing balance as a checkpoint. | R1 |
+| A1.15 | Import a statement | Catch up on an account from its bank's export: review every line, decide the unclear ones, then record them with the closing balance as a checkpoint. | R1 |
 
 ### A2: Understand the present
 
@@ -84,7 +84,7 @@ Onboarding follows [ADR-0007](adr/0007-onboarding-present-first.md).
 | Release | Theme | Definition |
 |---|---|---|
 | R1 | Manual ledger | [releases/r1.md](releases/r1.md) |
-| R2 | Import and checkpoint differences (provisional) | Import, deduplication, transfer matching, resolving checkpoint differences |
+| R2 | More imports and checkpoint differences (provisional) | More formats and sources, transfer matching, resolving checkpoint differences |
 
 ## Stories
 

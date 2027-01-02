@@ -162,7 +162,7 @@ Status: open, parked until the investment release
 
 ## OQ-037: Booking date and value date in imports
 
-For R2.
+For R1, since a statement can be imported there (A1.15).
 
 Bank statements distinguish a booking date and a value date, and statement balances
 follow the booking date. This is stated by the domain expert; once it becomes a rule in
@@ -174,9 +174,9 @@ a spec it needs a primary source (`AGENTS.md`, rule 2). Open:
 - Is the other date kept, and where?
 - Does the answer differ per importer or source?
 
-Related: ADR-0014, OQ-010.
+Related: ADR-0014, OQ-010, OQ-057.
 
-Status: open, parked until R2
+Status: open, decide with the story for A1.15
 
 ## OQ-038: Exchanges of units in in and out
 
@@ -450,6 +450,28 @@ it is wanted per purpose: "Eating out is EUR 80 over your budget of EUR 250". Op
 - Is a budget the household's, a member's, or either?
 
 Status: open, decide with the first story on budgets (A5.2)
+
+## OQ-057: How does importing a statement work?
+
+Raised when importing moved into R1 (A1.15). What the page looks like is in
+docs/design/structure.md (Importing a statement). Open:
+
+- **Format:** which one R1 reads. It should be one the household's banks offer, and contain the
+  closing balance.
+- **When a line matches a flow:** proposal: same account, amount, day and counterparty is a match
+  and starts on Skip. The same amount within a few days, or the same day with a slightly
+  different amount, is asked. A flow matches one line at most, so two equal payments on
+  one day need two flows. How many days, and how much is slightly?
+- **The same file twice:** is a line recognized by the bank's own reference where there is one,
+  so that it stays skipped after its flow was corrected or voided?
+- **An account without a starting point:** does the statement's opening balance become it? And
+  what happens to lines before an account's first day?
+- **Undoing an import:** it voids and corrects many flows at once. What if one of them
+  was corrected since?
+- **Where it belongs:** architecture.md has Ingestion as a later context. Does R1 need it?
+- **The file:** is it kept? It holds personal data, and documents are not in R1.
+
+Status: open, decide with the story for A1.15
 
 ## Answered
 

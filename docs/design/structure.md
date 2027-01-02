@@ -42,7 +42,7 @@ Accounts                  /accounts
   Register an account
   One account             /accounts/<id>
     One transaction       /transactions/<id>       correct, void, assign purposes
-    Enter a statement     /accounts/<id>/statement
+    Import a statement    /accounts/<id>/import
 In and out                /in-and-out
   One purpose             /in-and-out/<purpose>    the transactions behind it
 Plan                      /plan                    later
@@ -75,13 +75,32 @@ In an empty household it says what to do first: register an account.
 
 ## Two ways to enter
 
-| | Record | Enter a statement |
+| | Record | Import a statement |
 |---|---|---|
 | For | One flow as it happens, mostly on a phone | Catching up on many, mostly at a desk |
-| Starts from | Every page | One account |
+| Starts from | Every page | One account, with its bank's export |
 | Account | Asked, starting with the one used last | Set |
-| Date | Today | Stays from row to row |
+| Date | Today | From the statement |
 | Ends with | The flow saved | The statement's closing balance, which becomes a checkpoint. It fits, or the difference is shown |
+
+### Importing a statement
+
+Nothing is recorded until every line has been seen and every unclear one decided. The closing
+balance is shown next to ours throughout and follows each decision.
+
+1. **To decide** comes first: what almost matches. The statement's line and our flow are side by
+   side, with what differs as the heading ("Same amount, one day apart"). The choices are always
+   the same three: **Keep ours**, **Use statement's**, **Keep both**. Under them it says what the
+   choice does.
+2. A flow of ours that is **not on the statement** is there too: **Keep as is**, **Change
+   account**, **Void**. "Change account" then asks which one.
+3. **Other lines** are one list by date. Each has **Record** and **Skip**. A line that matches a
+   recorded flow starts on Skip and says which flow it matches, so a wrong match can be
+   overruled. All others start on Record, with a guessed counterparty and purpose.
+
+- All choices are visible, and none of the first two kinds is made in advance.
+- The button says what it will do: "Record 4 flows, correct 2".
+- The whole import can be undone at once.
 
 ## What needs a look
 
