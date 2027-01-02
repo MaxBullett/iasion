@@ -78,17 +78,26 @@ In an empty household it says what to do first: register an account.
 - **Period:** a month, a quarter, a year, or any two dates. It opens on the current month. The
   arrows move by the length chosen; with own dates, by as many days as those cover.
 - **Whose:** the household, or one member's part.
+- **By:** purpose, counterparty or account. In and out at the top stay the same; only the
+  lines and the chart change ([Views](../../crates/views/SPEC.md#in-and-out)).
 - **Views:** the same figures can be looked at in more than one way. A toggle above them
-  switches, and the device remembers the choice. Period and member stay as they are.
+  switches, and the device remembers the choice. Period, member and grouping stay as they are.
 
 | View | Shows | Starts with it |
 |---|---|---|
 | **Chart** | The [Sankey](charts.md#in-and-out-the-sankey), with the list below it | Desktop |
-| **List** | The purposes, each with a bar for its size | Phone |
+| **List** | The lines, each with a bar for its size | Phone |
 | Between accounts, later | A graph of the accounts, joined by what went between them (A2.8) | |
 
 Both views exist on every device. In, out and how they lead from the opening to the closing
 figure are the same in each and stay outside the toggle.
+
+- Picking a period pushes the page down instead of covering it, so its effect is visible.
+- If nothing was tracked in the first part of the period, the figures say from which day they
+  count ("Counted from 1 Dec only"), in the attention colour. One account missing among others is
+  only "Partial".
+- An empty period offers the way to one that has something.
+- On phone, grouping and view share one row, the view as icons with names for screen readers.
 
 ## Two ways to enter
 
@@ -103,14 +112,16 @@ figure are the same in each and stay outside the toggle.
 ### Importing a statement
 
 Iasion knows no bank by name. The first file of an account asks **what is in which column**: day,
-amount, counterparty, description. The columns are guessed from what is in them, and the first
-lines are shown as they will be read. A column that cannot be read as what it is meant to be
+amount, counterparty, description. The columns are guessed from what is in them, and some
+lines are shown as they will be read, with money in among them if the file has any, so that a
+wrong sign shows. A column that cannot be read as what it is meant to be
 says so and blocks the way on. The answer is kept for the account, so the next file goes
 straight to the review, where it can still be changed.
 
 Nothing is recorded until every line has been seen and every unclear one decided. The bank's
 closing balance is entered by hand where the file has none. Ours is next to it throughout
-and follows each decision.
+and follows each decision. That both are equal does not prove every decision: a flow moved to the
+wrong account gives the same balance here.
 
 1. **To decide** comes first: what almost matches. It reads like a merge conflict: the
    statement's line on the left, our flow on the right, and what differs as the heading ("Same
@@ -118,15 +129,18 @@ and follows each decision.
    statement**, **Keep both**, **Use ours**. Under them it says what the choice does.
 2. A flow of ours that is **not on the statement** is there too, in the same order:
    **Void**, **Change account**, **Keep as is**. "Change account" then asks
-   which one, in a field that can be searched.
-3. **Other lines** are one list by date. Each has **Record** and **Skip**. A line that matches a
+   which one, in a field that can be searched, and shows what it does to that account's balance.
+   Next to it stands which days the file covers, and how that is known.
+3. A line whose **counterparty cannot be guessed** is the last thing to decide.
+4. **Other lines** are one list by date. Each has **Record** and **Skip**. A line that matches a
    recorded flow starts on Skip and says which flow it matches, so a wrong match can be
    overruled. All others start on Record, with a guessed counterparty and purpose.
 
 - Each decision is one toggle with all its choices visible. None of the first two kinds is
   made in advance.
 - The button says what it will do: "Record 4 flows, correct 2".
-- The whole import can be undone at once.
+- At the end, every change is listed, with the way to the account. The whole import can be undone
+  at once.
 
 ## What needs a look
 

@@ -50,13 +50,21 @@ Every registered account with its position at a date, and the **net worth**, whi
 
 ## In and out
 
-What came in and went out over a period, by purpose, and how that leads from the opening
-balance to the closing balance.
+What came in and went out over a period, grouped by purpose, counterparty or account, and how
+that leads from the opening balance to the closing balance.
+
+### In, out and what is between them
+
+**In** is everything that came in, **out** everything that went out, refunds included. Nothing is
+netted, so both are the same however the view is grouped. EUR 54.20 spent at Corner Grocer and
+EUR 20.00 refunded is EUR 20.00 in and EUR 54.20 out.
 
 ### By purpose
 
-In and out are netted per purpose:
-EUR 54.20 spent on groceries and EUR 20.00 refunded is EUR 34.20 of spending on groceries.
+The lines are netted per purpose, because the question is what something cost in the end: the
+same two flows are EUR 34.20 of spending on groceries. A line with both says what it is made of
+("20.00 in, 54.20 out"), and the view says how much was taken off on both sides, so that the lines
+can be added up to in and out.
 
 | Group | What is in it |
 |---|---|
@@ -68,7 +76,21 @@ EUR 54.20 spent on groceries and EUR 20.00 refunded is EUR 34.20 of spending on 
 - So a purpose can be income in one period and spending in another, or income for one member
   and spending for the household.
 - Transfers and opening balances are in none of them.
-- Each line opens into its flows, and each flow into its transaction.
+
+### By counterparty, by account
+
+Every flow that is in or out has one counterparty and one household account. Grouped by either,
+nothing is netted and nothing is unclassified, so the lines add up to in and to out.
+
+| Grouped by | Out | In |
+|---|---|---|
+| Counterparty | Who it went to | Who it came from |
+| Account | Which account it went out of | Which account it came into |
+
+A counterparty or an account with both has a line on each side. A landlord who gets the rent and
+gives a present is not a cheaper landlord.
+
+Whatever the grouping, each line opens into its flows, and each flow into its transaction.
 
 ### From opening to closing
 
@@ -95,8 +117,8 @@ October 2026, with all accounts opened on 30 Sep:
   figures still add up. The view says once that it is partial, not on every purpose.
 - **A flow over an interval** counts in full if the period contains the whole interval.
   ([ADR-0009](../../docs/adr/0009-valid-time-intervals-for-aggregate-flows.md)) If it contains only part
-  of it, the flow is left out. Its purpose's line, or Unclassified, and the totals are partial
-  and name it. How opening and closing still add up then is open (OQ-055).
+  of it, the flow is left out. Its line in the grouping shown and the totals are partial and
+  name it. How opening and closing still add up then is open (OQ-055).
 
 ## An account's transactions
 

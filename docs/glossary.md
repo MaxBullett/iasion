@@ -105,8 +105,9 @@ Kernel primitives are defined in detail in `docs/primitives.md`.
 - **Balance sheet:** the view of derived positions per account as of a date, for the
   household or a member.
 - **Net worth:** the sum of all positions of household accounts as of a date.
-- **In and out (view):** the view of a period: in and out netted per purpose and listed
-  as income and spending, with the reconciliation from opening to closing.
+- **In and out (view):** the view of a period: in and out, grouped by purpose (netted, as income
+  and spending), counterparty or account (not netted), with the reconciliation from opening to
+  closing.
 - **Reconciliation:** in a view of a period, the lines that lead from opening to closing:
   opening balances, in, out and between members.
 - **Unclassified:** a flow that can carry a purpose and has no current purpose

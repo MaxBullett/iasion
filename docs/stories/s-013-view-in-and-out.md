@@ -6,8 +6,8 @@
   - [Views: in and out](../../crates/views/SPEC.md#in-and-out)
   - [Ledger: per member](../../crates/ledger/SPEC.md#per-member)
 
-As a household member, I want to see inflows and outflows by purpose for a period, so that
-I know where money comes from and where it goes.
+As a household member, I want to see inflows and outflows for a period by purpose,
+counterparty or account, so that I know where money comes from and where it goes.
 
 ## Acceptance criteria
 
@@ -18,6 +18,18 @@ I know where money comes from and where it goes.
 - Given spending of EUR 54.20 at Corner Grocer and a refund of EUR 20.00 from Corner
   Grocer in the same period, both with the purpose "Groceries", then Groceries shows
   spending of EUR 34.20.
+- Given the same spending and refund and nothing else in the period, then in is EUR 20.00 and
+  out is EUR 54.20, whichever grouping is shown.
+- Given the same spending and refund, when I view by purpose, then the Groceries line says that
+  it is EUR 20.00 in and EUR 54.20 out, and the view says that EUR 20.00 was taken off on both
+  sides.
+- Given the same spending and refund, when I group by counterparty, then Corner Grocer is listed
+  with EUR 54.20 under what went out and with EUR 20.00 under what came in.
+- Given flows on Alex's current account and on the joint account, when I group by account, then
+  each account is listed with what went out of it and what came into it, transfers between them
+  are left out, and the view says so.
+- Given any period, when I group by counterparty or by account, then the lines add up to in and
+  to out.
 - Given a purpose whose in and out net to exactly zero in the period, then it is listed in
   a group of its own, "Netted to zero", below income and spending, with its gross in and
   out visible on expansion. It never disappears.
@@ -48,8 +60,8 @@ I know where money comes from and where it goes.
 - Given an aggregate flow for 2026-10-01 to 2026-10-31, when I view October 2026 or any
   period containing it, then it counts in full.
 - Given the same aggregate flow, when I view 2026-10-15 to 2026-11-15, then it is
-  excluded, and the line of its purpose ("Unclassified" if it has none) and the totals are
-  flagged partial, naming the aggregate.
+  excluded, and its line in the grouping shown ("Unclassified" by purpose, if it has none) and the
+  totals are flagged partial, naming the aggregate.
 - Given the October example in the views spec with opening balances at 2026-09-30, when I
   view per member, then Alex shows opening 2,000, in 3,000, out 300, between members -500,
   closing 4,200, and Sam shows opening 2,000, in 2,500, out 300, between members +500,
@@ -65,9 +77,9 @@ I know where money comes from and where it goes.
   day of my own, then it shows that period, both days included.
 - Given a first day after the last day, then the field says so and the view keeps the period it
   showed.
-- Given the in and out view, when I switch between chart and list, then period, member and
-  figures stay the same, and this device opens with that view from then on. Before I have
+- Given the in and out view, when I switch between chart and list, then period, member, grouping
+  and figures stay the same, and this device opens with that view from then on. Before I have
   chosen, a desktop starts with the chart and a phone with the list.
-- Given the in and out view, when I expand a line (a purpose, or Unclassified in or out),
-  then its flows are listed with their transactions, and I can open each transaction
-  (S-016).
+- Given the in and out view, when I open a line (a purpose, a counterparty, an account, or
+  Unclassified in or out), then its flows are listed with their transactions, and I can open
+  each transaction (S-016).

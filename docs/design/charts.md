@@ -25,24 +25,31 @@ decision 12).
 
 ## In and out: the Sankey
 
-The chart of the In and out view (S-013), a Sankey from the household's income to its
-spending.
+The chart of the In and out view (S-013): where the money came from, and where it went. It is
+grouped like the list: by purpose, counterparty or account.
 
-- Left: income by purpose. Centre: the household (or the member chosen). Right:
-  spending by purpose, unclassified hatched, and what stays in the household in
-  `series-kept`.
+- Left: what came in. Centre: the household, or the member chosen. Right: what went out.
+  Unclassified is hatched, and on both sides if there is some on both.
+- What is neither in nor out but explains the rest is in `series-kept`:
+
+| Node | Side | When |
+|---|---|---|
+| "Into the mortgage", by the account's name | Right | Money went into a debt |
+| "Stayed in your accounts" | Right | The rest, if there is one |
+| "From your accounts" | Left | More went out than came in |
+| "From Sam", "To Sam" | Left, right | In a member's view, what is between members |
+
 - Nodes are 12px wide with `radius-sm`; band opacity 0.45 in dark and 0.32 in light;
   12px between nodes.
-- Order spending by size, largest first, then unclassified, then what stays last.
+- Order by size, largest first, then unclassified, then the nodes above, with what stayed last.
 - Transfers between the household's own accounts are neither in nor out and are not
   drawn (glossary, Transfer); say so once near the chart.
 - It is one view of In and out, beside the list ([structure.md](structure.md#in-and-out)).
-- On phone the Sankey turns: income as a bar at the top, purposes as a row of nodes at
-  the bottom, the values in the list beneath.
+- On phone the Sankey turns: what came in as a bar at the top, what went out as a row of nodes
+  at the bottom. The nodes above are named in text at its edge, all other values are in the list
+  beneath.
 
-The chart was drawn before S-013 was specified in full. How it shows what S-013 asks
-for (unclassified in and out separately, purposes netted to zero, between members in a
-member view) and what the node for what stays is called are open:
+How the chart knows a debt, and what happens to purposes netted to zero, is open:
 [OQ-044](../open-questions.md#oq-044-the-in-and-out-chart-and-s-013).
 
 ## Projections (later releases)
